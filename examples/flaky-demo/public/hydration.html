@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en" data-hydrated="false"><head><meta charset="utf-8"><title>Hydration gap</title>
+<style>body{font:16px system-ui;max-width:640px;margin:40px auto;padding:0 16px}button{padding:8px 14px;font-size:16px}</style></head>
+<body>
+<h1>Hydration gap</h1>
+<p>This button is rendered enabled by the "server". Its click handler attaches 1500 ms later, the way SSR frameworks hydrate. A click before that does nothing.</p>
+<button id="add">Add item</button>
+<ul id="items"></ul>
+<script>
+  // Simulated hydration. Real frameworks attach listeners when their JS bundle runs;
+  // we delay to make the window wide enough to reproduce deterministically.
+  setTimeout(() => {
+    document.getElementById('add').addEventListener('click', () => {
+      const li = document.createElement('li');
+      li.textContent = 'Item ' + (document.querySelectorAll('#items li').length + 1);
+      document.getElementById('items').appendChild(li);
+    });
+    // The explicit Playnium contract. Frameworks with fingerprints (React/Vue) need nothing.
+    document.documentElement.setAttribute('data-hydrated', 'true');
+  }, 1500);
+</script>
+</body></html>

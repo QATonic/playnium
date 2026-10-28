@@ -1,0 +1,123 @@
+import type { FullConfig, FullResult, Reporter, Suite, TestCase, TestResult } from '@playwright/test/reporter';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { execSync } from 'node:child_process';
+import { dirname, join, relative, resolve } from 'node:path';
+import { HistoryStore } from './store.js';
+import { errorHead, errorSignature } from './signature.js';
+import { failureClusters, flakeScores, summary } from './analyze.js';
+import { renderHtml } from './html.js';
+import type { RunRecord, Status, TestRecord } from './types.js';
+
+export type { RunRecord, TestRecord, FlakeScore, FailureCluster } from './types.js';
+export { errorSignature, errorHead } from './signature.js';
+export { flakeScores, failureClusters, summary } from './analyze.js';
+export { HistoryStore } from './store.js';
+
+export interface PlayniumReporterOptions {
+  /** Where history lives. Default `.playnium/history.jsonl` under the config root. */
+  historyFile?: string;
+  /** Output folder for the HTML report. Default `playnium-report`. */
+  outputDir?: string;
+  /** How many past runs to analyze. Default 20. */
+  window?: number;
+  /** Print a short summary to stdout at the end. Default true. */
+  stdout?: boolean;
+}
+
+function gitInfo(): RunRecord['git'] {
+  const q = (cmd: string) => { try { return execSync(cmd, { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch { return undefined; } };
+  return { branch: process.env.GITHUB_REF_NAME ?? process.env.CI_COMMIT_REF_NAME ?? q('git rev-parse --abbrev-ref HEAD'), sha: process.env.GITHUB_SHA ?? process.env.CI_COMMIT_SHA ?? q('git rev-parse HEAD') };
+}
+
+function ciInfo(): RunRecord['ci'] {
+  if (process.env.GITHUB_ACTIONS) return { provider: 'github', buildId: process.env.GITHUB_RUN_ID };
+  if (process.env.GITLAB_CI) return { provider: 'gitlab', buildId: process.env.CI_PIPELINE_ID };
+  if (process.env.CIRCLECI) return { provider: 'circleci', buildId: process.env.CIRCLE_BUILD_NUM };
+  if (process.env.CI) return { provider: 'unknown' };
+  return undefined;
+}
+
+/**
+ * Playnium reporter: run history, flake scoring, failure clustering, single-file HTML.
+ * Add alongside your existing reporters — it does not replace them.
+ */
+export default class PlayniumReporter implements Reporter {
+  private rootDir = process.cwd();
+  private startedAt = new Date();
+  private tests = new Map<string, TestRecord>();
+  private readonly opts: Required<PlayniumReporterOptions>;
+
+  constructor(options: PlayniumReporterOptions = {}) {
+    this.opts = { historyFile: options.historyFile ?? '', outputDir: options.outputDir ?? 'playnium-report', window: options.window ?? 20, stdout: options.stdout ?? true };
+  }
+
+  printsToStdio() { return false; }
+
+  onBegin(config: FullConfig, _suite: Suite) {
+    // `config.rootDir` is the test directory; outputs belong next to the config file.
+    this.rootDir = config.configFile ? dirname(config.configFile) : config.rootDir;
+    this.startedAt = new Date();
+    if (!this.opts.historyFile) this.opts.historyFile = join(this.rootDir, '.playnium', 'history.jsonl');
+  }
+
+  onTestEnd(test: TestCase, result: TestResult) {
+    const file = relative(this.rootDir, test.location.file);
+    const project = test.parent.project()?.name ?? '';
+    const id = `${project}::${file}::${test.titlePath().slice(3).join(' › ')}`;
+    const rec = this.tests.get(id) ?? { id, title: test.title, file, project, outcome: 'expected', attempts: [], durationMs: 0, errorSignature: null, errorHead: null };
+    rec.attempts.push(result.status as Status);
+    rec.durationMs += result.duration;
+    rec.outcome = test.outcome();
+    const msg = result.error?.message ?? result.errors[0]?.message;
+    if (msg && (result.status === 'failed' || result.status === 'timedOut')) {
+      rec.errorSignature = errorSignature(msg);
+      rec.errorHead = errorHead(msg);
+    }
+    // An expected outcome (including test.fail() cases) is not a failure to cluster.
+    if (rec.outcome === 'expected') { rec.errorSignature = null; rec.errorHead = null; }
+    // A test.fail() case that passed is unexpected but carries no error object.
+    if (rec.outcome === 'unexpected' && !rec.errorSignature && result.status === 'passed') {
+      rec.errorHead = 'Expected to fail, but passed';
+      rec.errorSignature = errorSignature(rec.errorHead);
+    }
+    this.tests.set(id, rec);
+  }
+
+  async onEnd(result: FullResult) {
+    const tests = [...this.tests.values()];
+    const totals = { passed: 0, failed: 0, flaky: 0, skipped: 0 };
+    for (const t of tests) {
+      if (t.outcome === 'expected') totals.passed++;
+      else if (t.outcome === 'unexpected') totals.failed++;
+      else if (t.outcome === 'flaky') totals.flaky++;
+      else totals.skipped++;
+    }
+    const run: RunRecord = {
+      runId: `${this.startedAt.toISOString().replace(/[:.]/g, '-')}-${Math.random().toString(36).slice(2, 7)}`,
+      startedAt: this.startedAt.toISOString(),
+      durationMs: result.duration,
+      git: gitInfo(),
+      ci: ciInfo(),
+      totals,
+      tests,
+    };
+
+    const store = new HistoryStore(this.opts.historyFile);
+    store.append(run);
+    const runs = store.read(this.opts.window);
+    const scores = flakeScores(runs, this.opts.window);
+    const clusters = failureClusters(runs, this.opts.window);
+    const { passRates } = summary(runs);
+
+    const outDir = resolve(this.rootDir, this.opts.outputDir);
+    mkdirSync(outDir, { recursive: true });
+    writeFileSync(join(outDir, 'index.html'), renderHtml({ latest: run, runs, scores, clusters, passRates }), 'utf8');
+    writeFileSync(join(outDir, 'summary.json'), JSON.stringify({ run: run.runId, totals, flakyInHistory: scores.filter((s) => s.score > 0).length, clusters: clusters.map((c) => ({ head: c.head, count: c.count })) }, null, 2));
+
+    if (this.opts.stdout) {
+      const flakyN = scores.filter((s) => s.score > 0).length;
+      console.log(`\n[playnium] ${totals.passed} passed, ${totals.failed} failed, ${totals.flaky} flaky, ${totals.skipped} skipped · ${flakyN} flaky in history · ${clusters.length} failure cluster${clusters.length === 1 ? '' : 's'}`);
+      console.log(`[playnium] report: ${join(outDir, 'index.html')}`);
+    }
+  }
+}

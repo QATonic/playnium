@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Playnium flaky demo</title>
+<style>body{font:16px system-ui;max-width:640px;margin:40px auto;padding:0 16px}li{margin:8px 0}</style></head>
+<body>
+<h1>Playnium flaky demo</h1>
+<p>Each page reproduces one verified Playwright pain point. Plain Playwright fails; Playnium fixtures pass.</p>
+<ul>
+  <li><a href="/hydration">/hydration</a> — SSR dead click (button enabled before its listener attaches)</li>
+  <li><a href="/busy-network">/busy-network</a> — <code>networkidle</code> never settles (SSE + heartbeat polling)</li>
+  <li><a href="/duplicates">/duplicates</a> — strict-mode violation from a hidden duplicate control</li>
+</ul>
+</body></html>

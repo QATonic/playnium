@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Busy network</title>
+<style>body{font:16px system-ui;max-width:640px;margin:40px auto;padding:0 16px}</style></head>
+<body>
+<h1>Busy network</h1>
+<p>An SSE stream stays open and a heartbeat polls every 300 ms, so <code>networkidle</code> never fires. Meanwhile the real data arrives after ~800 ms.</p>
+<p id="status">loading…</p>
+<ul id="rows"></ul>
+<script>
+  // Long-lived connection: networkidle will never be reached.
+  const es = new EventSource('/events');
+  es.onmessage = () => {};
+  // Analytics-style polling: also defeats networkidle; appIdle ignores it by pattern.
+  setInterval(() => fetch('/api/heartbeat').catch(() => {}), 300);
+  // The request that matters.
+  fetch('/api/data').then(r => r.json()).then(({ rows }) => {
+    const ul = document.getElementById('rows');
+    for (const r of rows) { const li = document.createElement('li'); li.textContent = r; ul.appendChild(li); }
+    document.getElementById('status').textContent = 'loaded';
+  });
+</script>
+</body></html>

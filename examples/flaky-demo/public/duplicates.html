@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Duplicates</title>
+<style>
+  body{font:16px system-ui;max-width:640px;margin:40px auto;padding:0 16px}
+  button{padding:8px 14px;font-size:16px}
+  /* Off-canvas drawer: rendered, laid out, pushed off-screen. Playwright considers
+     this "visible" (it has a bounding box), so getByRole matches both buttons.
+     display:none would NOT reproduce the bug — role locators skip hidden elements. */
+  nav.mobile{position:absolute;left:-9999px;top:0}
+  @media (max-width: 480px){ nav.mobile{position:static} nav.desktop{display:none} }
+</style></head>
+<body>
+<h1>Duplicates</h1>
+<p>Two "Save" buttons exist: one in the desktop toolbar, one in an off-canvas mobile drawer. <code>getByRole('button', { name: 'Save' })</code> resolves to both.</p>
+<nav class="desktop" aria-label="Toolbar"><button id="save-desktop">Save</button></nav>
+<nav class="mobile" aria-label="Mobile toolbar"><button id="save-mobile">Save</button></nav>
+<p id="saved" hidden>Saved!</p>
+<script>
+  for (const b of document.querySelectorAll('button')) {
+    b.addEventListener('click', () => { document.getElementById('saved').hidden = false; });
+  }
+</script>
+</body></html>

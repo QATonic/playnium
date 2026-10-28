@@ -1,0 +1,26 @@
+{
+  "name": "playnium",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Playnium — the companion layer that makes Playwright suites stable, observable, and agent-ready. Improves Playwright; never replaces it.",
+  "license": "Apache-2.0",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "lint": "turbo run lint",
+    "demo": "pnpm --filter @playnium/example-flaky-demo test",
+    "eval": "pnpm --filter @playnium/example-flaky-demo eval",
+    "clean": "rm -rf packages/*/dist examples/*/test-results examples/*/playnium-report examples/*/.playnium"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsup": "^8.3.5",
+    "turbo": "^2.3.3",
+    "typescript": "^5.7.2"
+  }
+}

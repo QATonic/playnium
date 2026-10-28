@@ -1,0 +1,133 @@
+# @playnium/fixtures
+
+Readiness fixtures for Playwright. They fix the four flakiness traps that Playwright's
+auto-waiting cannot see: application-level pending work, SSR hydration dead-clicks,
+`networkidle` that never settles, and ambiguous locators on SPAs.
+
+Playnium improves Playwright. It never replaces or patches it — everything here is
+built on `test.extend()`, `addInitScript`, and public `Page`/`Locator` APIs.
+
+## Install
+
+```bash
+npm i -D @playnium/fixtures
+```
+
+```ts
+// tests/example.spec.ts
+import { test, expect } from '@playnium/fixtures';
+
+test('checkout', async ({ page, gotoReady, safeClick, appIdle }) => {
+  await gotoReady('/checkout');                         // interactive, not just painted
+  await safeClick(page.getByRole('button', { name: 'Pay' })); // retries dead clicks
+  await appIdle();                                      // the app's own requests are done
+  await expect(page.getByText('Order confirmed')).toBeVisible();
+});
+```
+
+Already have your own `test.extend()`? Compose with `mergeTests` from `@playwright/test`.
+
+## Fixtures
+
+### `appIdle(options?)`
+
+**Problem.** `waitForLoadState('networkidle')` requires 500 ms with zero connections.
+Apps with websockets, SSE, polling, or analytics beacons never get there, so it times
+out. **`appIdle` waits for the app's own fetch/XHR to finish and the DOM to go quiet.**
+
+| option | default | meaning |
+|---|---|---|
+| `quietMs` | `250` | no pending requests and no DOM mutations for this long |
+| `timeout` | `15000` | hard limit |
+| `ignore` | `[]` | RegExp sources for URLs to ignore (analytics, heartbeats) |
+| `longLivedMs` | `15000` | a request open longer than this is a stream, not pending work |
+| `waitForDom` | `true` | also require DOM mutations to settle |
+
+Limits: only sees `fetch` and `XMLHttpRequest` issued by the page. `EventSource`,
+`WebSocket`, `<img>`/`<script>` loads, and service-worker fetches are not counted —
+by design, since those are the connections that break `networkidle`.
+
+### `gotoReady(url, options?)`
+
+**Problem.** SSR renders an enabled button before its listener attaches. Playwright's
+auto-wait sees an actionable element, clicks it, and nothing happens (see the
+"Hydration" section of Playwright's navigation docs). There is no DOM event for
+"listeners attached". **`gotoReady` navigates, then waits for the framework's
+hydration fingerprint or your explicit signal.** Returns which detector fired.
+
+Detection order:
+1. `readySignal` — a selector that must become visible, or a page-side predicate.
+2. The explicit contract: server-render `<html data-hydrated="false">` (or
+   `data-playnium-ready="false"`) and flip it to `"true"` from your post-hydration
+   hook. If the attribute is declared, `gotoReady` waits for it; if absent, the page
+   has not opted in and detection continues.
+3. React / Next.js — a node under `#__next` / `#root` carries a `__reactFiber$` key.
+4. Vue / Nuxt — `#__nuxt` / `#app` has `__vue_app__`; honors `nuxt-delay-hydration`.
+5. Fallback — `appIdle` quiet window.
+
+| option | default | meaning |
+|---|---|---|
+| `readySignal` | — | selector or `() => boolean` evaluated in the page |
+| `hydrationTimeout` | `10000` | max wait for a hydration signal before falling back |
+| `appIdle` | — | options for the fallback |
+| `waitUntil` | `'load'` | passed to `page.goto` |
+
+Limits: Svelte/SvelteKit, Solid, Qwik, and Angular have no reliable fingerprint yet —
+use `readySignal` or the data attribute. The React heuristic scans the first 200 nodes
+under the root; a page whose hydrated subtree starts deeper will fall back to `appIdle`.
+
+### `safeClick(locator, options?)`
+
+**Problem.** A click can succeed and do nothing (pre-hydration, detached handler
+after a re-render). **`safeClick` clicks, then watches ~750 ms for a DOM mutation,
+navigation, or new request, and retries when nothing happened.**
+
+| option | default | meaning |
+|---|---|---|
+| `reactionMs` | `750` | how long to wait for a reaction per attempt |
+| `attempts` | `3` | max clicks |
+| `strict` | `true` | throw if no reaction after all attempts |
+| `click` | — | Playwright click options passthrough |
+
+Limits: a click whose only effect is internal state (no DOM, no request, no URL
+change) looks dead — set `strict: false` or assert on the effect instead. Conversely,
+a page with constant background DOM updates (tickers, live feeds) can mask a dead
+click; attribute changes on `<html>`/`<body>` are ignored, but other background
+mutations are not. Prefer `gotoReady` with a `readySignal` on such pages.
+
+### Strict-mode explainer (automatic)
+
+**Problem.** `strict mode violation: resolved to 2 elements` says *that* a locator is
+ambiguous, not *why*. On SPAs the duplicate is usually a hidden mobile nav, a cached
+view, or a second toast. **When a test fails with that error, Playnium attaches
+`playnium-strict-mode.md`** listing each candidate with: visible?, in viewport?,
+bounding box, nearest scoping ancestor (`data-testid`, `id`, landmark role), and a
+suggested scoped locator. Disable with `test.use({ playnium: { explainStrictMode: false } })`.
+
+Limits: candidates are re-resolved from the `aka` locators Playwright prints; if a
+candidate has no `aka`, it is listed without details.
+
+## Configuring defaults
+
+```ts
+// playwright.config.ts
+import { defineConfig } from '@playwright/test';
+import type { PlayniumOptions } from '@playnium/fixtures';
+
+export default defineConfig<{ playnium: PlayniumOptions }>({
+  use: {
+    playnium: {
+      appIdle: { ignore: ['/analytics', '/heartbeat'] },
+      gotoReady: { readySignal: '[data-app-ready]' },
+    },
+  },
+});
+```
+
+## Using without the bundled `test`
+
+```ts
+import { installPlaynium, appIdle, gotoReady, safeClick } from '@playnium/fixtures';
+await installPlaynium(page);
+await gotoReady(page, '/');
+```
