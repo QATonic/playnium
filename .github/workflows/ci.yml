@@ -18,11 +18,8 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      - run: pnpm typecheck
-      - run: pnpm --filter @playnium/reporter test
       - run: pnpm --filter @playnium/example-flaky-demo exec playwright install --with-deps chromium
-      - run: pnpm eval
+      - run: pnpm gate
         env:
           CI: true
       - uses: actions/upload-artifact@v4

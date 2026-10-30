@@ -30,15 +30,21 @@ thin extension on public Playwright APIs.
   flake scoring, failure clustering, HTML report.
 - `examples/flaky-demo` — a deliberately flaky app plus `naive.spec.ts` (expected to
   fail) and `playnium.spec.ts` (expected to pass). This is the eval harness.
-- `ROADMAP.md` — the nine modules. Only the current module is in scope.
+- `docs/` — the spec layer. **Read `docs/README.md` first.** PRDs in `docs/prd/`, one
+  story per file in `docs/backlog/`, `plan.md`, `testing.md`, `security.md`, `performance.md`.
+- `ROADMAP.md` — the nine modules at a glance. Detail lives in `docs/prd/`.
 
 ## Workflow
 
+- **Start every coding session with `/pick-story`.** It picks the next unblocked story,
+  branches, and walks the acceptance criteria. One session = one story.
 - Use **plan mode** for any change touching more than one package or any exported API.
-- Before marking a task done: `pnpm typecheck && pnpm build && pnpm eval` must pass.
-- Keep PRs small: one fixture or one reporter feature per PR.
+- Before marking a story done: `pnpm gate` must pass (typecheck, build, unit tests,
+  internals check, backlog validation, eval).
+- Keep PRs small: one story per PR. Story status changes in the same PR.
 - Docs live next to code (`packages/*/README.md`). Update them in the same PR.
 - Commit messages: `feat(fixtures): add safeClick dead-click guard`.
+- PRDs are human-owned. Propose changes in a PR description; never edit `docs/prd/` in a story branch.
 
 ## Agents (see `.claude/agents/`)
 
@@ -49,6 +55,7 @@ thin extension on public Playwright APIs.
 
 ## Skills (see `.claude/skills/`)
 
+- `/pick-story` — the session loop: pick → branch → implement → gate → PR.
 - `/write-fixture` — scaffold a fixture + eval scenario + README section.
 - `/add-demo-scenario` — add a new flaky pattern to the demo app.
 - `/release` — version bump, changelog, build, publish dry-run.

@@ -1,0 +1,29 @@
+---
+id: M4-S03
+title: Error-signature rules — expand normalization with tests
+module: 4
+epic: clustering
+status: todo
+size: S
+agent: reporter-dev
+blocked-by: []
+prd: docs/prd/04-reporting.md
+---
+
+## Why
+
+Current rules cover numbers, hex, paths, element counts. Partner suites will surface
+patterns we have not seen (UUIDs in locators, timestamps in text, locale strings).
+
+## Scope
+
+Add rules for: UUID v4, ISO timestamps, `nth=N`, `#id-<digits>`, quoted dynamic text in
+`toHaveText` diffs (keep the matcher, drop the values), and Playwright "Call log" blocks.
+Each rule = one entry in `RULES` + one unit test pair (cluster / stay distinct).
+
+## Acceptance criteria
+
+- [ ] ≥ 6 new rules, each with a pair test
+- [ ] A corpus test: `test/fixtures/errors.txt` (≥ 30 real error first-lines, anonymized) clusters into ≤ 8 signatures and no two semantically different errors share one — reviewed by a human once, then frozen as a snapshot
+- [ ] `errorSignature` runtime ≤ 50 µs per call (bench in `performance.md`)
+- [ ] `pnpm gate` green
