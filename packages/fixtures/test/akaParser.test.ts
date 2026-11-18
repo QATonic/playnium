@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { applyAkaChain, parseAkaChain, type AkaStep } from '../src/akaParser.js';
 
 // Every string in REAL was printed by Playwright 1.63 as an `aka` line of a strict-mode
-// violation (harvested by clicking an ambiguous locator on pages built for the purpose).
+// violation. Reproduce with examples/flaky-demo/scripts/harvest-aka.mjs.
 const REAL: Array<[string, AkaStep[]]> = [
   ["getByTestId('submit-btn')", [{ method: 'getByTestId', args: ['submit-btn'] }]],
   ["getByRole('textbox', { name: 'Search…' })", [{ method: 'getByRole', args: ['textbox', { name: 'Search…' }] }]],
@@ -90,8 +90,40 @@ for (const [why, aka] of HOSTILE) {
   });
 }
 
-test('rejects over-long input instead of parsing it', () => {
-  assert.equal(parseAkaChain(`getByText('${'a'.repeat(5000)}')`), null);
+test('length cap: 2000 characters parse, 2001 are rejected', () => {
+  const wrap = (n: number) => `getByText('${'a'.repeat(n - "getByText('')".length)}')`;
+  assert.equal(wrap(2000).length, 2000);
+  assert.ok(parseAkaChain(wrap(2000)));
+  assert.equal(parseAkaChain(wrap(2001)), null);
+});
+
+test('string escapes: the ones JSON.stringify emits parse, others are rejected', () => {
+  assert.deepEqual(parseAkaChain("getByText('a\\bq\\fz\\n\\u00e9')"), [{ method: 'getByText', args: ['a\bq\fz\né'] }]);
+  assert.equal(parseAkaChain("getByText('\\x41')"), null);
+  assert.equal(parseAkaChain("getByText('\\u{41}')"), null);
+});
+
+test('numbers: plain non-negative safe integers only', () => {
+  assert.deepEqual(parseAkaChain("getByText('a').nth(0)"), [{ method: 'getByText', args: ['a'] }, { method: 'nth', args: [0] }]);
+  for (const bad of ['-1', '007', '1.5', '1e3', '0x10', '1n', '9'.repeat(400), '9007199254740993']) {
+    assert.equal(parseAkaChain(`getByText('a').nth(${bad})`), null, bad);
+  }
+});
+
+test('option objects: a key may appear once', () => {
+  assert.ok(parseAkaChain("getByRole('button', { name: 'a', exact: true })"));
+  assert.equal(parseAkaChain("getByRole('button', { name: 'a', name: 'b' })"), null);
+});
+
+test('regex literals: flags end the literal, member access after them is rejected', () => {
+  assert.ok(parseAkaChain('getByText(/a/i)'));
+  assert.equal(parseAkaChain('getByText(/a/i.constructor)'), null);
+  assert.equal(parseAkaChain('getByText(/a/.source)'), null);
+});
+
+test('a chain is one line: a newline between calls is rejected', () => {
+  assert.ok(parseAkaChain("getByText('a').first()"));
+  assert.equal(parseAkaChain("getByText('a')\n.first()"), null);
 });
 
 test('applyAkaChain calls the Locator methods directly, in order', () => {

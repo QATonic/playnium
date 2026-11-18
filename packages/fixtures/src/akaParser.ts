@@ -111,6 +111,9 @@ class Reader {
       if (esc === 'n') out += '\n';
       else if (esc === 't') out += '\t';
       else if (esc === 'r') out += '\r';
+      // Playwright quotes names with JSON.stringify, which also emits \b and \f.
+      else if (esc === 'b') out += '\b';
+      else if (esc === 'f') out += '\f';
       else if (esc === 'u') {
         const hex = this.src.slice(this.i, this.i + 4);
         if (!/^[0-9a-fA-F]{4}$/.test(hex)) this.fail();
@@ -153,8 +156,14 @@ class Reader {
     if (ch === "'" || ch === '"') return this.string(ch);
     if (ch === '/') return this.regex();
     const rest = this.src.slice(this.i);
-    const num = /^-?\d+(?![\w.$])/.exec(rest);
-    if (num) { this.i += num[0].length; return Number(num[0]); }
+    // Indexes and heading levels only: plain non-negative integers that survive Number().
+    const num = /^(?:0|[1-9]\d*)(?![\w.$])/.exec(rest);
+    if (num) {
+      const n = Number(num[0]);
+      if (!Number.isSafeInteger(n)) this.fail();
+      this.i += num[0].length;
+      return n;
+    }
     const bool = /^(true|false)(?![\w$])/.exec(rest);
     if (bool) { this.i += bool[0].length; return bool[1] === 'true'; }
     return this.fail();
