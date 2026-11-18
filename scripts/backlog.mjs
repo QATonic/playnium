@@ -20,10 +20,11 @@ const AGENTS = ['fixture-author', 'reporter-dev', 'docs-writer', 'human'];
 const REQUIRED = ['id', 'title', 'module', 'epic', 'status', 'size', 'agent', 'blocked-by', 'prd'];
 
 function parseFrontmatter(text) {
-  const m = /^---\n([\s\S]*?)\n---/.exec(text);
+  // \r?\n: Windows checkouts with core.autocrlf=true have CRLF working files.
+  const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
   if (!m) return null;
   const fm = {};
-  for (const line of m[1].split('\n')) {
+  for (const line of m[1].split(/\r?\n/)) {
     const i = line.indexOf(':');
     if (i < 0) continue;
     const key = line.slice(0, i).trim();
