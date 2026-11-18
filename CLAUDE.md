@@ -1,4 +1,6 @@
-# Playnium — working rules for Claude Code
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
 Playnium is a companion layer for Playwright. It makes suites stable, observable, and
 agent-ready. **We improve Playwright; we never replace or fork it.** Every package is a
@@ -21,6 +23,113 @@ thin extension on public Playwright APIs.
 7. **Public API surface is a human decision.** Propose signature changes in the plan; do
    not rename or widen exported APIs on your own.
 8. **Honest naming.** A function is called what it does. `appIdle`, not `smartWait`.
+
+## Commands
+
+pnpm 10 workspace (`packages/*`, `examples/*`) orchestrated by turbo. Node >= 20.
+
+```bash
+pnpm install
+pnpm --filter @playnium/example-flaky-demo exec playwright install chromium   # once
+
+pnpm gate              # the merge bar; exactly what CI runs
+pnpm build             # tsup, both packages -> dist/ (ESM + CJS + d.ts)
+pnpm typecheck
+pnpm eval              # run flaky-demo, then enforce the red-to-green contract
+pnpm check-internals   # forbid Playwright internals / prototype patches / eval in packages/*/src
+pnpm backlog validate  # also: next | list | set <id> <status>
+```
+
+`gate` = typecheck → build → reporter unit tests → check-internals → backlog validate → eval.
+
+Single tests:
+
+```bash
+# reporter unit tests (node:test via tsx); narrow with --test-name-pattern
+pnpm --filter @playnium/reporter exec node --test --import tsx test/signature.test.ts
+
+# one eval scenario (projects: naive | playnium)
+pnpm --filter @playnium/example-flaky-demo exec playwright test --project=playnium -g "hydration"
+```
+
+Things that will trip you up:
+
+- The demo consumes `@playnium/*` through `workspace:*` → `dist/`. **Rebuild (`pnpm build`)
+  after editing `packages/*/src`** before running the demo directly, or you test stale code.
+- `pnpm lint` is a no-op today: no package defines a `lint` script (ESLint preset is M1-S06).
+- `@playnium/fixtures` has no unit tests; it is covered only by the eval harness.
+- Locally the demo server (port 4310) is reused if already running; restart it after
+  changing `server.ts` or `public/*.html`.
+
+## Architecture
+
+### Fixtures: one init script, three consumers
+
+`initScript.ts` is a string injected with `context.addInitScript`. It installs
+`window.__playnium` (`pending()`, `quietFor()`, `counters()`, `setIgnore()`, `setLongLived()`)
+by wrapping fetch/XHR, counting DOM mutations, and counting history navigations. This
+object is the **browser-side contract** every helper polls through `page.waitForFunction`:
+
+- `appIdle` — no pending app requests (ignoring `ignore` patterns and anything older than
+  `longLivedMs`, i.e. streams) and `quietFor() >= quietMs`.
+- `gotoReady` — detector chain: `readySignal` option → `data-playnium-ready`/`data-hydrated`
+  attribute → React fiber keys → Vue `__vue_app__` → fall back to `appIdle`. Returns the
+  name of the detector that fired. New frameworks are new entries in this chain.
+- `safeClick` — snapshot `counters()`, click, wait `reactionMs` for a mutation/navigation/
+  request; retry if nothing reacted.
+
+Each helper is a standalone function taking `page`/`locator` (usable without the fixture
+via `installPlaynium(page)`). `index.ts` wraps them with `test.extend()`, merges per-call
+options over the `playnium` option fixture (`test.use({ playnium: {...} })`), and installs
+the init script through the auto fixture `_playniumAuto`. That same auto fixture runs the
+strict-mode explainer in teardown: it parses the `aka` locators out of Playwright's error
+text, re-resolves them, and attaches `playnium-strict-mode.md`.
+
+Every helper treats a missing `window.__playnium` as "don't block" (e.g. `about:blank`),
+so changes to the init script's shape must stay backward-safe with that assumption.
+
+`strictMode.ts` currently uses `new Function` behind an allowlist regex. `check-internals`
+only warns on it until story X-S01 is `done`, then it becomes a hard failure.
+
+### Reporter: collect → append → analyze → render
+
+`index.ts` (the `Reporter` class) builds one `TestRecord` per test across retries in
+`onTestEnd`, keyed `project::file::titlePath`. In `onEnd` it appends a `RunRecord` line to
+`.playnium/history.jsonl` (`store.ts`, append-only, next to the Playwright config), reads
+the last `window` runs, and passes them through pure functions:
+
+- `signature.ts` — ordered regex `RULES` that strip volatile detail from the first error
+  line; the result is the clustering key. Every rule needs a pair unit test (see `docs/testing.md`).
+- `analyze.ts` — flake score = (retried-to-pass or flipped vs. previous run) / runs seen;
+  always-failing is *broken*, not flaky. Clusters group the latest run's unexpected
+  failures by signature.
+- `html.ts` — single-file report; also writes `summary.json`.
+
+Outcomes use Playwright's `test.outcome()`: an expected failure (`test.fail()`) counts as
+**passed** and is never clustered; a `test.fail()` that passes is an unexpected failure.
+
+### Eval harness: how red-to-green is enforced
+
+`examples/flaky-demo` is a zero-dependency `node:http` server; each page reproduces one
+pain point deterministically (fixed delays, no randomness). Two Playwright projects:
+
+- `naive` (`naive.spec.ts`, plain `@playwright/test`) — every test is `test.fail()`.
+- `playnium` (`playnium.spec.ts`, `@playnium/fixtures`) — every test must pass.
+
+`pnpm eval` runs both, then `scripts/check-eval.mjs` reads the **Playnium reporter's own
+`summary.json`** and fails on any unexpected outcome or if expected outcomes drop below a
+hard-coded floor. Consequences: the reporter is in the eval's critical path; a naive test
+that starts passing fails the gate (human decision needed); and the floor in
+`check-eval.mjs` should rise when scenarios are added. Retries are 0 by design.
+
+### Backlog as data
+
+Stories are `docs/backlog/<id>-*.md` with validated frontmatter (`status`, `agent`,
+`blocked-by`, …). `scripts/backlog.mjs next` picks the first `todo` story whose blockers are
+`done`, in the order of the "Story order" section of `docs/plan.md`. A story marked `done`
+with unchecked `- [ ]` criteria fails validation, as does a story file that is not listed
+in "Story order" (or vice versa) — and validation is part of the gate. Change status
+with `pnpm backlog set`, not by hand.
 
 ## Repo map
 
