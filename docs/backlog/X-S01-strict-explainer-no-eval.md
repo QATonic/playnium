@@ -3,7 +3,7 @@ id: X-S01
 title: Security — replace new Function() in strict-mode explainer with a locator-chain parser
 module: 1
 epic: security
-status: todo
+status: in-progress
 size: M
 agent: fixture-author
 blocked-by: []
