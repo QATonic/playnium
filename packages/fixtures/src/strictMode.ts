@@ -1,5 +1,6 @@
-import type { Page, TestInfo } from '@playwright/test';
+import type { Locator, Page, TestInfo } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
+import { applyAkaChain, parseAkaChain } from './akaParser.js';
 
 /**
  * Strict-mode explainer.
@@ -17,8 +18,6 @@ const STRICT_RE = /strict mode violation: (.+?) resolved to (\d+) elements:([\s\
 // Playwright prints one `aka <locator chain>` per candidate, one per line. Chains can
 // contain nested parens and brackets, so take the rest of the line.
 const AKA_RE = /aka ((?:getBy\w+|locator)\(.+?)\s*$/gm;
-// Only locator-chain syntax may be evaluated: method calls, string/regex/object args.
-const SAFE_CHAIN_RE = /^(?:(?:getBy\w+|locator|filter|first|last|nth|and|or)\((?:[^()]|\([^()]*\))*\)\.?)+$/;
 
 export interface StrictCandidate {
   aka: string;
@@ -29,12 +28,17 @@ export interface StrictCandidate {
   suggestion: string | null;
 }
 
-function safeEvalLocator(page: Page, aka: string) {
-  // Only allow the exact shapes Playwright prints. Anything else is refused.
-  if (!SAFE_CHAIN_RE.test(aka) || /[;\n`]/.test(aka)) return null;
+/**
+ * Rebuild a candidate's Locator from its `aka` text. The text is parsed into data and
+ * applied through public Locator methods — it is never evaluated as code, because the
+ * accessible names inside it come from the page under test (docs/security.md, T-2).
+ * Returns null for chain shapes the parser does not support.
+ */
+function locatorFromAka(page: Page, aka: string): Locator | null {
+  const steps = parseAkaChain(aka);
+  if (!steps) return null;
   try {
-    // eslint-disable-next-line no-new-func
-    return new Function('page', `return page.${aka}`)(page) as ReturnType<Page['locator']>;
+    return applyAkaChain(page, steps);
   } catch {
     return null;
   }
@@ -47,7 +51,7 @@ export async function explainStrictModeError(page: Page, message: string): Promi
   const out: StrictCandidate[] = [];
 
   for (const aka of akas) {
-    const loc = safeEvalLocator(page, aka);
+    const loc = locatorFromAka(page, aka);
     if (!loc) { out.push({ aka, visible: null, inViewport: null, box: null, scope: null, suggestion: null }); continue; }
     const first = loc.first();
     const visible = await first.isVisible().catch(() => null);

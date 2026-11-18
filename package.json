@@ -17,7 +17,7 @@
     "eval": "pnpm --filter @playnium/example-flaky-demo eval",
     "backlog": "node scripts/backlog.mjs",
     "check-internals": "node scripts/check-internals.mjs",
-    "gate": "pnpm typecheck && pnpm build && pnpm --filter @playnium/reporter test && pnpm check-internals && pnpm backlog validate && pnpm eval",
+    "gate": "pnpm typecheck && pnpm build && pnpm --filter @playnium/fixtures test && pnpm --filter @playnium/reporter test && pnpm check-internals && pnpm backlog validate && pnpm eval",
     "clean": "rm -rf packages/*/dist examples/*/test-results examples/*/playnium-report examples/*/.playnium"
   },
   "devDependencies": {
