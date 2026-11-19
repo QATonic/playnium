@@ -31,7 +31,7 @@ test.use({ playnium: { auth: { login: async ({ request }) => { await request.pos
 - [x] `examples/flaky-demo` gets `/login` (form + `/api/login` JSON) and a `/dashboard` that 401s without a session cookie
 - [x] `naive.spec.ts`: a `test.fail()` case showing 3 tests each performing UI login and the total time > 3× one login
 - [x] `playnium.spec.ts`: 3 tests using `authProvider`; `/api/login` is hit exactly once per worker (assert via server counter endpoint `/api/_stats`)
-- [x] Cache file is written with mode `0o600`; `.playnium/auth/` is in `.gitignore`
+- [ ] Cache file is written with mode `0o600`; `.playnium/auth/` is in `.gitignore`
 - [x] Cache is keyed by role name + a hash of `baseURL`; different baseURL → different file
 - [x] If `login` throws, the error names the role and the status code; no retry loop
 - [x] README section: problem → example → options → limits (limits: cookies only, no IndexedDB; no cross-origin storage)
