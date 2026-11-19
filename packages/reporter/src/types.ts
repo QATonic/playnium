@@ -13,7 +13,7 @@ export interface TestRecord {
   durationMs: number;
   /** Normalized error signature of the last failing attempt, if any. */
   errorSignature: string | null;
-  /** Raw first line of the error, for display. */
+  /** First line of the error after redaction, for display. */
   errorHead: string | null;
 }
 
