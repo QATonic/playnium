@@ -21,6 +21,8 @@ const server = createServer((req, res) => {
     case '/hydration': return html(page('hydration.html'));
     case '/busy-network': return html(page('busy-network.html'));
     case '/duplicates': return html(page('duplicates.html'));
+    case '/fetch-replaced': return html(page('fetch-replaced.html'));
+    case '/foreign-global': return html(page('foreign-global.html'));
 
     // Slow API that the busy-network page renders from.
     case '/api/data': return json({ rows: ['alpha', 'beta', 'gamma'] }, 800);

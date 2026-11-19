@@ -9,4 +9,9 @@
   <li><a href="/busy-network">/busy-network</a> — <code>networkidle</code> never settles (SSE + heartbeat polling)</li>
   <li><a href="/duplicates">/duplicates</a> — strict-mode violation from a hidden duplicate control</li>
 </ul>
+<p>Hardening scenarios (no plain-Playwright counterpart; they guard Playnium's own instrumentation):</p>
+<ul>
+  <li><a href="/fetch-replaced">/fetch-replaced</a> — the app swaps <code>window.fetch</code> after load</li>
+  <li><a href="/foreign-global">/foreign-global</a> — something else already owns <code>window.__playnium</code></li>
+</ul>
 </body></html>
