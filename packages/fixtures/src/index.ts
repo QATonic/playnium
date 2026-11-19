@@ -55,7 +55,16 @@ export const test = base.extend<PlayniumFixtures>({
   },
 
   gotoReady: async ({ page, playnium }, use) => {
-    await use((url, options) => gotoReady(page, url, { ...playnium.gotoReady, ...options }));
+    // The appIdle fallback must honor the suite's `playnium.appIdle` defaults (e.g. `ignore`
+    // patterns), exactly as the `appIdle` fixture does; a per-call `appIdle` only overrides
+    // the keys it sets. A shallow merge here would silently drop them.
+    await use((url, options) =>
+      gotoReady(page, url, {
+        ...playnium.gotoReady,
+        ...options,
+        appIdle: { ...playnium.appIdle, ...playnium.gotoReady?.appIdle, ...options?.appIdle },
+      }),
+    );
   },
 
   safeClick: async ({ playnium }, use) => {

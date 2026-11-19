@@ -137,6 +137,10 @@ export default defineConfig<{ playnium: PlayniumOptions }>({
 });
 ```
 
+`playnium.appIdle` also applies to `gotoReady`'s `appIdle` fallback, so an `ignore`
+pattern set once covers both. A per-call `gotoReady(url, { appIdle })` overrides only
+the keys it sets.
+
 ## Using without the bundled `test`
 
 ```ts
