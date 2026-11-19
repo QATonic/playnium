@@ -60,8 +60,11 @@ test('init script: exposes a frozen object of functions and stores URLs without 
   });
   expect(shape).toEqual({ frozen: true, version: 1, nonFunctions: [] });
 
-  await page.getByRole('button', { name: 'Load data' }).click();
-  const pending = await page.evaluate(() => (window as unknown as { __playnium: { pending(): string[] } }).__playnium.pending());
+  // Click and read in one evaluate: the ~800 ms request must still be open when we look.
+  const pending = await page.evaluate(() => {
+    document.getElementById('load')!.click();
+    return (window as unknown as { __playnium: { pending(): string[] } }).__playnium.pending();
+  });
   expect(pending).toEqual(['http://localhost:4310/api/data']); // once, no ?token=…, no #frag
 });
 
@@ -81,6 +84,22 @@ test('init script: a fetch wrapper that delegates is counted once and can be res
   expect(seen).toEqual({ during: ['/api/heartbeat'], after: [], restored: true });
 });
 
+test('init script: a fetch captured before an SDK patches window.fetch is still counted', async ({ page }) => {
+  await page.goto('/');
+  const seen = await page.evaluate(async () => {
+    const pending = () => (window as unknown as { __playnium: { pending(): string[] } }).__playnium.pending();
+    const captured = window.fetch; // e.g. createClient({ fetch: window.fetch }) at module load
+    const patch = Object.assign((...args: Parameters<typeof fetch>) => captured(...args), { marker: 'sdk' });
+    window.fetch = patch;
+    const request = captured('/api/heartbeat?n=2');
+    const during = pending();
+    await request;
+    // Properties the SDK put on its patch still read through window.fetch.
+    return { during, marker: (window.fetch as unknown as { marker?: string }).marker };
+  });
+  expect(seen).toEqual({ during: ['/api/heartbeat'], marker: 'sdk' });
+});
+
 test('fetch-replaced: appIdle still tracks requests after the app swaps window.fetch', async ({ page, appIdle }) => {
   await page.goto('/fetch-replaced');
   await expect(page.locator('html')).toHaveAttribute('data-fetch-replaced', 'true');
@@ -91,9 +110,15 @@ test('fetch-replaced: appIdle still tracks requests after the app swaps window.f
 });
 
 test('foreign-global: page code that overwrites window.__playnium cannot hang appIdle', async ({ page, appIdle }) => {
-  // No `ignore` for the heartbeat on purpose: only "instrumentation is not ours" lets this settle.
+  // The page holds a request open forever, so only "that object is not ours" lets this
+  // return. Keep a handle on our object to show the request really was tracked.
+  await page.addInitScript(() => {
+    const ours = (window as unknown as { __playnium: { pending(): string[] } }).__playnium;
+    (window as unknown as { __pendingOf: () => string[] }).__pendingOf = () => ours.pending();
+  });
   await page.goto('/foreign-global?clobber=1');
-  await appIdle({ ignore: [], waitForDom: false, timeout: 2000 });
+  expect(await page.evaluate(() => (window as unknown as { __pendingOf: () => string[] }).__pendingOf())).toEqual(['/api/never']);
+  await appIdle({ timeout: 2000 });
   await expect(page.locator('#status')).toHaveText('ready');
 });
 
@@ -109,8 +134,8 @@ const preOwned = test.extend({
 preOwned('foreign-global: a pre-existing window.__playnium gets one warning and no install', async ({ page, appIdle }) => {
   const warnings: string[] = [];
   page.on('console', (m) => { if (m.type() === 'warning' && m.text().includes('[playnium]')) warnings.push(m.text()); });
-  await page.goto('/foreign-global');
-  await appIdle({ ignore: [], waitForDom: false, timeout: 2000 });
+  await page.goto('/foreign-global'); // holds a request open forever
+  await appIdle({ timeout: 2000 });
   expect(warnings).toHaveLength(1);
   expect(await page.evaluate(() => Object.keys((window as unknown as { __playnium: object }).__playnium))).toEqual([]);
 });

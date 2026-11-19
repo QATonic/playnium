@@ -14,7 +14,8 @@
  *     plus the contract version `__v`
  *   - only request URLs are kept, cut at the first `?` or `#`; nothing else about a
  *     request is read
- *   - `window.fetch` is an accessor, so a `fetch` the app assigns later is tracked too
+ *   - `window.fetch` is an accessor, so calls through a `fetch` the app assigns later
+ *     are tracked too
  *   - a `window.__playnium` that is not ours is left alone: warn once, install nothing
  */
 export const PLAYNIUM_CONTRACT_VERSION = 1;
@@ -43,7 +44,8 @@ export const PLAYNIUM_INIT_SCRIPT = String.raw`
   const strip = (url) => {
     const s = String(url);
     const cut = s.search(/[?#]/);
-    return cut === -1 ? s : s.slice(0, cut);
+    // user:password@ in the authority is dropped as well (XHR accepts such URLs).
+    return (cut === -1 ? s : s.slice(0, cut)).replace(/^([a-z][a-z0-9+.-]*:)?\/\/[^\/@]*@/i, '$1//');
   };
 
   const track = (rawUrl) => {
@@ -62,43 +64,45 @@ export const PLAYNIUM_INIT_SCRIPT = String.raw`
 
   // fetch — exposed through an accessor. Wrapping once at startup loses every request
   // made after the app assigns its own window.fetch, so the setter wraps whatever is
-  // assigned. A wrapper counts a request only while its target is the current fetch:
-  // when the app's replacement delegates to the wrapper it saw before, the outer wrapper
-  // counts and the older one passes through, so a request is never counted twice.
-  let current = window.fetch;
-  const targets = new WeakMap();   // our wrapper -> the function it wraps
+  // assigned. Every wrapper ever handed out keeps counting (the app may have captured
+  // one before an SDK patched fetch), except when it is called synchronously from inside
+  // another wrapper: that is an SDK patch delegating to the fetch it replaced, and the
+  // outer wrapper has already counted the request.
+  // A Proxy, not a plain function, so properties the app put on its fetch (stub
+  // counters, "already patched" markers) and toString() still read through.
+  let inside = false;
+  const ours = new WeakSet();
   const wrap = (target) => {
-    const wrapper = function (input) {
-      if (target !== current) return target.apply(this, arguments);
-      const id = track(input && typeof input === 'object' && 'url' in input ? input.url : input);
-      let result;
-      try { result = target.apply(this, arguments); } catch (err) { done(id); throw err; }
-      if (!result || typeof result.then !== 'function') { done(id); return result; }
-      return result.then(
-        (res) => { done(id); return res; },
-        (err) => { done(id); throw err; }
-      );
-    };
-    targets.set(wrapper, target);
+    const wrapper = new Proxy(target, {
+      apply(fn, thisArg, args) {
+        if (inside) return Reflect.apply(fn, thisArg, args);
+        const input = args[0];
+        const id = track(input == null ? '' : typeof input === 'object' && 'url' in input ? input.url : input);
+        let result;
+        inside = true;
+        try { result = Reflect.apply(fn, thisArg, args); }
+        catch (err) { done(id); throw err; }
+        finally { inside = false; }
+        if (!result || typeof result.then !== 'function') { done(id); return result; }
+        return result.then(
+          (res) => { done(id); return res; },
+          (err) => { done(id); throw err; }
+        );
+      },
+    });
+    ours.add(wrapper);
     return wrapper;
   };
-  let exposed = typeof current === 'function' ? wrap(current) : current;
+  const expose = (value) => (typeof value === 'function' && !ours.has(value) ? wrap(value) : value);
+  let exposed = expose(window.fetch);
   try {
     Object.defineProperty(window, 'fetch', {
       configurable: true,
       enumerable: true,
       get() { return exposed; },
-      set(value) {
-        if (value === exposed) return;
-        if (targets.has(value)) {
-          // The app is restoring a fetch it read from us earlier; reuse that wrapper.
-          current = targets.get(value);
-          exposed = value;
-        } else {
-          current = value;
-          exposed = typeof value === 'function' ? wrap(value) : value;
-        }
-      },
+      // Assigning back a fetch read from us earlier (an SDK restoring on teardown)
+      // reuses that wrapper as it is.
+      set(value) { exposed = expose(value); },
     });
   } catch {
     // window.fetch could not be redefined; fall back to wrapping it once.

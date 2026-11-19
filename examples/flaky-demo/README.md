@@ -16,7 +16,7 @@ cannot break Playnium's own instrumentation (story X-S02):
 | page | what the app does | what must still hold |
 |---|---|---|
 | `/fetch-replaced` | swaps `window.fetch` after load for a copy taken from an iframe | `appIdle` still waits for the app's request |
-| `/foreign-global` | owns `window.__playnium` itself (`?clobber=1` assigns it from page code) | `appIdle` returns at once instead of hanging or throwing |
+| `/foreign-global` | owns `window.__playnium` itself (`?clobber=1` assigns it from page code) | `appIdle` returns at once instead of throwing or waiting on the page's never-ending request |
 
 ```bash
 pnpm install

@@ -3,10 +3,10 @@
 <style>body{font:16px system-ui;max-width:640px;margin:40px auto;padding:0 16px}</style></head>
 <body>
 <h1>Foreign <code>window.__playnium</code></h1>
-<p>With <code>?clobber=1</code> the app assigns its own <code>window.__playnium = {}</code>. Either way a heartbeat polls forever, so anything that waited on a broken instrumentation object would hang.</p>
+<p>With <code>?clobber=1</code> the app assigns its own <code>window.__playnium = {}</code>. Either way one request never completes, so anything that waited on this page's requests would hang.</p>
 <p id="status">ready</p>
 <script>
   if (new URLSearchParams(location.search).has('clobber')) window.__playnium = {};
-  setInterval(() => fetch('/api/heartbeat').catch(() => {}), 300);
+  fetch('/api/never').catch(() => {});
 </script>
 </body></html>

@@ -47,7 +47,7 @@ Limits: only sees `fetch` and `XMLHttpRequest` issued by the page. `EventSource`
 `WebSocket`, `<img>`/`<script>` loads, and service-worker fetches are not counted —
 by design, since those are the connections that break `networkidle`.
 
-URLs are kept only up to the first `?` or `#`, so tokens in query strings never reach
+URLs are kept only up to the first `?` or `#` (and without `user:password@`), so tokens in query strings never reach
 `pendingRequests()` or a failure message. An `ignore` pattern that relied on a query
 parameter (`'[?&]poll=1'`) no longer matches; match on the path instead.
 
@@ -154,17 +154,24 @@ world, next to your app's code, so it is built to stay out of the way:
   marker. All counters live in a closure the page cannot reach.
 - Of each `fetch`/XHR it keeps the URL without query string or fragment, and a start time.
   It never reads request or response headers or bodies.
-- `window.fetch` becomes an accessor property, so a `fetch` your app (or an SDK) assigns
-  later is still tracked. Side effect: after `window.fetch = mine`, reading `window.fetch`
-  returns Playnium's wrapper around `mine`, not `mine` itself. Code that compares
-  `window.fetch === mine` will see `false`.
+- `window.fetch` becomes an accessor property, so calls through a `fetch` your app (or an
+  SDK) assigns later are still tracked, as are calls through any `window.fetch` read
+  earlier. Side effects of that:
+  - After `window.fetch = mine`, reading `window.fetch` returns a `Proxy` of `mine`.
+    Calls, properties and `toString()` go through to `mine`, but `window.fetch === mine`
+    is `false`. An SDK that restores with `if (window.fetch === myPatch) window.fetch = original`
+    will leave its patch in place.
+  - `Object.getOwnPropertyDescriptor(window, 'fetch')` has `get`/`set`, not `value`.
+  - A patch that calls the previous `fetch` only after an `await` is listed twice in
+    `pendingRequests()` while it runs. Both entries end together, so `appIdle` is unaffected.
 - If `window.__playnium` already exists and is not Playnium's, the script logs one
   `console.warn` and installs nothing. If page code overwrites it later, the helpers
   notice. In both cases `appIdle` returns immediately and `safeClick` reports
   `reaction: 'detached'` after one click; neither waits on an object it does not own.
 
-A page can still degrade the signal on purpose (call `window.__playnium.setIgnore`, or
-fetch through an iframe's `fetch` without assigning it to `window.fetch`). The result is
+A page can still degrade the signal on purpose: call `window.__playnium.setIgnore`,
+fetch through an iframe's `fetch` without assigning it to `window.fetch`, or replace the
+accessor with `Object.defineProperty(window, 'fetch', { value })`. The result is
 a wrong `appIdle` answer; page code gains nothing else from the object.
 
 ## Using without the bundled `test`

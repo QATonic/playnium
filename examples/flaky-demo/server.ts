@@ -28,6 +28,8 @@ const server = createServer((req, res) => {
     case '/api/data': return json({ rows: ['alpha', 'beta', 'gamma'] }, 800);
     // Fast heartbeat the page polls forever — this alone defeats networkidle.
     case '/api/heartbeat': return json({ ok: true, t: Date.now() }, 30);
+    // Never answers. Only /foreign-global uses it: a request that stays pending forever.
+    case '/api/never': return;
     // SSE stream — never closes; networkidle never fires.
     case '/events': {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
