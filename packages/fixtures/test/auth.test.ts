@@ -25,7 +25,24 @@ test('login failure names the role and keeps the status line only', () => {
   const original = new Error('apiRequestContext.post: 401 Unauthorized\nResponse text:\n{"hint":"password was hunter2"}');
   const error = loginFailure('default', original);
   assert.equal(error.message, '[playnium] auth: login for role "default" failed: apiRequestContext.post: 401 Unauthorized');
-  assert.equal(error.cause, original);
+});
+
+test('login failure: nothing past the first line is reachable from the error', () => {
+  // Playwright prints `cause` in reporters and traces, so the original must not be attached.
+  const error = loginFailure('default', new Error('401 Unauthorized\nResponse text:\n{"hint":"password was hunter2"}'));
+  assert.equal(error.cause, undefined);
+  assert.ok(!`${error.stack}`.includes('hunter2'));
+  assert.ok(!JSON.stringify(error, Object.getOwnPropertyNames(error)).includes('hunter2'));
+});
+
+test('session file: a leftover temp file with loose permissions is replaced, not reused', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'playnium-auth-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'default-abc.json');
+  writeFileSync(`${file}.${process.pid}.tmp`, 'stale', { mode: 0o644 });
+  writeSessionFile(file, { cookies: [], origins: [] });
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { cookies: [], origins: [] });
+  if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o600);
 });
 
 test('session file: valid JSON, owner-only, replaces an older file and leaves no temp file', (t) => {

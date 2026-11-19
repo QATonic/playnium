@@ -1,6 +1,6 @@
 import type { APIRequest, APIRequestContext } from '@playwright/test';
 import { createHash } from 'node:crypto';
-import { chmodSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 type StorageState = Awaited<ReturnType<APIRequestContext['storageState']>>;
@@ -24,18 +24,29 @@ export function authCachePath(dir: string, role: string, baseURL: string | undef
   return join(dir, `${role}-${hash}.json`);
 }
 
-/** One line, so a response body or call log in the original error cannot ride along. */
+/**
+ * One line, so a response body or call log in the original error cannot ride along.
+ * The original is deliberately not attached as `cause`: Playwright prints causes in its
+ * reporters and records them in traces, which CI uploads.
+ */
 export function loginFailure(role: string, error: unknown): Error {
   const reason = (error instanceof Error ? error.message : String(error)).trim().split(/\r?\n/)[0] ?? '';
-  return new Error(`[playnium] auth: login for role "${role}" failed: ${reason}`, { cause: error });
+  return new Error(`[playnium] auth: login for role "${role}" failed: ${reason}`);
 }
 
 /** Session files hold live cookies: owner-only, and never half-written. */
 export function writeSessionFile(file: string, state: StorageState): void {
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(state, null, 2), { mode: 0o600 });
-  chmodSync(tmp, 0o600); // `mode` above is ignored when a stale tmp file already exists
-  renameSync(tmp, file);
+  // A leftover tmp file could have looser permissions; `wx` refuses to write into one.
+  rmSync(tmp, { force: true });
+  try {
+    writeFileSync(tmp, JSON.stringify(state, null, 2), { mode: 0o600, flag: 'wx' });
+    chmodSync(tmp, 0o600); // the mode above is filtered by the process umask on some setups
+    renameSync(tmp, file);
+  } catch (error) {
+    rmSync(tmp, { force: true }); // never leave cookies behind in a stray file
+    throw error;
+  }
 }
 
 export interface WorkerSessionArgs {
@@ -86,7 +97,14 @@ async function signIn(args: WorkerSessionArgs, file: string): Promise<StorageSta
       'If your app keeps its session outside cookies, return a storage state from login().',
     );
   }
-  mkdirSync(args.dir, { recursive: true, mode: 0o700 });
-  writeSessionFile(file, state);
+  // Nothing reads the file yet, so a read-only checkout or a rename that loses a race with
+  // another worker must not fail tests that already have a good session in memory.
+  try {
+    mkdirSync(args.dir, { recursive: true, mode: 0o700 });
+    writeSessionFile(file, state);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code ?? 'unknown error';
+    console.warn(`[playnium] auth: could not write the session file under ${args.dir} (${code}); continuing with the in-memory session.`);
+  }
   return state;
 }

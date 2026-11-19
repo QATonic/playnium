@@ -169,14 +169,17 @@ How it behaves:
   so `test.use({ storageState: { cookies: [], origins: [] } })` starts a test signed out.
 - If `login` throws, every test in scope fails during setup with
   `[playnium] auth: login for role "default" failed: <first line of the error>`, for
-  example `… failed: apiRequestContext.post: 401 Unauthorized`. The full error is the
-  `cause`. There is no retry: the worker remembers the failure.
+  example `… failed: apiRequestContext.post: 401 Unauthorized`. Only the first line of
+  the original error is kept, because Playwright appends the response body and request log
+  to it and prints errors into reports and traces. To see more, catch and log inside your
+  own `login`. There is no retry: the worker remembers the failure.
 - If `login` succeeds but leaves no cookies and returns nothing, that is an error too,
   rather than a suite that silently runs signed out.
 - The session is also written to `.playnium/auth/default-<hash of baseURL>.json` next to
   your Playwright config, readable by the owner only (`0600`). It contains live session
   cookies and never your password. **Add `.playnium/` to `.gitignore` and keep it out of
-  CI caches and uploaded artifacts.**
+  CI caches and uploaded artifacts.** If the file cannot be written (a read-only checkout,
+  for example) you get one warning and the tests carry on with the session in memory.
 
 Limits:
 
@@ -189,8 +192,12 @@ Limits:
   read back yet. An expired session is not detected or renewed (planned).
 - One role. Suites that need an admin and a customer in the same run are not covered yet
   (planned).
-- `login` runs for every test that has `auth` in scope, including tests that never open
-  a page.
+- The first test of a worker triggers `login` even if that test never opens a page.
+- `login` runs inside that first test, so its time counts against that test's timeout. A
+  login slower than your test timeout fails the test, and the new worker Playwright starts
+  will log in again.
+- A login that fails with a 2xx status and still sets some cookie (a CSRF or tracking
+  cookie) is not recognised as a failure. Check the response in your `login` and throw.
 - Playwright starts a new worker after a test fails unexpectedly, so a broken login is
   attempted again by each new worker.
 - `request` gets your `baseURL` and `ignoreHTTPSErrors` only. Proxy settings, extra HTTP

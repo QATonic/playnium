@@ -13,7 +13,8 @@ from it. Items marked **D-n** are decisions; **T-n** are threats; open items lin
 | Browser main world | fixtures | `addInitScript` wraps `fetch`, `XMLHttpRequest`, `history.pushState/replaceState`, installs a `MutationObserver`, exposes `window.__playnium` |
 | Test process | fixtures | `test.extend`, `page.evaluate`, `page.waitForFunction`, attachments |
 | Test process | reporter | reads `TestCase`/`TestResult`, runs `git rev-parse`, reads env vars, writes files |
-| Disk | reporter | `.playnium/history.jsonl`, `playnium-report/`, (planned) `.playnium/auth/*.json`, `.playnium/quarantine.json` |
+| Disk | reporter | `.playnium/history.jsonl`, `playnium-report/`, (planned) `.playnium/quarantine.json` |
+| Disk | fixtures | `.playnium/auth/*.json` (M1-S01; written, not yet read) |
 | Network | none | no package makes outbound requests. Ever. Telemetry, if added, is opt-in and a separate story with its own review. |
 
 ## Threats and responses
