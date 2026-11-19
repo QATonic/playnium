@@ -14,7 +14,10 @@ export interface AppIdleOptions {
   quietMs?: number;
   /** Hard timeout (ms). Default 15000. */
   timeout?: number;
-  /** URL patterns (RegExp sources) to ignore, e.g. analytics or heartbeats. */
+  /**
+   * URL patterns (RegExp sources) to ignore, e.g. analytics or heartbeats. Matched against
+   * the URL with its query string and fragment removed.
+   */
   ignore?: string[];
   /** Requests open longer than this (ms) are treated as background streams. Default 15000. */
   longLivedMs?: number;
@@ -34,18 +37,22 @@ export async function appIdle(page: Page, options: AppIdleOptions = {}): Promise
   const opts = { ...APP_IDLE_DEFAULTS, ...options };
   await page.evaluate(
     ({ ignore, longLivedMs }) => {
-      const w = window as unknown as { __playnium?: { setIgnore(p: string[]): void; setLongLived(ms: number): void } };
-      w.__playnium?.setIgnore(ignore);
-      w.__playnium?.setLongLived(longLivedMs);
+      const p = (window as unknown as { __playnium?: { __v?: unknown; setIgnore(p: string[]): void; setLongLived(ms: number): void } }).__playnium;
+      // `__v !== 1`: something else owns the name (the init script declined to install,
+      // or page code overwrote it). Its shape is unknown, so it is never called.
+      if (!p || p.__v !== 1) return;
+      p.setIgnore(ignore);
+      p.setLongLived(longLivedMs);
     },
     { ignore: opts.ignore, longLivedMs: opts.longLivedMs },
   );
 
   await page.waitForFunction(
     ({ quietMs, waitForDom }) => {
-      const w = window as unknown as { __playnium?: { pending(): string[]; quietFor(): number } };
+      const w = window as unknown as { __playnium?: { __v?: unknown; pending(): string[]; quietFor(): number } };
       const p = w.__playnium;
-      if (!p) return true; // instrumentation missing (e.g. about:blank) — do not block
+      // Instrumentation missing (e.g. about:blank) or not ours — do not block.
+      if (!p || p.__v !== 1) return true;
       if (p.pending().length > 0) return false;
       return waitForDom ? p.quietFor() >= quietMs : true;
     },
@@ -54,10 +61,13 @@ export async function appIdle(page: Page, options: AppIdleOptions = {}): Promise
   );
 }
 
-/** Returns the URLs the page still considers in-flight. Useful in failure messages. */
+/**
+ * Returns the URLs the page still considers in-flight, without query strings or
+ * fragments. Useful in failure messages.
+ */
 export async function pendingRequests(page: Page): Promise<string[]> {
   return page.evaluate(() => {
-    const w = window as unknown as { __playnium?: { pending(): string[] } };
-    return w.__playnium?.pending() ?? [];
+    const p = (window as unknown as { __playnium?: { __v?: unknown; pending(): string[] } }).__playnium;
+    return p && p.__v === 1 ? p.pending() : [];
   });
 }
