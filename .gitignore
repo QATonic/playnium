@@ -11,3 +11,6 @@ blob-report/
 .env
 .env.*
 !.env.example
+
+# temp Playwright project of the reporter redaction test
+packages/reporter/test/.tmp-redact-*/
