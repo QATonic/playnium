@@ -3,7 +3,7 @@ id: M1-S05
 title: workerIsolation — per-worker tenant/user with setup and cleanup hooks
 module: 1
 epic: isolation
-status: todo
+status: in-progress
 size: M
 agent: fixture-author
 blocked-by: []
