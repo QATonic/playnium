@@ -10,6 +10,7 @@ uses Playnium fixtures and must pass. `pnpm eval` enforces that contract.
 | `/busy-network` | `networkidle` never settles | an SSE stream stays open and a heartbeat polls every 300 ms |
 | `/duplicates` | strict-mode violation | an off-canvas mobile drawer duplicates the desktop "Save" button (note: `display:none` would *not* reproduce it — role locators skip hidden elements) |
 | `/login`, `/dashboard` | per-test UI login | `/api/login` takes a fixed 700 ms; three tests that sign in through the form pay for it three times. `/api/_stats` counts login calls per user |
+| `/api/items`, `/api/tenants` | shared backend state | rows live per tenant (`X-Tenant` header); without the header every worker writes to one shared tenant and sees the others' rows. `/api/_stats` counts tenant creation and cleanup |
 
 Two more pages have no plain-Playwright counterpart. They check that the page under test
 cannot break Playnium's own instrumentation (story X-S02):
