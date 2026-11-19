@@ -2,6 +2,9 @@
  * The same scenarios with Playnium fixtures. Every test here must pass.
  */
 import { test, expect } from '@playnium/fixtures';
+import type { APIRequestContext } from '@playwright/test';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
 test('hydration: gotoReady waits for the hydration signal', async ({ page, gotoReady }) => {
   const detector = await gotoReady('/hydration');
@@ -138,4 +141,91 @@ preOwned('foreign-global: a pre-existing window.__playnium gets one warning and 
   await appIdle({ timeout: 2000 });
   expect(warnings).toHaveLength(1);
   expect(await page.evaluate(() => Object.keys((window as unknown as { __playnium: object }).__playnium))).toEqual([]);
+});
+
+// --- authProvider (M1-S01): sign in once per worker through the API, reuse the session.
+
+// Unique per worker process and per run, so the server's per-user login counter is ours alone.
+const AUTH_USER = `eval-${process.pid}-${Date.now()}`;
+const loginCount = async (request: APIRequestContext, user: string) =>
+  ((await (await request.get('/api/_stats')).json()) as { logins: Record<string, number> }).logins[user] ?? 0;
+
+test.describe('auth: one API login serves every test in the worker', () => {
+  // Serial keeps the three tests in one worker, which is what "once per worker" is about.
+  test.describe.configure({ mode: 'serial' });
+  test.use({
+    playnium: {
+      auth: {
+        login: async ({ request }) => {
+          await request.post('/api/login', { data: { user: AUTH_USER, password: 'demo-password' } });
+        },
+      },
+    },
+  });
+
+  for (const n of [1, 2, 3]) {
+    test(`test ${n} of 3 starts signed in`, async ({ page, request }) => {
+      await page.goto('/dashboard');
+      await expect(page.locator('#user')).toHaveText(AUTH_USER);
+      expect(await loginCount(request, AUTH_USER)).toBe(1);
+    });
+  }
+
+  test('the session file is owner-only and keyed by role and baseURL hash', async ({}, testInfo) => {
+    const dir = join(dirname(testInfo.config.configFile!), '.playnium', 'auth');
+    const files = readdirSync(dir).filter((f) => /^default-[0-9a-f]{12}\.json$/.test(f));
+    expect(files).toHaveLength(1);
+    const file = join(dir, files[0]!);
+    const state = JSON.parse(readFileSync(file, 'utf8')) as { cookies: Array<{ name: string }> };
+    expect(state.cookies.map((c) => c.name)).toEqual(['session']);
+    // Windows has no owner-only mode bits to check.
+    if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600);
+  });
+
+  test.describe('opt out', () => {
+    test.use({ storageState: { cookies: [], origins: [] } });
+    test('a storageState set with test.use() wins, so a test can start signed out', async ({ page }) => {
+      const response = await page.goto('/dashboard');
+      expect(response?.status()).toBe(401);
+    });
+  });
+});
+
+test.describe('auth: a rejected login', () => {
+  test.describe.configure({ mode: 'serial' });
+  const user = `${AUTH_USER}-rejected`;
+  const errors: Array<string | undefined> = [];
+
+  test.describe('with a login the API answers with 401', () => {
+    test.use({
+      playnium: {
+        auth: {
+          login: async ({ request }) => {
+            await request.post('/api/login', { data: { user, password: 'wrong' } });
+          },
+        },
+      },
+    });
+    // Setup fails before the test body runs, so the error is collected here and checked
+    // by the passing test below: an assertion inside a test.fail() case proves nothing.
+    test.afterEach(async ({}, testInfo) => { errors.push(testInfo.error?.message); });
+
+    for (const n of [1, 2]) {
+      // Deliberate: the login is rejected, so there is no session to start from. Declared
+      // with test.fail(title, …) because the body, and a test.fail() inside it, never runs.
+      test.fail(`test ${n} of 2 fails during setup`, async ({ page }) => {
+        await page.goto('/dashboard');
+      });
+    }
+  });
+
+  test('the error names the role and the status code, and the login was attempted once', async ({ request }) => {
+    expect(errors).toHaveLength(2);
+    for (const message of errors) {
+      expect(message).toContain('[playnium] auth: login for role "default" failed:');
+      expect(message).toContain('401');
+    }
+    const stats = (await (await request.get('/api/_stats')).json()) as { attempts: Record<string, number> };
+    expect(stats.attempts[user]).toBe(1);
+  });
 });
