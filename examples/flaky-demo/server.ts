@@ -21,13 +21,14 @@ const attempts: Record<string, number> = {};
 // Shared-backend scenario. Items live per tenant, chosen by the `X-Tenant` header; without
 // the header every caller lands in one shared tenant, which is how parallel workers collide.
 const SHARED_TENANT = 'shared';
-const items: Record<string, string[]> = {};
-const created: Record<string, number> = {};
-const cleaned: Record<string, number> = {};
+// No prototype: a tenant named `constructor` must be a plain key.
+const items: Record<string, string[]> = Object.create(null);
+const created: Record<string, number> = Object.create(null);
+const cleaned: Record<string, number> = Object.create(null);
 const tenantOf = (header: string | string[] | undefined) =>
   typeof header === 'string' && /^[\w-]{1,80}$/.test(header) ? header : SHARED_TENANT;
 
-const sessionUser =(cookie: string | undefined) => /(?:^|;\s*)session=([\w-]+)/.exec(cookie ?? '')?.[1];
+const sessionUser = (cookie: string | undefined) => /(?:^|;\s*)session=([\w-]+)/.exec(cookie ?? '')?.[1];
 
 const server = createServer((req, res) => {
   const url = new URL(req.url ?? '/', `http://localhost:${PORT}`);

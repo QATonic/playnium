@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 
 /** A namespace that belongs to one worker process: use it to keep backend data apart. */
 export interface Isolation {
-  /** `<workerIndex>-<runId>`. The same for every test in this worker, different in every other worker. */
+  /** `<workerIndex>-<runId>`. The same for every test in this worker, different in every other worker of the same runner process. */
   readonly id: string;
   /** `pw-<id>`. Letters, digits, `-` and `_` only, so it is safe as a header value, tenant name or URL segment. */
   readonly tag: string;
@@ -14,7 +14,7 @@ export interface Isolation {
 export interface IsolationOptions {
   /** Runs once per worker, before the first test that uses `isolation`. Create the tenant or user here. */
   setup?: (isolation: Isolation, request: APIRequestContext) => Promise<void> | void;
-  /** Runs once when the worker shuts down, also after a failed test or a failed `setup`. Delete what `setup` created. */
+  /** Runs once when the worker shuts down, also after a failed test or a `setup` that threw. Delete what `setup` created. */
   teardown?: (isolation: Isolation, request: APIRequestContext) => Promise<void> | void;
 }
 

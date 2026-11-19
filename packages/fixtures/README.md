@@ -218,6 +218,7 @@ everything it creates, and hooks to create and delete a tenant or user for it.**
 
 ```ts
 // playwright.config.ts
+import { defineConfig } from '@playwright/test';
 import type { PlayniumOptions, PlayniumWorkerOptions } from '@playnium/fixtures';
 
 export default defineConfig<{ playnium: PlayniumOptions }, { playniumWorker: PlayniumWorkerOptions }>({
@@ -260,9 +261,10 @@ worker process.
 | option (`playniumWorker.isolation`) | default | meaning |
 |---|---|---|
 | `setup(isolation, request)` | none | runs once per worker, before the first test that uses `isolation` |
-| `teardown(isolation, request)` | none | runs once when that worker shuts down, including after a failed test or a failed `setup` |
+| `teardown(isolation, request)` | none | runs once when that worker shuts down, including after a failed test or a `setup` that threw |
 
-`request` is an API request context bound to the project's `baseURL`. `playniumWorker` is
+`request` is an API request context bound to the `baseURL` from your config or project
+(or the URL Playwright derives from `webServer.port`). `playniumWorker` is
 a worker-scoped option: set it in the config, per project, or with a top-level
 `test.use()` in a file, not inside a `describe`.
 
@@ -282,11 +284,21 @@ Limits:
   out-of-memory kill). With `PLAYNIUM_RUN_ID` set, every tag of a run starts with
   `pw-<n>-<runId>`, which lets a cleanup job find leftovers. Without it the random part
   differs per worker.
-- With `PLAYNIUM_RUN_ID` set, uniqueness across runs is yours to guarantee: two runs with
-  the same value get the same ids.
+- With `PLAYNIUM_RUN_ID` set, uniqueness is yours to guarantee. Every Playwright process
+  numbers its workers from 0, so two runs, or two shards of one run, that share a value
+  get the same ids. Put the shard or job index in it: `PLAYNIUM_RUN_ID=$RUN-$SHARD`.
+- `setup` and `teardown` each get the test timeout. A `setup` that runs out of time fails
+  the test and `teardown` is **not** called for it, so a half-created tenant can be left
+  behind. There is no option to raise this budget yet.
+- If `setup` throws and `teardown` then throws too, you get the `setup` error. A
+  `teardown` that throws on its own is reported by Playwright as a worker error: the run
+  exits with a failure although every test passed, and the Playnium report does not show it.
+- A top-level `test.use({ playniumWorker })` gives that file workers of its own, so
+  `setup` runs at least once per such file. Prefer the config or a project.
 - The hooks' `request` takes `baseURL` and `ignoreHTTPSErrors` from the config or project.
   A `baseURL` set with `test.use()` in a file is not visible to it, and neither are proxy
-  settings, extra headers or a signed-in session from `playnium.auth`.
+  settings, extra headers, HTTP credentials, client certificates or a signed-in session
+  from `playnium.auth`.
 
 ## Configuring defaults
 

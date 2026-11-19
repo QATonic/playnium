@@ -252,8 +252,9 @@ test.use({
   },
 });
 
-// Four tests so that four workers each run one at the same time; the same steps as the
-// naive case, with the worker's tag as the tenant.
+// The same steps as the naive case, with the worker's tag as the tenant. Four tests so
+// that up to four workers run them side by side (`--workers=4`); with fewer workers they
+// still pass, and what then keeps workers apart is the 409 in `setup` above.
 for (const n of [1, 2, 3, 4]) {
   test(`isolation: test ${n} of 4 sees only the rows its own worker wrote`, async ({ isolation, request, playwright, baseURL }) => {
     const mine = { 'X-Tenant': isolation.tag };
@@ -314,11 +315,12 @@ test('fails after its worker created a tenant', async ({ isolation }) => { expec
 test('runs in the replacement worker', async ({ isolation }) => { expect(isolation.id).toBe('1-${run}'); });
 `);
     const env: NodeJS.ProcessEnv = { ...process.env, PLAYNIUM_RUN_ID: run };
-    // Set by the outer runner for this worker; the nested runner must start clean.
-    for (const key of Object.keys(env)) if (/^(TEST_WORKER_INDEX|TEST_PARALLEL_INDEX|PW_TEST)/.test(key)) delete env[key];
+    // Set by the outer runner for this worker, or debug switches that would make the
+    // nested run wait for a human.
+    for (const key of ['TEST_WORKER_INDEX', 'TEST_PARALLEL_INDEX', 'PLAYWRIGHT_TEST_BASE_URL', 'PWDEBUG']) delete env[key];
     const cli = join(demo, 'node_modules', '@playwright', 'test', 'cli.js');
     const result = await new Promise<{ code: number | null; output: string }>((resolve) => {
-      const child = execFile(process.execPath, [cli, 'test', '--config', join(dir, 'playwright.config.ts')], { cwd: dir, env }, (_error, stdout, stderr) => resolve({ code: child.exitCode, output: stdout + stderr }));
+      const child = execFile(process.execPath, [cli, 'test', '--config', join(dir, 'playwright.config.ts')], { cwd: dir, env, timeout: 240_000, killSignal: 'SIGKILL' }, (_error, stdout, stderr) => resolve({ code: child.exitCode, output: stdout + stderr }));
     });
     expect(result.code, result.output).toBe(1);
     expect(result.output).toContain('1 failed');

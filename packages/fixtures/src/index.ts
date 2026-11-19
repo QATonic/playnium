@@ -36,7 +36,7 @@ export interface PlayniumWorkerOptions {
   isolation?: IsolationOptions;
 }
 
-export interface PlayniumWorkerFixtures {
+interface PlayniumWorkerFixtures {
   playniumWorker: PlayniumWorkerOptions;
   /** This worker's own namespace for backend data, with optional setup and teardown hooks. */
   isolation: Isolation;
@@ -71,14 +71,25 @@ export const test = base.extend<PlayniumFixtures, PlayniumWorkerFixtures>({
       if (!hooks?.setup && !hooks?.teardown) { await use(isolation); return; }
       // A worker fixture cannot see per-test options, so the hooks' request context takes
       // its base URL from the project, not from a `test.use({ baseURL })` in a file.
-      const { baseURL, ignoreHTTPSErrors } = workerInfo.project.use;
+      // With `webServer.port` and no explicit baseURL, Playwright publishes the URL only
+      // through this environment variable, which is also where its own `baseURL` option reads it.
+      const { ignoreHTTPSErrors } = workerInfo.project.use;
+      const baseURL = workerInfo.project.use.baseURL ?? process.env.PLAYWRIGHT_TEST_BASE_URL;
       const request = await playwright.request.newContext({ baseURL, ignoreHTTPSErrors });
+      let setupFailed = false;
       try {
-        await hooks.setup?.(isolation, request);
+        try { await hooks.setup?.(isolation, request); } catch (error) { setupFailed = true; throw error; }
         await use(isolation);
       } finally {
-        // Also after a failed setup: it may have created half of what teardown removes.
-        try { await hooks.teardown?.(isolation, request); } finally { await request.dispose(); }
+        // Also after a setup that threw: it may have created half of what teardown removes.
+        try {
+          await hooks.teardown?.(isolation, request);
+        } catch (error) {
+          // The setup error is the cause; a teardown that then finds nothing to delete must not replace it.
+          if (!setupFailed) throw error;
+        } finally {
+          await request.dispose();
+        }
       }
     },
     { scope: 'worker' },
