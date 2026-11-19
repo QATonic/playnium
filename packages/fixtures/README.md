@@ -124,6 +124,84 @@ details (visible, viewport, box, scope, suggestion). Unsupported shapes:
 - template literals, string concatenation, identifiers, or any expression as an argument
 - chains longer than 2000 characters
 
+### Sign in once per worker: `playnium.auth`
+
+**Problem.** Logging in through the UI in every test costs seconds per test, trips rate
+limits, and turns a slow login page into failures that have nothing to do with the test.
+Playwright's answer is to log in once and reuse `storageState`; every team writes that
+plumbing again. **`playnium.auth` calls your login function once per worker and starts
+every test in that worker already signed in.**
+
+```ts
+// playwright.config.ts
+export default defineConfig<{ playnium: PlayniumOptions }>({
+  use: {
+    baseURL: 'https://staging.example.com',
+    playnium: {
+      auth: {
+        login: async ({ request }) => {
+          await request.post('/api/login', {
+            data: { user: process.env.E2E_USER, password: process.env.E2E_PASSWORD },
+          });
+        },
+      },
+    },
+  },
+});
+```
+
+```ts
+test('dashboard', async ({ page }) => {
+  await page.goto('/dashboard'); // already signed in; no fixture to ask for
+});
+```
+
+| option | default | meaning |
+|---|---|---|
+| `auth.login` | none (auth is off) | `({ request }) => Promise<StorageState \| void>`. `request` is a fresh API request context bound to your `baseURL` that throws on a 4xx/5xx response. The cookies it holds when `login` returns become the session. Return a storage state yourself to use that instead. |
+
+How it behaves:
+
+- `login` runs when the first test of a worker starts; later tests in that worker reuse
+  the result. Four workers mean four logins per run.
+- It is applied through Playwright's `storageState` option. A `storageState` in your config
+  is replaced while `auth` is set. One set with `test.use()` in a file or `describe` wins,
+  so `test.use({ storageState: { cookies: [], origins: [] } })` starts a test signed out.
+- If `login` throws, every test in scope fails during setup with
+  `[playnium] auth: login for role "default" failed: <first line of the error>`, for
+  example `… failed: apiRequestContext.post: 401 Unauthorized`. The full error is the
+  `cause`. There is no retry: the worker remembers the failure.
+- If `login` succeeds but leaves no cookies and returns nothing, that is an error too,
+  rather than a suite that silently runs signed out.
+- The session is also written to `.playnium/auth/default-<hash of baseURL>.json` next to
+  your Playwright config, readable by the owner only (`0600`). It contains live session
+  cookies and never your password. **Add `.playnium/` to `.gitignore` and keep it out of
+  CI caches and uploaded artifacts.**
+
+Limits:
+
+- Cookies only, unless you return a storage state: a token your app keeps in
+  `localStorage` is not captured by an API login. IndexedDB and `sessionStorage` are
+  never carried over.
+- No cross-origin sign-in. `request` talks to your `baseURL`; a login that redirects
+  through an identity provider on another origin needs you to drive it and return the state.
+- The session is not reused across workers or across runs, and the file on disk is not
+  read back yet. An expired session is not detected or renewed (planned).
+- One role. Suites that need an admin and a customer in the same run are not covered yet
+  (planned).
+- `login` runs for every test that has `auth` in scope, including tests that never open
+  a page.
+- Playwright starts a new worker after a test fails unexpectedly, so a broken login is
+  attempted again by each new worker.
+- `request` gets your `baseURL` and `ignoreHTTPSErrors` only. Proxy settings, extra HTTP
+  headers, HTTP credentials and client certificates from your config are not applied to it.
+- The 4xx/5xx check uses Playwright's `failOnStatusCode` context option. On a Playwright
+  version without it, a rejected login shows up as the "left no cookies" error instead.
+- On Windows the file mode is not enforced by the operating system.
+- `test.use({ playnium: { auth } })` in a test file replaces the whole `playnium` object
+  from your config (Playwright does not merge option objects), so repeat your other
+  `playnium` settings there or keep `auth` in the config.
+
 ## Configuring defaults
 
 ```ts

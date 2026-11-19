@@ -89,6 +89,13 @@ text, re-resolves them, and attaches `playnium-strict-mode.md`.
 Every helper treats a missing `window.__playnium`, or one whose `__v` is not 1, as "don't block" (e.g. `about:blank`, or a page that owns that name),
 so changes to the init script's shape must stay backward-safe with that assumption.
 
+`auth.ts` is the one fixture with no browser side: `index.ts` overrides Playwright's
+`storageState` option and, when `playnium.auth.login` is set, returns a session that a
+module-level memo creates once per worker process (keyed by login function, then cache
+file). The session file under `.playnium/auth/` is write-only today. A deliberate-failure
+eval case for it must be declared as `test.fail(title, body)`: setup fails before a
+`test.fail()` inside the body can run.
+
 `strictMode.ts` parses Playwright's `aka` chains with `akaParser.ts` (no evaluation).
 `check-internals` only warns on `new Function`/`eval` until story X-S01 is `done`, then
 it becomes a hard failure.

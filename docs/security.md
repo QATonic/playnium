@@ -49,9 +49,12 @@ M4-S06 ships.**
 
 **T-5 Auth cache on disk.** `authProvider` (M1-S01) writes `storageState` with session
 cookies.
-→ Response: `.playnium/auth/` is gitignored by our `init`, files are mode `0600`, keyed by
-role + baseURL hash, and the README says to add the directory to CI cache exclusions. We
-never write credentials (passwords, TOTP secrets) — only the resulting cookies.
+→ Response: files are mode `0600` (not enforced on Windows), written via a temp file and
+rename, keyed by role + baseURL hash, and the README says to gitignore `.playnium/` and keep
+it out of CI caches and artifacts. We never write credentials (passwords, TOTP secrets) —
+only the resulting cookies; the user's `login` function closes over its own credentials, so
+they never pass through Playnium. Login errors keep only their first line, because
+Playwright appends the response body. As of M1-S01 the file is written but not read back.
 
 **T-6 Supply chain.** We are a dev dependency in CI, where secrets live.
 → **D-3:** zero runtime dependencies in `@playnium/fixtures`; Node built-ins only in
