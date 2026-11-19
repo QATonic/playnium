@@ -24,8 +24,8 @@ apply there too. Replacement is `[redacted:<kind>]`.
 
 ## Acceptance criteria
 
-- [ ] Unit tests for each builtin with a positive and a near-miss negative
-- [ ] History and summary never contain a matched pattern (test writes a fake JWT into an error and greps the outputs)
-- [ ] Custom patterns are applied after builtins
-- [ ] README: what is redacted by default, how to add patterns, and that redaction is best-effort
+- [x] Unit tests for each builtin with a positive and a near-miss negative
+- [x] History and summary never contain a matched pattern (test writes a fake JWT into an error and greps the outputs)
+- [x] Custom patterns are applied after builtins
+- [x] README: what is redacted by default, how to add patterns, and that redaction is best-effort
 - [ ] `pnpm gate` green
