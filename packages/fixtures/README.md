@@ -107,6 +107,19 @@ suggested scoped locator. Disable with `test.use({ playnium: { explainStrictMode
 Limits: candidates are re-resolved from the `aka` locators Playwright prints; if a
 candidate has no `aka`, it is listed without details.
 
+The `aka` text contains accessible names from the page under test, so it is **parsed,
+never evaluated as code**. The parser understands `getByRole`, `getByText`, `getByLabel`,
+`getByPlaceholder`, `getByTestId`, `getByTitle`, `getByAltText`, `locator`, `filter`,
+`first`, `last`, and `nth`, with string, regex, number, and boolean arguments and flat
+option objects. A candidate whose chain has any other shape is still listed, but without
+details (visible, viewport, box, scope, suggestion). Unsupported shapes:
+
+- any other method — `and`, `or`, `frameLocator`, `contentFrame`, `getByRole(...).describe()`, …
+- options that take a locator — `filter({ has: … })`, `filter({ hasNot: … })`, `locator('x', { has: … })`
+- option keys the method does not document, and nested objects or arrays as option values
+- template literals, string concatenation, identifiers, or any expression as an argument
+- chains longer than 2000 characters
+
 ## Configuring defaults
 
 ```ts
