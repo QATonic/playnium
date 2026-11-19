@@ -6,6 +6,7 @@
 - `appIdle` — waits for the app's own fetch/XHR and DOM to settle; ignores patterns and long-lived streams.
 - `gotoReady` — hydration-aware navigation with explicit `data-hydrated` contract, React/Next and Vue/Nuxt detection, `appIdle` fallback.
 - `safeClick` — dead-click guard: retries when a click produces no mutation, navigation, or request.
+- Init-script hardening — `window.__playnium` is frozen with state in a closure; stored URLs drop query strings and fragments (`ignore` patterns now match the stripped URL); calls through a `window.fetch` assigned after load are still tracked; a foreign `window.__playnium` is left alone and the helpers no longer wait on it.
 - Strict-mode explainer — attaches `playnium-strict-mode.md` with visibility, viewport, scope, and a suggested locator.
 
 ### @playnium/reporter 0.1.0

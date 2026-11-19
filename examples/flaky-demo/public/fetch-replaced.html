@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Fetch replaced</title>
+<style>body{font:16px system-ui;max-width:640px;margin:40px auto;padding:0 16px}</style></head>
+<body>
+<h1>Fetch replaced after load</h1>
+<p>Once the page has loaded, the app swaps <code>window.fetch</code> for a "pristine" copy taken from an iframe, a pattern some SDKs use to dodge other scripts' wrappers. Any tool that wrapped <code>fetch</code> once at startup no longer sees this page's requests.</p>
+<iframe id="pristine" hidden src="about:blank"></iframe>
+<button id="load">Load data</button>
+<p id="status">idle</p>
+<script>
+  window.addEventListener('load', () => {
+    const pristine = document.getElementById('pristine').contentWindow.fetch;
+    window.fetch = (input, init) => pristine(input, init);
+
+    document.getElementById('load').addEventListener('click', () => {
+      document.getElementById('status').textContent = 'loading';
+      // ~800 ms; the query string stands in for a value that should not be stored.
+      fetch(location.origin + '/api/data?token=demo-secret#frag')
+        .then((r) => r.json())
+        .then(() => { document.getElementById('status').textContent = 'loaded'; });
+    });
+    document.documentElement.setAttribute('data-fetch-replaced', 'true');
+  });
+</script>
+</body></html>

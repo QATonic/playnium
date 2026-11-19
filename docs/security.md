@@ -21,9 +21,10 @@ from it. Items marked **D-n** are decisions; **T-n** are threats; open items lin
 **T-1 Page code reads or tampers with instrumentation.** The app under test (or a third-party
 script in it) can read `window.__playnium` and call `setIgnore([])`, or replace `fetch`
 after we wrapped it.
-→ Impact: wrong `appIdle` results, not code execution. Response: X-S02 freezes the exposed
-object, keeps state in a closure, re-checks `fetch` identity. We accept that a hostile page
-can degrade our signal; it cannot escalate.
+→ Impact: wrong `appIdle` results, not code execution. Response (X-S02): the exposed
+object is frozen, state lives in a closure, `window.fetch` is an accessor so a later
+replacement is wrapped too, and helpers ignore any `window.__playnium` whose `__v` is not 1.
+We accept that a hostile page can degrade our signal; it cannot escalate.
 
 **T-2 Locator-string evaluation.** `strictMode.ts` evaluates Playwright's printed `aka`
 chains via `new Function()` behind a regex allowlist. Accessible names in those chains come
@@ -35,8 +36,9 @@ a parser before any partner install.** Until then, `explainStrictMode: false` is
 documented mitigation.
 
 **T-3 Request data leakage.** Our fetch/XHR wrapper sees every URL the app requests.
-→ Response: we store URLs only, never headers or bodies; X-S02 strips query strings before
-storage. Nothing leaves the page except through `page.evaluate` into the test process.
+→ Response: we store URLs only, never headers or bodies, and cut them at the first `?` or
+`#` before storage (X-S02; `packages/fixtures/test/initScript.test.ts` greps the
+source for any reference to headers or bodies). Nothing leaves the page except through `page.evaluate` into the test process.
 
 **T-4 Secrets in reports.** Error messages can contain tokens, emails, URLs with keys.
 `history.jsonl` and `summary.json` persist them; partners send us `summary.json`.

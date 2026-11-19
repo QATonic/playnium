@@ -7,64 +7,120 @@
  *   - a navigation counter
  *
  * Kept as a plain string so it has no imports and survives bundling unchanged.
- * It is idempotent: re-injection on the same window is a no-op.
+ *
+ * It runs in the page's main world, next to code we do not control (docs/security.md,
+ * T-1 and T-3), so:
+ *   - all state lives in this closure; the exposed object is frozen and holds functions
+ *     plus the contract version `__v`
+ *   - only request URLs are kept, cut at the first `?` or `#`; nothing else about a
+ *     request is read
+ *   - `window.fetch` is an accessor, so calls through a `fetch` the app assigns later
+ *     are tracked too
+ *   - a `window.__playnium` that is not ours is left alone: warn once, install nothing
  */
+export const PLAYNIUM_CONTRACT_VERSION = 1;
+
 export const PLAYNIUM_INIT_SCRIPT = String.raw`
 (() => {
-  if (window.__playnium) return;
-  const state = {
-    inflight: new Map(),     // id -> { url, startedAt }
-    nextId: 1,
-    lastActivity: performance.now(),
-    mutations: 0,
-    navigations: 0,
-    ignore: [],              // RegExp sources, set by the fixture
-    longLivedMs: 15000,      // requests older than this are treated as background
+  const existing = window.__playnium;
+  if (existing !== undefined && existing !== null) {
+    // Ours already (script injected twice) is a silent no-op.
+    if (existing.__v !== ${PLAYNIUM_CONTRACT_VERSION}) {
+      console.warn('[playnium] window.__playnium already exists and is not Playnium\'s; instrumentation was not installed. appIdle and safeClick will not wait on this page.');
+    }
+    return;
+  }
+
+  const inflight = new Map();   // id -> { url, startedAt }
+  let nextId = 1;
+  let lastActivity = performance.now();
+  let mutations = 0;
+  let navigations = 0;
+  let ignore = [];              // compiled RegExps, set by the fixture
+  let longLivedMs = 15000;      // requests older than this are treated as background
+
+  // Query strings and fragments carry tokens and ids; the path is enough to tell the
+  // user which request is still pending.
+  const strip = (url) => {
+    const s = String(url);
+    const cut = s.search(/[?#]/);
+    // user:password@ in the authority is dropped as well (XHR accepts such URLs).
+    return (cut === -1 ? s : s.slice(0, cut)).replace(/^([a-z][a-z0-9+.-]*:)?\/\/[^\/@]*@/i, '$1//');
   };
 
-  const ignored = (url) => {
-    try {
-      return state.ignore.some((src) => new RegExp(src).test(String(url)));
-    } catch { return false; }
-  };
-
-  const track = (url) => {
-    if (ignored(url)) return null;
-    const id = state.nextId++;
-    state.inflight.set(id, { url: String(url), startedAt: performance.now() });
-    state.lastActivity = performance.now();
+  const track = (rawUrl) => {
+    const url = strip(rawUrl);
+    for (const re of ignore) if (re.test(url)) return null;
+    const id = nextId++;
+    inflight.set(id, { url, startedAt: performance.now() });
+    lastActivity = performance.now();
     return id;
   };
   const done = (id) => {
     if (id == null) return;
-    state.inflight.delete(id);
-    state.lastActivity = performance.now();
+    inflight.delete(id);
+    lastActivity = performance.now();
   };
 
-  // fetch
-  const origFetch = window.fetch;
-  if (origFetch) {
-    window.fetch = function (input, init) {
-      const url = typeof input === 'string' ? input : (input && input.url) || '';
-      const id = track(url);
-      return origFetch.apply(this, arguments).then(
-        (res) => { done(id); return res; },
-        (err) => { done(id); throw err; }
-      );
-    };
+  // fetch — exposed through an accessor. Wrapping once at startup loses every request
+  // made after the app assigns its own window.fetch, so the setter wraps whatever is
+  // assigned. Every wrapper ever handed out keeps counting (the app may have captured
+  // one before an SDK patched fetch), except when it is called synchronously from inside
+  // another wrapper: that is an SDK patch delegating to the fetch it replaced, and the
+  // outer wrapper has already counted the request.
+  // A Proxy, not a plain function, so properties the app put on its fetch (stub
+  // counters, "already patched" markers) and toString() still read through.
+  let inside = false;
+  const ours = new WeakSet();
+  const wrap = (target) => {
+    const wrapper = new Proxy(target, {
+      apply(fn, thisArg, args) {
+        if (inside) return Reflect.apply(fn, thisArg, args);
+        const input = args[0];
+        const id = track(input == null ? '' : typeof input === 'object' && 'url' in input ? input.url : input);
+        let result;
+        inside = true;
+        try { result = Reflect.apply(fn, thisArg, args); }
+        catch (err) { done(id); throw err; }
+        finally { inside = false; }
+        if (!result || typeof result.then !== 'function') { done(id); return result; }
+        return result.then(
+          (res) => { done(id); return res; },
+          (err) => { done(id); throw err; }
+        );
+      },
+    });
+    ours.add(wrapper);
+    return wrapper;
+  };
+  const expose = (value) => (typeof value === 'function' && !ours.has(value) ? wrap(value) : value);
+  let exposed = expose(window.fetch);
+  try {
+    Object.defineProperty(window, 'fetch', {
+      configurable: true,
+      enumerable: true,
+      get() { return exposed; },
+      // Assigning back a fetch read from us earlier (an SDK restoring on teardown)
+      // reuses that wrapper as it is.
+      set(value) { exposed = expose(value); },
+    });
+  } catch {
+    // window.fetch could not be redefined; fall back to wrapping it once.
+    if (typeof exposed === 'function') window.fetch = exposed;
   }
 
-  // XHR
+  // XHR — the URL is remembered here, not on the app's object.
   const XHR = window.XMLHttpRequest;
   if (XHR) {
+    const urls = new WeakMap();
     const open = XHR.prototype.open;
     const send = XHR.prototype.send;
     XHR.prototype.open = function (method, url) {
-      this.__playniumUrl = url;
+      urls.set(this, url);
       return open.apply(this, arguments);
     };
     XHR.prototype.send = function () {
-      const id = track(this.__playniumUrl || '');
+      const id = track(urls.get(this) || '');
       const finish = () => done(id);
       this.addEventListener('loadend', finish, { once: true });
       return send.apply(this, arguments);
@@ -83,8 +139,8 @@ export const PLAYNIUM_INIT_SCRIPT = String.raw`
           n++;
         }
         if (!n) return;
-        state.mutations += n;
-        state.lastActivity = performance.now();
+        mutations += n;
+        lastActivity = performance.now();
       });
       mo.observe(document.documentElement, {
         subtree: true, childList: true, attributes: true, characterData: true,
@@ -95,27 +151,34 @@ export const PLAYNIUM_INIT_SCRIPT = String.raw`
   else document.addEventListener('DOMContentLoaded', startObserver, { once: true });
 
   // Navigations (SPA pushState/replaceState + popstate)
-  const bump = () => { state.navigations++; state.lastActivity = performance.now(); };
+  const bump = () => { navigations++; lastActivity = performance.now(); };
   const ps = history.pushState, rs = history.replaceState;
   history.pushState = function () { bump(); return ps.apply(this, arguments); };
   history.replaceState = function () { bump(); return rs.apply(this, arguments); };
   window.addEventListener('popstate', bump);
 
-  window.__playnium = {
-    setIgnore(patterns) { state.ignore = patterns || []; },
-    setLongLived(ms) { state.longLivedMs = ms; },
+  window.__playnium = Object.freeze({
+    __v: ${PLAYNIUM_CONTRACT_VERSION},
+    setIgnore(patterns) {
+      const compiled = [];
+      for (const src of Array.isArray(patterns) ? patterns : []) {
+        try { compiled.push(new RegExp(String(src))); } catch {}
+      }
+      ignore = compiled;
+    },
+    setLongLived(ms) { if (typeof ms === 'number' && ms >= 0) longLivedMs = ms; },
     pending() {
       const now = performance.now();
       const live = [];
-      for (const [, v] of state.inflight) {
-        if (now - v.startedAt < state.longLivedMs) live.push(v.url);
+      for (const [, v] of inflight) {
+        if (now - v.startedAt < longLivedMs) live.push(v.url);
       }
       return live;
     },
-    quietFor() { return performance.now() - state.lastActivity; },
+    quietFor() { return performance.now() - lastActivity; },
     counters() {
-      return { mutations: state.mutations, navigations: state.navigations, href: location.href };
+      return { mutations, navigations, href: location.href };
     },
-  };
+  });
 })();
 `;

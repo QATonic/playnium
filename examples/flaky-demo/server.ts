@@ -21,11 +21,15 @@ const server = createServer((req, res) => {
     case '/hydration': return html(page('hydration.html'));
     case '/busy-network': return html(page('busy-network.html'));
     case '/duplicates': return html(page('duplicates.html'));
+    case '/fetch-replaced': return html(page('fetch-replaced.html'));
+    case '/foreign-global': return html(page('foreign-global.html'));
 
     // Slow API that the busy-network page renders from.
     case '/api/data': return json({ rows: ['alpha', 'beta', 'gamma'] }, 800);
     // Fast heartbeat the page polls forever — this alone defeats networkidle.
     case '/api/heartbeat': return json({ ok: true, t: Date.now() }, 30);
+    // Never answers. Only /foreign-global uses it: a request that stays pending forever.
+    case '/api/never': return;
     // SSE stream — never closes; networkidle never fires.
     case '/events': {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });

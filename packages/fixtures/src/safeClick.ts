@@ -26,8 +26,8 @@ type Counters = { mutations: number; navigations: number; href: string };
 
 async function counters(page: Page): Promise<Counters | null> {
   return page.evaluate(() => {
-    const w = window as unknown as { __playnium?: { counters(): Counters } };
-    return w.__playnium ? w.__playnium.counters() : null;
+    const p = (window as unknown as { __playnium?: { __v?: unknown; counters(): Counters } }).__playnium;
+    return p && p.__v === 1 ? p.counters() : null; // missing or not ours: nothing to compare
   }).catch(() => null); // page may have navigated mid-evaluate; treat as reaction below
 }
 
@@ -52,8 +52,8 @@ export async function safeClick(locator: Locator, options: SafeClickOptions = {}
       const reaction = await page
         .waitForFunction(
           (before) => {
-            const w = window as unknown as { __playnium?: { counters(): Counters } };
-            const now = w.__playnium?.counters();
+            const p = (window as unknown as { __playnium?: { __v?: unknown; counters(): Counters } }).__playnium;
+            const now = p && p.__v === 1 ? p.counters() : null;
             if (!before || !now) return 'detached';
             if (now.href !== before.href || now.navigations > before.navigations) return 'navigation';
             if (now.mutations > before.mutations) return 'mutation';
