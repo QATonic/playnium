@@ -19,6 +19,25 @@ test('busy-network: networkidle never settles', async ({ page }) => {
   await expect(page.locator('#status')).toHaveText('loaded');
 });
 
+test('auth: three tests that sign in through the UI pay for three logins', async ({ browser }) => {
+  test.fail(true, 'Each test starts signed out, so each one waits for the 700 ms sign-in again.');
+  const LOGIN_MS = 700; // fixed delay of /api/login in server.ts
+  const started = Date.now();
+  // Three fresh contexts stand in for three tests: a new test always gets a new context.
+  for (const n of [1, 2, 3]) {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await page.goto('/login');
+    await page.getByLabel('User').fill(`naive-${n}`);
+    await page.getByLabel('Password').fill('demo-password');
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+    await context.close();
+  }
+  // What a suite should cost: one login, not one per test.
+  expect(Date.now() - started).toBeLessThan(3 * LOGIN_MS);
+});
+
 test('duplicates: strict mode violation from off-canvas mobile control', async ({ page }) => {
   test.fail(true, 'getByRole resolves to both the desktop and the off-canvas mobile Save button.');
   await page.goto('/duplicates');

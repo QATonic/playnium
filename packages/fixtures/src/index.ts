@@ -3,12 +3,15 @@ import { PLAYNIUM_INIT_SCRIPT } from './initScript.js';
 import { appIdle, pendingRequests, type AppIdleOptions } from './appIdle.js';
 import { gotoReady, type GotoReadyOptions } from './gotoReady.js';
 import { safeClick, type SafeClickOptions, type SafeClickResult } from './safeClick.js';
+import { workerSession, type AuthOptions } from './auth.js';
+import { dirname, join } from 'node:path';
 import { attachStrictModeExplanation, explainStrictModeError, renderStrictReport } from './strictMode.js';
 
 export { PLAYNIUM_INIT_SCRIPT } from './initScript.js';
 export { appIdle, pendingRequests, APP_IDLE_DEFAULTS, type AppIdleOptions } from './appIdle.js';
 export { gotoReady, GOTO_READY_DEFAULTS, type GotoReadyOptions } from './gotoReady.js';
 export { safeClick, SAFE_CLICK_DEFAULTS, type SafeClickOptions, type SafeClickResult } from './safeClick.js';
+export type { AuthOptions } from './auth.js';
 export { explainStrictModeError, renderStrictReport, attachStrictModeExplanation, type StrictCandidate } from './strictMode.js';
 
 /** Options settable via `test.use({ playnium: {...} })`. */
@@ -16,6 +19,8 @@ export interface PlayniumOptions {
   appIdle?: AppIdleOptions;
   gotoReady?: GotoReadyOptions;
   safeClick?: SafeClickOptions;
+  /** Sign in once per worker through your login API and reuse the session in every test. */
+  auth?: AuthOptions;
   /** Attach a strict-mode explanation on failure. Default true. */
   explainStrictMode?: boolean;
 }
@@ -40,6 +45,21 @@ export interface PlayniumFixtures {
  */
 export const test = base.extend<PlayniumFixtures>({
   playnium: [{}, { option: true }],
+
+  // Playwright's documented way to hand a signed-in state to the built-in `context`:
+  // override the `storageState` option. A `storageState` set in the config is replaced
+  // while `playnium.auth` is set; one set with `test.use()` in a file still wins.
+  storageState: async ({ storageState, playnium, playwright, baseURL, ignoreHTTPSErrors }, use, testInfo) => {
+    if (!playnium.auth?.login) { await use(storageState); return; }
+    const { configFile, rootDir } = testInfo.config;
+    await use(await workerSession({
+      auth: playnium.auth,
+      request: playwright.request,
+      dir: join(configFile ? dirname(configFile) : rootDir, '.playnium', 'auth'),
+      baseURL,
+      ignoreHTTPSErrors,
+    }));
+  },
 
   _playniumAuto: [
     async ({ context, page, playnium }, use, testInfo) => {

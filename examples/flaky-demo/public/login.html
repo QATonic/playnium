@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Sign in — Playnium flaky demo</title>
+<style>body{font:16px system-ui;max-width:420px;margin:40px auto;padding:0 16px}label{display:block;margin:12px 0}input{font:inherit;width:100%;box-sizing:border-box;padding:6px}button{font:inherit;padding:8px 16px}</style></head>
+<body>
+<h1>Sign in</h1>
+<!-- The sign-in API takes a fixed 700 ms. One login is fine; one per test is the pain point. -->
+<form id="form">
+  <label>User <input id="user" name="user" autocomplete="username" required></label>
+  <label>Password <input id="password" name="password" type="password" autocomplete="current-password" required></label>
+  <button type="submit">Sign in</button>
+</form>
+<p id="error" role="alert"></p>
+<script>
+  document.getElementById('form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const res = await fetch('/api/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ user: document.getElementById('user').value, password: document.getElementById('password').value }),
+    });
+    if (res.ok) location.assign('/dashboard');
+    else document.getElementById('error').textContent = 'Wrong user or password';
+  });
+</script>
+</body></html>
