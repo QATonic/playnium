@@ -3,7 +3,7 @@ id: M1-S01
 title: authProvider — API login with storageState cache
 module: 1
 epic: auth
-status: todo
+status: in-progress
 size: M
 agent: fixture-author
 blocked-by: []
