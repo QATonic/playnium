@@ -36,11 +36,17 @@ test('api rejects the session', () => {
 test('second test, same failure, different user', () => {
   throw new Error('401 from /api/me for someone.else@example.org order ORD-7 with session ${FAKE_JWT} ' + 'x'.repeat(300));
 });
+test('value wrapped in colour codes, as Playwright matchers print it', () => {
+  throw new Error('Received: \\u001b[31m${FAKE_JWT}\\u001b[39m');
+});
+test('one unbroken oversized blob', () => {
+  throw new Error('A'.repeat(6000));
+});
 `);
     const env = { ...process.env };
     delete env.NODE_TEST_CONTEXT; // set by `node --test`; must not reach the nested runner
-    const res = spawnSync(process.execPath, [cli, 'test', '--config', join(dir, 'playwright.config.ts')], { cwd: dir, env, encoding: 'utf8' });
-    assert.equal(res.status, 1, `expected the run to fail on its two tests\n${res.stdout}\n${res.stderr}`);
+    const res = spawnSync(process.execPath, [cli, 'test', '--config', join(dir, 'playwright.config.ts')], { cwd: dir, env, encoding: 'utf8', timeout: 120_000 });
+    assert.equal(res.status, 1, `expected the run to fail on its tests\n${res.error ?? ''}\n${res.stdout}\n${res.stderr}`);
     return {
       history: readFileSync(join(dir, '.playnium', 'history.jsonl'), 'utf8'),
       summary: readFileSync(join(dir, 'playnium-report', 'summary.json'), 'utf8'),
@@ -62,9 +68,15 @@ test('history, summary and report never contain a redacted value', () => {
   }
   // Both failures differ only in redacted values, so they land in one cluster.
   const { clusters } = JSON.parse(out.summary) as { clusters: Array<{ head: string; count: number }> };
-  assert.equal(clusters.length, 1);
+  assert.equal(clusters.length, 3);
   assert.equal(clusters[0]!.count, 2);
   assert.match(clusters[0]!.head, /^Error: 401 from \/api\/me for \[redacted:email\] order \[redacted:custom\] with session \[redacted:jwt\]/);
+  const heads = clusters.map((c) => c.head);
+  // Colour codes are gone, and with them the reason the JWT rule used to miss this one.
+  assert.ok(heads.includes('Error: Received: [redacted:jwt]'), heads.join(' | '));
+  // An oversized blob keeps its cluster instead of vanishing with an empty signature.
+  assert.ok(heads.includes('Error: [truncated]'), heads.join(' | '));
+  assert.ok(!out.history.includes('\u001b'), 'history contains colour codes');
 });
 
 test('control: with redaction switched off the same run does leak', () => {

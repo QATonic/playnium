@@ -58,6 +58,47 @@ test('builtin query: covers ?token= and ?key= and stops at the next parameter', 
   assert.equal(redact('/maps?key=AIzaFake_123#top'), '/maps?key=[redacted:query]#top');
 });
 
+// Found in review: each input below came back unchanged, or partly redacted, in the first version.
+const REVIEW: Array<[why: string, input: string, expected: string]> = [
+  ['jwt glued to a word character', `cookie session_${FAKE_JWT}`, 'cookie session_[redacted:jwt]'],
+  ['jwt inside percent-encoded quotes', `GET /x?state=%22${FAKE_JWT}%22 failed`, 'GET /x?state=%22[redacted:jwt]%22 failed'],
+  ['bearer with an encoded space', 'GET /x?h=Bearer%20abc123DEF456ghi789', 'GET /x?h=[redacted:bearer]'],
+  ['bearer value with an encoded slash', 'Bearer abcdefgh1%2Fsecretrest', '[redacted:bearer]'],
+  ['aws key glued to an underscore', 'env AWS_AKIAIOSFODNN7EXAMPLE', 'env AWS_[redacted:aws-key]'],
+  ['credentials with an empty user name', 'redis://:hunter2@redis:6379/0', 'redis://[redacted:credentials]@redis:6379/0'],
+  ['credentials with @ and / in the password', 'postgres://admin:p@ss/word@db.internal/app', 'postgres://[redacted:credentials]@db.internal/app'],
+  ['credentials with no password part', 'https://tok3nSecret@localhost:8080/', 'https://[redacted:credentials]@localhost:8080/'],
+  ['fragment parameter (OAuth implicit flow)', 'https://app.test/cb#access_token=ya29.a0AfH6_opaque-1234&token_type=bearer', 'https://app.test/cb#access_token=[redacted:query]&token_type=bearer'],
+  ['form body', 'POST /login body: password=hunter2&user=bob', 'POST /login body: password=[redacted:query]&user=bob'],
+  ['pass, session ids, authorization, otp', '?pass=a1&session_id=b2&PHPSESSID=c3&jsessionid=D4&authorization=e5&otp=123456', '?pass=[redacted:query]&session_id=[redacted:query]&PHPSESSID=[redacted:query]&jsessionid=[redacted:query]&authorization=[redacted:query]&otp=[redacted:query]'],
+  ['html-escaped separator', '?a=1&amp;token=SECRETVALUE', '?a=1&amp;token=[redacted:query]'],
+  ['bracketed parameter name', '?user[password]=hunter2', '?user[password]=[redacted:query]'],
+  ['quote inside a value', "?password=hun'ter2&x=1", '?password=[redacted:query]&x=1'],
+  ['percent-encoded email', '?email=jane%40example.com', '?email=[redacted:email]'],
+  ['email with a non-ASCII local part', 'no user jöhn@example.com', 'no user [redacted:email]'],
+];
+for (const [why, input, expected] of REVIEW) {
+  test(`redacts: ${why}`, () => assert.equal(redact(input), expected));
+}
+
+const KEPT: Array<[why: string, input: string]> = [
+  ['a port and an @ in the path are not credentials', 'GET http://localhost:4310?user=@me failed'],
+  ['a long plain word after Basic', 'Basic internationalization error'],
+  ['a name that merely contains a secret word', 'GET /search?zipcode=90210&keyboard=us'],
+];
+for (const [why, input] of KEPT) {
+  test(`keeps: ${why}`, () => assert.equal(redact(input), input));
+}
+
+test('worst-case 4,000-character lines stay far inside the 1 ms onTestEnd budget order of magnitude', () => {
+  // Dotted and hyphenated runs made the first email and credentials rules quadratic (24–47 ms).
+  for (const line of ['a.'.repeat(2000), 'a-'.repeat(2000), 'a.'.repeat(1000) + '@' + 'a.'.repeat(999) + '1', 'x://'.repeat(1000)]) {
+    const started = performance.now();
+    redact(line);
+    assert.ok(performance.now() - started < 20, `${line.slice(0, 12)}… took too long`);
+  }
+});
+
 test('every occurrence on a line is redacted, not just the first', () => {
   assert.equal(redact('a@example.com invited b@example.com'), '[redacted:email] invited [redacted:email]');
 });
@@ -73,6 +114,15 @@ test('custom patterns replace every match, with or without the g flag', () => {
   assert.equal(r('ORD-1 and ORD-22 for tenant-acme'), '[redacted:custom] and [redacted:custom] for [redacted:custom]');
   // A redactor is reused for every test in a run; a /g pattern must not carry lastIndex over.
   assert.equal(r('ORD-1 for tenant-acme'), '[redacted:custom] for [redacted:custom]');
+});
+
+test('a sticky custom pattern still matches anywhere on the line', () => {
+  const r = createRedactor({ builtins: false, patterns: [/ORD-\d+/y] });
+  assert.equal(r('x ORD-1 and ORD-22'), 'x [redacted:custom] and [redacted:custom]');
+});
+
+test('redact: null behaves like the default', () => {
+  assert.equal(createRedactor(null)('for a@example.com'), 'for [redacted:email]');
 });
 
 test('builtins: false leaves only the custom patterns', () => {

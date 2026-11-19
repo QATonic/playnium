@@ -8,6 +8,12 @@
  *
  * This is pattern matching, so it is best-effort: it catches the shapes below, not every
  * secret. Rules err toward redacting.
+ *
+ * Two things every rule has to respect:
+ *   - No `\b` in front of a secret. Tokens show up glued to `_`, `%22` or other word
+ *     characters (`session_eyJ…`), where `\b` does not match.
+ *   - Bounded repetition before the anchor character (`@`, `://`). An unbounded `x+@`
+ *     retried from every position is quadratic on a long line with no `@` in it.
  */
 export interface RedactOptions {
   /** Extra patterns, applied after the builtins. Every match becomes `[redacted:custom]`. */
@@ -20,38 +26,51 @@ type Rule = [kind: string, pattern: RegExp, replace: (match: string, ...groups: 
 
 const mark = (kind: string) => `[redacted:${kind}]`;
 
-// Query-parameter names whose value is a credential. Suffix match, so `access_token`,
-// `api_key`, `client_secret` and `X-Amz-Signature` are covered by one entry each.
-const SECRET_PARAM = '[\\w.-]*(?:token|key|secret|password|passwd|pwd|signature|auth)|sig|code|sid|session';
+// Names whose value is a credential, in `name=value` form (query string, fragment, form
+// body). Suffix match, so `access_token`, `api_key`, `client_secret`, `X-Amz-Signature`,
+// `PHPSESSID` and `jsessionid` are each covered by one entry.
+const SECRET_NAME =
+  '[\\w.-]*(?:token|key|secret|password|passwd|pwd|pass|signature|authorization|auth|session_?id|sessid)|sig|code|otp|pin|sid|session';
 
 // After "Bearer"/"Basic" comes either a credential or an ordinary word ("Basic
-// authentication failed"). Credentials have digits, mixed case, or length; words do not.
-const looksLikeCredential = (value: string) => /\d/.test(value) || /[a-z][A-Z]/.test(value) || value.length >= 20;
+// authentication failed"). Credentials have digits, mixed case, or are long and
+// punctuated; words are not.
+const looksLikeCredential = (value: string) =>
+  /\d/.test(value) || /[a-z][A-Z]/.test(value) || (value.length >= 20 && /[._~+\/=%-]/.test(value));
 
 // Order matters: a JWT inside "Bearer <jwt>" or "?token=<jwt>" is labelled as a JWT first,
 // and URL credentials go before emails because "pass@host.com" also looks like an email.
 const BUILTINS: Rule[] = [
   // Three base64url segments; header and payload are JSON objects, so both start "eyJ".
-  ['jwt', /\beyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*/g, () => mark('jwt')],
-  ['bearer', /\bBearer\s+([A-Za-z0-9._~+\/-]{8,}=*)/gi, (m, value) => (looksLikeCredential(value!) ? mark('bearer') : m)],
-  ['basic', /\bBasic\s+([A-Za-z0-9+\/]{8,}=*)/gi, (m, value) => (looksLikeCredential(value!) ? mark('basic') : m)],
-  // AWS access key ids: a known 4-letter prefix and 16 more characters.
-  ['aws-key', /\b(?:AKIA|ASIA|AGPA|AIDA|AROA|ANPA)[A-Z0-9]{16}\b/g, () => mark('aws-key')],
-  ['query', new RegExp(`([?&](?:${SECRET_PARAM})=)[^&#\\s"'<>]+`, 'gi'), (_m, name) => name + mark('query')],
-  // scheme://user:password@host
-  ['credentials', /\b([a-z][a-z0-9+.-]*:\/\/)[^\/\s:@]+:[^\/\s@]+@/gi, (_m, scheme) => `${scheme}${mark('credentials')}@`],
-  // The domain needs a dot and an alphabetic TLD, so "user@localhost" and "@scope/pkg" are kept.
-  ['email', /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b/g, () => mark('email')],
+  ['jwt', /eyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*/g, () => mark('jwt')],
+  // The separator may be URL-encoded, and so may the value ("Bearer%20abc%2Fdef").
+  ['bearer', /(?<![A-Za-z])Bearer(?:\s+|%20)([A-Za-z0-9._~+\/%-]{8,}=*)/gi, (m, value) => (looksLikeCredential(value!) ? mark('bearer') : m)],
+  ['basic', /(?<![A-Za-z])Basic(?:\s+|%20)([A-Za-z0-9+\/%]{8,}=*)/gi, (m, value) => (looksLikeCredential(value!) ? mark('basic') : m)],
+  // AWS access key ids: a known 4-letter prefix and exactly 16 more characters.
+  ['aws-key', /(?<![A-Z0-9])(?:AKIA|ASIA|AGPA|AIDA|AROA|ANPA)[A-Z0-9]{16}(?![A-Z0-9])/g, () => mark('aws-key')],
+  // name=value, optionally `user[name]=value`. The value runs to the next `&`, `#` or space.
+  ['query', new RegExp(`(?<![\\w.-])((?:${SECRET_NAME})\\]?=)[^&#\\s<>]+`, 'gi'), (_m, name) => name + mark('query')],
+  // scheme://user:password@host — the password may itself contain `@` or `/`, so take
+  // everything up to the last `@` before a space, `?` or `#`. `host:8080/…@…` is not
+  // userinfo: a colon followed by a port number and a path does not start a password.
+  ['credentials', /(?<![a-z0-9+.-])([a-z][a-z0-9+.-]{0,20}:\/\/)[^\s\/?#:@]{0,256}:(?!\d{1,5}(?:[\/?#\s]|$))[^\s?#]{0,512}@/gi, (_m, scheme) => `${scheme}${mark('credentials')}@`],
+  // scheme://token@host — userinfo with no password part.
+  ['credentials', /(?<![a-z0-9+.-])([a-z][a-z0-9+.-]{0,20}:\/\/)[^\s\/?#:@]{1,256}@/gi, (_m, scheme) => `${scheme}${mark('credentials')}@`],
+  // The domain needs a dot and an alphabetic TLD, so "user@localhost" and "@scope/pkg" are
+  // kept. `%40` is an encoded `@`. RFC limits: local part 64, label 63.
+  ['email', /[\p{L}\p{N}._%+-]{1,64}(?:@|%40)[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){0,8}\.[A-Za-z]{2,24}(?![A-Za-z0-9-])/gu, () => mark('email')],
 ];
 
 /** Builds the function the reporter applies to an error line before storing it. */
-export function createRedactor(options: RedactOptions = {}): (text: string) => string {
-  const rules: Rule[] = options.builtins === false ? [] : [...BUILTINS];
-  (options.patterns ?? []).forEach((pattern, i) => {
+export function createRedactor(options?: RedactOptions | null): (text: string) => string {
+  const opts = options ?? {};
+  const rules: Rule[] = opts.builtins === false ? [] : [...BUILTINS];
+  (opts.patterns ?? []).forEach((pattern, i) => {
     // Fail at startup: silently skipping a pattern would mean silently not redacting.
     if (!(pattern instanceof RegExp)) throw new TypeError(`@playnium/reporter: redact.patterns[${i}] must be a RegExp`);
-    // A fresh global copy: replaces every match and never shares lastIndex with the caller.
-    const flags = pattern.flags.includes('g') ? pattern.flags : pattern.flags + 'g';
+    // A fresh copy that is global and not sticky: replaces every match anywhere in the
+    // line and never shares lastIndex with the caller's RegExp.
+    const flags = pattern.flags.replace(/[gy]/g, '') + 'g';
     // An empty match (e.g. /x*/) would otherwise insert a marker between every character.
     rules.push(['custom', new RegExp(pattern.source, flags), (m) => (m === '' ? m : mark('custom'))]);
   });

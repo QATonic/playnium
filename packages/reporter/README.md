@@ -67,11 +67,14 @@ On by default:
 | kind | what it matches | example |
 |---|---|---|
 | `jwt` | three base64url segments where the first two start with `eyJ` | `eyJhbGci….eyJzdWIi….c2ln…` |
-| `bearer`, `basic` | `Bearer <value>` / `Basic <value>` where the value has a digit, mixed case, or 20+ characters | `Bearer abc123DEF456ghi789` |
+| `bearer`, `basic` | `Bearer <value>` / `Basic <value>` (space or `%20`) where the value has a digit, mixed case, or is 20+ characters with punctuation | `Bearer abc123DEF456ghi789` |
 | `aws-key` | AWS access key ids (`AKIA`, `ASIA`, … plus 16 characters) | `AKIAIOSFODNN7EXAMPLE` |
-| `query` | the value of a query parameter whose name ends in `token`, `key`, `secret`, `password`, `passwd`, `pwd`, `signature` or `auth`, or is `sig`, `code`, `sid` or `session` | `?access_token=…`, `&key=…` |
-| `credentials` | `user:password@` in a URL | `postgres://admin:hunter2@db/app` |
-| `email` | email addresses with a dotted domain | `jane@example.com` |
+| `query` | the value in any `name=value` pair (query string, fragment, form body) whose name ends in `token`, `key`, `secret`, `password`, `passwd`, `pwd`, `pass`, `signature`, `auth`, `authorization`, `session_id`/`sessionid` or `sessid`, or is `sig`, `code`, `otp`, `pin`, `sid` or `session` | `?access_token=…`, `#id_token=…`, `password=…` |
+| `credentials` | the userinfo part of a URL, with or without a password | `postgres://admin:hunter2@db/app`, `https://token@host/` |
+| `email` | email addresses with a dotted domain, also with `%40` for `@` | `jane@example.com` |
+
+Terminal colour codes are removed from the stored line first, so a value Playwright prints
+in colour is matched like any other.
 
 Add your own patterns; they run after the builtins and produce `[redacted:custom]`:
 
@@ -90,8 +93,13 @@ share it. What it does not do:
   are stored as they are.
 - It does not rewrite history. Lines already in `history.jsonl` keep what they contain;
   delete the file if earlier runs may have stored secrets.
-- It can over-redact: `logo@2x.example.png` looks like an email, `?monkey=1` ends in `key`.
-- Only the first 4,000 characters of an error's first line are considered.
+- It does not recognise other header or JSON forms: `X-API-Key: …`, `Cookie: session=…`
+  with a non-matching name, `"password":"…"`, vendor tokens such as `ghp_…` or `xoxb-…`.
+  Add a custom pattern for the ones your app uses.
+- It can over-redact: `logo@2x.example.png` looks like an email, `?monkey=1` ends in `key`,
+  and any `key=value` text in a message is treated like a query parameter.
+- Only the first 4,000 characters of an error's first line are considered; a longer line
+  ends in `[truncated]`.
 
 ## Limits
 

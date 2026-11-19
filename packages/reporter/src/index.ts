@@ -35,10 +35,19 @@ export interface PlayniumReporterOptions {
 // prefix; the cut can split a token, so the trailing partial word is dropped with it.
 const MAX_ERROR_LINE = 4000;
 function firstLine(message: string): string {
-  const line = message.trim().split(/\r?\n/)[0] ?? '';
+  const line = (message.trim().split(/\r?\n/)[0] ?? '').replace(ANSI, '');
   if (line.length <= MAX_ERROR_LINE) return line;
-  return line.slice(0, MAX_ERROR_LINE).replace(/\S+$/, '') || '[redacted:oversized]';
+  // Drop the run of token characters at the cut (walked by hand: a `[...]+$` regex is
+  // quadratic here). The marker keeps the line, and so the signature, from being empty
+  // when the whole message was one unbroken blob.
+  let end = MAX_ERROR_LINE;
+  while (end > 0 && TOKEN_CHAR.test(line[end - 1]!)) end--;
+  return line.slice(0, end) + '[truncated]';
 }
+const TOKEN_CHAR = /[A-Za-z0-9._~+\/=%@:-]/;
+// Playwright colours matcher output. Colour codes are noise in a stored headline and sit
+// directly against the values they wrap, which hides those values from the redaction rules.
+const ANSI = /\u001b\[[0-9;]*[A-Za-z]/g;
 
 function gitInfo(): RunRecord['git'] {
   const q = (cmd: string) => { try { return execSync(cmd, { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch { return undefined; } };
