@@ -10,4 +10,5 @@
 - Strict-mode explainer — attaches `playnium-strict-mode.md` with visibility, viewport, scope, and a suggested locator.
 
 ### @playnium/reporter 0.1.0
+- Redaction: emails, JWTs, bearer/basic tokens, AWS key ids, secret-looking query parameters and URL credentials in error text are replaced with `[redacted:<kind>]` before anything is stored; `redact.patterns` adds custom rules. Best-effort.
 - Append-only run history, cross-run flake scoring, failure clustering by normalized signature, single-file HTML report, `summary.json` for CI.

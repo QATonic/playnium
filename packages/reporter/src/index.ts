@@ -4,6 +4,7 @@ import { execSync } from 'node:child_process';
 import { dirname, join, relative, resolve } from 'node:path';
 import { HistoryStore } from './store.js';
 import { errorHead, errorSignature } from './signature.js';
+import { createRedactor, type RedactOptions } from './redact.js';
 import { failureClusters, flakeScores, summary } from './analyze.js';
 import { renderHtml } from './html.js';
 import type { RunRecord, Status, TestRecord } from './types.js';
@@ -12,6 +13,7 @@ export type { RunRecord, TestRecord, FlakeScore, FailureCluster } from './types.
 export { errorSignature, errorHead } from './signature.js';
 export { flakeScores, failureClusters, summary } from './analyze.js';
 export { HistoryStore } from './store.js';
+export type { RedactOptions } from './redact.js';
 
 export interface PlayniumReporterOptions {
   /** Where history lives. Default `.playnium/history.jsonl` under the config root. */
@@ -22,7 +24,30 @@ export interface PlayniumReporterOptions {
   window?: number;
   /** Print a short summary to stdout at the end. Default true. */
   stdout?: boolean;
+  /**
+   * Scrub secrets and personal data from error text before it is stored. Builtin rules
+   * are on by default; `patterns` adds your own. Best-effort, see the README.
+   */
+  redact?: RedactOptions;
 }
+
+// A single-line error can be megabytes (a dumped response). Redaction runs on a bounded
+// prefix; the cut can split a token, so the trailing partial word is dropped with it.
+const MAX_ERROR_LINE = 4000;
+function firstLine(message: string): string {
+  const line = (message.trim().split(/\r?\n/)[0] ?? '').replace(ANSI, '');
+  if (line.length <= MAX_ERROR_LINE) return line;
+  // Drop the run of token characters at the cut (walked by hand: a `[...]+$` regex is
+  // quadratic here). The marker keeps the line, and so the signature, from being empty
+  // when the whole message was one unbroken blob.
+  let end = MAX_ERROR_LINE;
+  while (end > 0 && TOKEN_CHAR.test(line[end - 1]!)) end--;
+  return line.slice(0, end) + '[truncated]';
+}
+const TOKEN_CHAR = /[A-Za-z0-9._~+\/=%@:-]/;
+// Playwright colours matcher output. Colour codes are noise in a stored headline and sit
+// directly against the values they wrap, which hides those values from the redaction rules.
+const ANSI = /\u001b\[[0-9;]*[A-Za-z]/g;
 
 function gitInfo(): RunRecord['git'] {
   const q = (cmd: string) => { try { return execSync(cmd, { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch { return undefined; } };
@@ -45,10 +70,12 @@ export default class PlayniumReporter implements Reporter {
   private rootDir = process.cwd();
   private startedAt = new Date();
   private tests = new Map<string, TestRecord>();
-  private readonly opts: Required<PlayniumReporterOptions>;
+  private readonly opts: Required<Omit<PlayniumReporterOptions, 'redact'>>;
+  private readonly redact: (text: string) => string;
 
   constructor(options: PlayniumReporterOptions = {}) {
     this.opts = { historyFile: options.historyFile ?? '', outputDir: options.outputDir ?? 'playnium-report', window: options.window ?? 20, stdout: options.stdout ?? true };
+    this.redact = createRedactor(options.redact);
   }
 
   printsToStdio() { return false; }
@@ -70,8 +97,11 @@ export default class PlayniumReporter implements Reporter {
     rec.outcome = test.outcome();
     const msg = result.error?.message ?? result.errors[0]?.message;
     if (msg && (result.status === 'failed' || result.status === 'timedOut')) {
-      rec.errorSignature = errorSignature(msg);
-      rec.errorHead = errorHead(msg);
+      // Redact before anything is derived or truncated: the signature and the headline are
+      // what reach history.jsonl, summary.json and the HTML report.
+      const line = this.redact(firstLine(msg));
+      rec.errorSignature = errorSignature(line);
+      rec.errorHead = errorHead(line);
     }
     // An expected outcome (including test.fail() cases) is not a failure to cluster.
     if (rec.outcome === 'expected') { rec.errorSignature = null; rec.errorHead = null; }

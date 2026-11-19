@@ -51,8 +51,55 @@ flagged separately as flaky).
 | `outputDir` | `playnium-report` | where `index.html` and `summary.json` go |
 | `window` | `20` | runs analyzed for scores and clusters |
 | `stdout` | `true` | one-line summary at the end |
+| `redact` | `{ builtins: true }` | scrub secrets and personal data from error text, see below |
 
 `summary.json` is for CI: `{ run, totals, flakyInHistory, clusters }`.
+
+## Redaction
+
+Error messages can carry tokens, emails and URLs with keys, and the first line of each
+error is written to `history.jsonl`, `summary.json` and the HTML report. Before storing
+it, the reporter replaces anything matching the rules below with `[redacted:<kind>]`.
+Failures that differ only in a redacted value still fall into one cluster.
+
+On by default:
+
+| kind | what it matches | example |
+|---|---|---|
+| `jwt` | three base64url segments where the first two start with `eyJ` | `eyJhbGci….eyJzdWIi….c2ln…` |
+| `bearer`, `basic` | `Bearer <value>` / `Basic <value>` (space or `%20`) where the value has a digit, mixed case, or is 20+ characters with punctuation | `Bearer abc123DEF456ghi789` |
+| `aws-key` | AWS access key ids (`AKIA`, `ASIA`, … plus 16 characters) | `AKIAIOSFODNN7EXAMPLE` |
+| `query` | the value in any `name=value` pair (query string, fragment, form body) whose name ends in `token`, `key`, `secret`, `password`, `passwd`, `pwd`, `pass`, `signature`, `auth`, `authorization`, `session_id`/`sessionid` or `sessid`, or is `sig`, `code`, `otp`, `pin`, `sid` or `session` | `?access_token=…`, `#id_token=…`, `password=…` |
+| `credentials` | the userinfo part of a URL, with or without a password | `postgres://admin:hunter2@db/app`, `https://token@host/` |
+| `email` | email addresses with a dotted domain, also with `%40` for `@` | `jane@example.com` |
+
+Terminal colour codes are removed from the stored line first, so a value Playwright prints
+in colour is matched like any other.
+
+Add your own patterns; they run after the builtins and produce `[redacted:custom]`:
+
+```ts
+['@playnium/reporter', { redact: { patterns: [/ORD-\d+/, /tenant-[a-z]+/i] } }]
+```
+
+`redact: { builtins: false }` switches the builtin rules off (custom patterns still apply).
+
+**Redaction is best-effort.** It matches known shapes, so check `summary.json` before you
+share it. What it does not do:
+
+- It does not recognise secrets with no recognisable shape: an AWS secret access key, a
+  session id in a URL path, an opaque API key outside a query string or `Bearer` header.
+- It covers error text only. Test titles, file paths, project names and the git branch
+  are stored as they are.
+- It does not rewrite history. Lines already in `history.jsonl` keep what they contain;
+  delete the file if earlier runs may have stored secrets.
+- It does not recognise other header or JSON forms: `X-API-Key: …`, `Cookie: session=…`
+  with a non-matching name, `"password":"…"`, vendor tokens such as `ghp_…` or `xoxb-…`.
+  Add a custom pattern for the ones your app uses.
+- It can over-redact: `logo@2x.example.png` looks like an email, `?monkey=1` ends in `key`,
+  and any `key=value` text in a message is treated like a query parameter.
+- Only the first 4,000 characters of an error's first line are considered; a longer line
+  ends in `[truncated]`.
 
 ## Limits
 

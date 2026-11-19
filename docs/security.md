@@ -42,8 +42,9 @@ source for any reference to headers or bodies). Nothing leaves the page except t
 
 **T-4 Secrets in reports.** Error messages can contain tokens, emails, URLs with keys.
 `history.jsonl` and `summary.json` persist them; partners send us `summary.json`.
-→ Response: M4-S06 builtin redaction (emails, bearer tokens, JWTs, key-like query params),
-custom patterns, documented as best-effort. **D-2: no partner data is accepted before
+→ Response: M4-S06 builtin redaction of error text (emails, bearer/basic tokens, JWTs, AWS key
+ids, key-like query params, URL credentials), custom patterns, documented as best-effort.
+Test titles, file paths and branch names are not redacted. **D-2: no partner data is accepted before
 M4-S06 ships.**
 
 **T-5 Auth cache on disk.** `authProvider` (M1-S01) writes `storageState` with session

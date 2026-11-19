@@ -1,0 +1,140 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRedactor } from '../src/redact.js';
+import { FAKE_JWT } from './fakes.js';
+
+const redact = createRedactor();
+
+// One [positive, expected] and one near-miss negative per builtin. A negative is text that
+// looks like the secret at a glance and must come back unchanged.
+const BUILTINS: Array<{ kind: string; positive: [string, string]; negative: string }> = [
+  {
+    kind: 'jwt',
+    positive: [`Unexpected response: {"session":"${FAKE_JWT}"}`, 'Unexpected response: {"session":"[redacted:jwt]"}'],
+    negative: 'Could not decode eyJhbGciOiJIUzI1NiJ9.payload.signature', // second segment is not a JSON object
+  },
+  {
+    kind: 'bearer',
+    positive: ['401 for header Authorization: Bearer abc123DEF456ghi789', '401 for header Authorization: [redacted:bearer]'],
+    negative: 'Bearer token missing from request',
+  },
+  {
+    kind: 'basic',
+    positive: ['Proxy rejected Basic dXNlcjpwYXNzd29yZA==', 'Proxy rejected [redacted:basic]'],
+    negative: 'Basic authentication failed',
+  },
+  {
+    kind: 'aws-key',
+    positive: ['S3 denied access for AKIAIOSFODNN7EXAMPLE', 'S3 denied access for [redacted:aws-key]'],
+    negative: 'S3 denied access for AKIAIOSFODNN7EXAMPL', // one character short
+  },
+  {
+    kind: 'query',
+    positive: [
+      'GET https://api.test/v1/items?user=7&access_token=s3cr3t.value&page=2 failed',
+      'GET https://api.test/v1/items?user=7&access_token=[redacted:query]&page=2 failed',
+    ],
+    negative: 'GET https://api.test/v1/items?sort=key&tokens_per_page=10 failed', // "key" is a value; the name only starts with "token"
+  },
+  {
+    kind: 'credentials',
+    positive: ['connect ECONNREFUSED postgres://admin:hunter2@db.internal:5432/app', 'connect ECONNREFUSED postgres://[redacted:credentials]@db.internal:5432/app'],
+    negative: 'GET http://localhost:4310/users/@me failed',
+  },
+  {
+    kind: 'email',
+    positive: ['Login failed for jane.doe+e2e@example.co.uk', 'Login failed for [redacted:email]'],
+    negative: "Cannot find module '@playwright/test' as user@localhost",
+  },
+];
+
+for (const { kind, positive: [input, expected], negative } of BUILTINS) {
+  test(`builtin ${kind}: redacts`, () => assert.equal(redact(input), expected));
+  test(`builtin ${kind}: leaves a near miss alone`, () => assert.equal(redact(negative), negative));
+}
+
+test('builtin query: covers ?token= and ?key= and stops at the next parameter', () => {
+  assert.equal(redact('/cb?token=abc123&next=/home'), '/cb?token=[redacted:query]&next=/home');
+  assert.equal(redact('/maps?key=AIzaFake_123#top'), '/maps?key=[redacted:query]#top');
+});
+
+// Found in review: each input below came back unchanged, or partly redacted, in the first version.
+const REVIEW: Array<[why: string, input: string, expected: string]> = [
+  ['jwt glued to a word character', `cookie session_${FAKE_JWT}`, 'cookie session_[redacted:jwt]'],
+  ['jwt inside percent-encoded quotes', `GET /x?state=%22${FAKE_JWT}%22 failed`, 'GET /x?state=%22[redacted:jwt]%22 failed'],
+  ['bearer with an encoded space', 'GET /x?h=Bearer%20abc123DEF456ghi789', 'GET /x?h=[redacted:bearer]'],
+  ['bearer value with an encoded slash', 'Bearer abcdefgh1%2Fsecretrest', '[redacted:bearer]'],
+  ['aws key glued to an underscore', 'env AWS_AKIAIOSFODNN7EXAMPLE', 'env AWS_[redacted:aws-key]'],
+  ['credentials with an empty user name', 'redis://:hunter2@redis:6379/0', 'redis://[redacted:credentials]@redis:6379/0'],
+  ['credentials with @ and / in the password', 'postgres://admin:p@ss/word@db.internal/app', 'postgres://[redacted:credentials]@db.internal/app'],
+  ['credentials with no password part', 'https://tok3nSecret@localhost:8080/', 'https://[redacted:credentials]@localhost:8080/'],
+  ['fragment parameter (OAuth implicit flow)', 'https://app.test/cb#access_token=ya29.a0AfH6_opaque-1234&token_type=bearer', 'https://app.test/cb#access_token=[redacted:query]&token_type=bearer'],
+  ['form body', 'POST /login body: password=hunter2&user=bob', 'POST /login body: password=[redacted:query]&user=bob'],
+  ['pass, session ids, authorization, otp', '?pass=a1&session_id=b2&PHPSESSID=c3&jsessionid=D4&authorization=e5&otp=123456', '?pass=[redacted:query]&session_id=[redacted:query]&PHPSESSID=[redacted:query]&jsessionid=[redacted:query]&authorization=[redacted:query]&otp=[redacted:query]'],
+  ['html-escaped separator', '?a=1&amp;token=SECRETVALUE', '?a=1&amp;token=[redacted:query]'],
+  ['bracketed parameter name', '?user[password]=hunter2', '?user[password]=[redacted:query]'],
+  ['quote inside a value', "?password=hun'ter2&x=1", '?password=[redacted:query]&x=1'],
+  ['percent-encoded email', '?email=jane%40example.com', '?email=[redacted:email]'],
+  ['email with a non-ASCII local part', 'no user jöhn@example.com', 'no user [redacted:email]'],
+];
+for (const [why, input, expected] of REVIEW) {
+  test(`redacts: ${why}`, () => assert.equal(redact(input), expected));
+}
+
+const KEPT: Array<[why: string, input: string]> = [
+  ['a port and an @ in the path are not credentials', 'GET http://localhost:4310?user=@me failed'],
+  ['a long plain word after Basic', 'Basic internationalization error'],
+  ['a name that merely contains a secret word', 'GET /search?zipcode=90210&keyboard=us'],
+];
+for (const [why, input] of KEPT) {
+  test(`keeps: ${why}`, () => assert.equal(redact(input), input));
+}
+
+test('worst-case 4,000-character lines stay far inside the 1 ms onTestEnd budget order of magnitude', () => {
+  // Dotted and hyphenated runs made the first email and credentials rules quadratic (24–47 ms).
+  for (const line of ['a.'.repeat(2000), 'a-'.repeat(2000), 'a.'.repeat(1000) + '@' + 'a.'.repeat(999) + '1', 'x://'.repeat(1000)]) {
+    const started = performance.now();
+    redact(line);
+    assert.ok(performance.now() - started < 20, `${line.slice(0, 12)}… took too long`);
+  }
+});
+
+test('every occurrence on a line is redacted, not just the first', () => {
+  assert.equal(redact('a@example.com invited b@example.com'), '[redacted:email] invited [redacted:email]');
+});
+
+test('custom patterns run after builtins and see their output', () => {
+  // The custom pattern matches text that only exists once the email builtin has run.
+  const r = createRedactor({ patterns: [/for \[redacted:email\]/] });
+  assert.equal(r('Login failed for jane@example.com'), 'Login failed [redacted:custom]');
+});
+
+test('custom patterns replace every match, with or without the g flag', () => {
+  const r = createRedactor({ patterns: [/ORD-\d+/, /tenant-\w+/g] });
+  assert.equal(r('ORD-1 and ORD-22 for tenant-acme'), '[redacted:custom] and [redacted:custom] for [redacted:custom]');
+  // A redactor is reused for every test in a run; a /g pattern must not carry lastIndex over.
+  assert.equal(r('ORD-1 for tenant-acme'), '[redacted:custom] for [redacted:custom]');
+});
+
+test('a sticky custom pattern still matches anywhere on the line', () => {
+  const r = createRedactor({ builtins: false, patterns: [/ORD-\d+/y] });
+  assert.equal(r('x ORD-1 and ORD-22'), 'x [redacted:custom] and [redacted:custom]');
+});
+
+test('redact: null behaves like the default', () => {
+  assert.equal(createRedactor(null)('for a@example.com'), 'for [redacted:email]');
+});
+
+test('builtins: false leaves only the custom patterns', () => {
+  const r = createRedactor({ builtins: false, patterns: [/ORD-\d+/] });
+  assert.equal(r('ORD-9 for jane@example.com'), '[redacted:custom] for jane@example.com');
+});
+
+test('a custom pattern that can match nothing does not shred the text', () => {
+  const r = createRedactor({ builtins: false, patterns: [/x*/] });
+  assert.equal(r('axxb'), 'a[redacted:custom]b');
+});
+
+test('a pattern that is not a RegExp is rejected up front', () => {
+  assert.throws(() => createRedactor({ patterns: ['secret' as unknown as RegExp] }), /redact\.patterns\[0\] must be a RegExp/);
+});
