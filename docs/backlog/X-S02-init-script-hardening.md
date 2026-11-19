@@ -3,7 +3,7 @@ id: X-S02
 title: Security — harden the init script against page interference and leakage
 module: 1
 epic: security
-status: todo
+status: in-progress
 size: M
 agent: fixture-author
 blocked-by: []
