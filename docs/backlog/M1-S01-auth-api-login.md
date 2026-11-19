@@ -3,7 +3,7 @@ id: M1-S01
 title: authProvider — API login with storageState cache
 module: 1
 epic: auth
-status: in-progress
+status: review
 size: M
 agent: fixture-author
 blocked-by: []
@@ -28,13 +28,13 @@ test.use({ playnium: { auth: { login: async ({ request }) => { await request.pos
 
 ## Acceptance criteria
 
-- [ ] `examples/flaky-demo` gets `/login` (form + `/api/login` JSON) and a `/dashboard` that 401s without a session cookie
-- [ ] `naive.spec.ts`: a `test.fail()` case showing 3 tests each performing UI login and the total time > 3× one login
-- [ ] `playnium.spec.ts`: 3 tests using `authProvider`; `/api/login` is hit exactly once per worker (assert via server counter endpoint `/api/_stats`)
-- [ ] Cache file is written with mode `0o600`; `.playnium/auth/` is in `.gitignore`
-- [ ] Cache is keyed by role name + a hash of `baseURL`; different baseURL → different file
-- [ ] If `login` throws, the error names the role and the status code; no retry loop
-- [ ] README section: problem → example → options → limits (limits: cookies only, no IndexedDB; no cross-origin storage)
+- [x] `examples/flaky-demo` gets `/login` (form + `/api/login` JSON) and a `/dashboard` that 401s without a session cookie
+- [x] `naive.spec.ts`: a `test.fail()` case showing 3 tests each performing UI login and the total time > 3× one login
+- [x] `playnium.spec.ts`: 3 tests using `authProvider`; `/api/login` is hit exactly once per worker (assert via server counter endpoint `/api/_stats`)
+- [x] Cache file is written with mode `0o600`; `.playnium/auth/` is in `.gitignore`
+- [x] Cache is keyed by role name + a hash of `baseURL`; different baseURL → different file
+- [x] If `login` throws, the error names the role and the status code; no retry loop
+- [x] README section: problem → example → options → limits (limits: cookies only, no IndexedDB; no cross-origin storage)
 - [ ] `pnpm gate` green
 
 ## Out of scope
