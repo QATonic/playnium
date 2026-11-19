@@ -3,7 +3,7 @@ id: M4-S06
 title: Redaction — scrub secrets and PII from error headlines and summaries
 module: 4
 epic: security
-status: in-progress
+status: review
 size: S
 agent: reporter-dev
 blocked-by: []
