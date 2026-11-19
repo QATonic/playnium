@@ -4,6 +4,7 @@ import { appIdle, pendingRequests, type AppIdleOptions } from './appIdle.js';
 import { gotoReady, type GotoReadyOptions } from './gotoReady.js';
 import { safeClick, type SafeClickOptions, type SafeClickResult } from './safeClick.js';
 import { workerSession, type AuthOptions } from './auth.js';
+import { createIsolation, runId, type Isolation, type IsolationOptions } from './isolation.js';
 import { dirname, join } from 'node:path';
 import { attachStrictModeExplanation, explainStrictModeError, renderStrictReport } from './strictMode.js';
 
@@ -12,6 +13,7 @@ export { appIdle, pendingRequests, APP_IDLE_DEFAULTS, type AppIdleOptions } from
 export { gotoReady, GOTO_READY_DEFAULTS, type GotoReadyOptions } from './gotoReady.js';
 export { safeClick, SAFE_CLICK_DEFAULTS, type SafeClickOptions, type SafeClickResult } from './safeClick.js';
 export type { AuthOptions } from './auth.js';
+export type { Isolation, IsolationOptions } from './isolation.js';
 export { explainStrictModeError, renderStrictReport, attachStrictModeExplanation, type StrictCandidate } from './strictMode.js';
 
 /** Options settable via `test.use({ playnium: {...} })`. */
@@ -23,6 +25,21 @@ export interface PlayniumOptions {
   auth?: AuthOptions;
   /** Attach a strict-mode explanation on failure. Default true. */
   explainStrictMode?: boolean;
+}
+
+/**
+ * Worker-scoped options: set them in the config or with a top-level `test.use()` in a
+ * file. They are separate from `playnium` because Playwright cannot hand a per-test option
+ * to a fixture that lives for the whole worker.
+ */
+export interface PlayniumWorkerOptions {
+  isolation?: IsolationOptions;
+}
+
+export interface PlayniumWorkerFixtures {
+  playniumWorker: PlayniumWorkerOptions;
+  /** This worker's own namespace for backend data, with optional setup and teardown hooks. */
+  isolation: Isolation;
 }
 
 export interface PlayniumFixtures {
@@ -43,8 +60,29 @@ export interface PlayniumFixtures {
  *   import { test, expect } from '@playnium/fixtures';
  *   test('checkout', async ({ page, gotoReady, safeClick, appIdle }) => { ... });
  */
-export const test = base.extend<PlayniumFixtures>({
+export const test = base.extend<PlayniumFixtures, PlayniumWorkerFixtures>({
   playnium: [{}, { option: true }],
+  playniumWorker: [{}, { option: true, scope: 'worker' }],
+
+  isolation: [
+    async ({ playniumWorker, playwright }, use, workerInfo) => {
+      const isolation = createIsolation(workerInfo.workerIndex, runId());
+      const hooks = playniumWorker.isolation;
+      if (!hooks?.setup && !hooks?.teardown) { await use(isolation); return; }
+      // A worker fixture cannot see per-test options, so the hooks' request context takes
+      // its base URL from the project, not from a `test.use({ baseURL })` in a file.
+      const { baseURL, ignoreHTTPSErrors } = workerInfo.project.use;
+      const request = await playwright.request.newContext({ baseURL, ignoreHTTPSErrors });
+      try {
+        await hooks.setup?.(isolation, request);
+        await use(isolation);
+      } finally {
+        // Also after a failed setup: it may have created half of what teardown removes.
+        try { await hooks.teardown?.(isolation, request); } finally { await request.dispose(); }
+      }
+    },
+    { scope: 'worker' },
+  ],
 
   // Playwright's documented way to hand a signed-in state to the built-in `context`:
   // override the `storageState` option. A `storageState` set in the config is replaced
