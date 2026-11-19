@@ -25,8 +25,8 @@ prd: docs/prd/01-readiness.md
 
 ## Acceptance criteria
 
-- [ ] `Object.isFrozen(window.__playnium)` is true; `pending()` returns URLs without query strings
-- [ ] Demo page that overwrites `window.fetch` after load: `appIdle` still tracks requests (eval case)
-- [ ] Demo page that defines `window.__playnium = {}` before our script: fixture logs one warning and `appIdle` resolves immediately (does not hang)
-- [ ] Request headers and bodies are never referenced in `initScript.ts` (grep test)
+- [x] `Object.isFrozen(window.__playnium)` is true; `pending()` returns URLs without query strings
+- [x] Demo page that overwrites `window.fetch` after load: `appIdle` still tracks requests (eval case)
+- [x] Demo page that defines `window.__playnium = {}` before our script: fixture logs one warning and `appIdle` resolves immediately (does not hang)
+- [x] Request headers and bodies are never referenced in `initScript.ts` (grep test)
 - [ ] `pnpm gate` green

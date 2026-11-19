@@ -40,12 +40,12 @@ pnpm check-internals   # forbid Playwright internals / prototype patches / eval 
 pnpm backlog validate  # also: next | list | set <id> <status>
 ```
 
-`gate` = typecheck → build → reporter unit tests → check-internals → backlog validate → eval.
+`gate` = typecheck → build → fixtures unit tests → reporter unit tests → check-internals → backlog validate → eval.
 
 Single tests:
 
 ```bash
-# reporter unit tests (node:test via tsx); narrow with --test-name-pattern
+# unit tests (node:test via tsx; same form for @playnium/fixtures); narrow with --test-name-pattern
 pnpm --filter @playnium/reporter exec node --test --import tsx test/signature.test.ts
 
 # one eval scenario (projects: naive | playnium)
@@ -57,7 +57,8 @@ Things that will trip you up:
 - The demo consumes `@playnium/*` through `workspace:*` → `dist/`. **Rebuild (`pnpm build`)
   after editing `packages/*/src`** before running the demo directly, or you test stale code.
 - `pnpm lint` is a no-op today: no package defines a `lint` script (ESLint preset is M1-S06).
-- `@playnium/fixtures` has no unit tests; it is covered only by the eval harness.
+- `@playnium/fixtures` unit tests cover only pure code (aka parser, report rendering, source
+  greps). Anything that touches a page is covered by the eval harness.
 - Locally the demo server (port 4310) is reused if already running; restart it after
   changing `server.ts` or `public/*.html`.
 
@@ -66,7 +67,7 @@ Things that will trip you up:
 ### Fixtures: one init script, three consumers
 
 `initScript.ts` is a string injected with `context.addInitScript`. It installs
-`window.__playnium` (`pending()`, `quietFor()`, `counters()`, `setIgnore()`, `setLongLived()`)
+`window.__playnium` (frozen; `__v: 1`, `pending()`, `quietFor()`, `counters()`, `setIgnore()`, `setLongLived()`)
 by wrapping fetch/XHR, counting DOM mutations, and counting history navigations. This
 object is the **browser-side contract** every helper polls through `page.waitForFunction`:
 
@@ -85,11 +86,12 @@ the init script through the auto fixture `_playniumAuto`. That same auto fixture
 strict-mode explainer in teardown: it parses the `aka` locators out of Playwright's error
 text, re-resolves them, and attaches `playnium-strict-mode.md`.
 
-Every helper treats a missing `window.__playnium` as "don't block" (e.g. `about:blank`),
+Every helper treats a missing `window.__playnium`, or one whose `__v` is not 1, as "don't block" (e.g. `about:blank`, or a page that owns that name),
 so changes to the init script's shape must stay backward-safe with that assumption.
 
-`strictMode.ts` currently uses `new Function` behind an allowlist regex. `check-internals`
-only warns on it until story X-S01 is `done`, then it becomes a hard failure.
+`strictMode.ts` parses Playwright's `aka` chains with `akaParser.ts` (no evaluation).
+`check-internals` only warns on `new Function`/`eval` until story X-S01 is `done`, then
+it becomes a hard failure.
 
 ### Reporter: collect → append → analyze → render
 
