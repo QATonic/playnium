@@ -17,6 +17,17 @@ const LOGIN_DELAY_MS = 700;
 const DEMO_PASSWORD = 'demo-password';
 const logins: Record<string, number> = {};
 const attempts: Record<string, number> = {};
+
+// Shared-backend scenario. Items live per tenant, chosen by the `X-Tenant` header; without
+// the header every caller lands in one shared tenant, which is how parallel workers collide.
+const SHARED_TENANT = 'shared';
+// No prototype: a tenant named `constructor` must be a plain key.
+const items: Record<string, string[]> = Object.create(null);
+const created: Record<string, number> = Object.create(null);
+const cleaned: Record<string, number> = Object.create(null);
+const tenantOf = (header: string | string[] | undefined) =>
+  typeof header === 'string' && /^[\w-]{1,80}$/.test(header) ? header : SHARED_TENANT;
+
 const sessionUser = (cookie: string | undefined) => /(?:^|;\s*)session=([\w-]+)/.exec(cookie ?? '')?.[1];
 
 const server = createServer((req, res) => {
@@ -57,7 +68,43 @@ const server = createServer((req, res) => {
       return;
     }
     // Login calls per user since the server started: successful ones, and all of them.
-    case '/api/_stats': return json({ logins, attempts });
+    case '/api/_stats': return json({ logins, attempts, created, cleaned });
+
+    // A tenant's rows. GET lists them, POST {name} appends one, DELETE empties the tenant.
+    case '/api/items': {
+      const tenant = tenantOf(req.headers['x-tenant']);
+      if (req.method === 'GET') return json({ tenant, items: items[tenant] ?? [] });
+      if (req.method === 'DELETE') { items[tenant] = []; return json({ tenant, items: [] }); }
+      if (req.method !== 'POST') { res.writeHead(405); res.end(); return; }
+      let body = '';
+      req.on('data', (chunk) => { if (body.length < 10_000) body += chunk; });
+      req.on('end', () => {
+        let name: unknown;
+        try { name = (JSON.parse(body) as { name?: unknown }).name; } catch { /* rejected below */ }
+        if (typeof name !== 'string' || !name) { res.writeHead(400); res.end(); return; }
+        (items[tenant] ??= []).push(name);
+        json({ tenant, items: items[tenant] });
+      });
+      return;
+    }
+    // Tenant lifecycle, counted so a test can prove a hook ran. POST creates (409 if the
+    // tenant already exists: two workers must never get the same one), DELETE removes.
+    case '/api/tenants': {
+      const tenant = tenantOf(req.headers['x-tenant']);
+      if (tenant === SHARED_TENANT) { res.writeHead(400); res.end(); return; }
+      if (req.method === 'POST') {
+        if (created[tenant]) { res.writeHead(409); res.end(); return; }
+        created[tenant] = 1;
+        items[tenant] = [];
+        return json({ tenant });
+      }
+      if (req.method === 'DELETE') {
+        delete items[tenant];
+        cleaned[tenant] = (cleaned[tenant] ?? 0) + 1;
+        return json({ tenant });
+      }
+      res.writeHead(405); res.end(); return;
+    }
 
     // Slow API that the busy-network page renders from.
     case '/api/data': return json({ rows: ['alpha', 'beta', 'gamma'] }, 800);

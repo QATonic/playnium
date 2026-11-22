@@ -3,7 +3,8 @@
  */
 import { test, expect } from '@playnium/fixtures';
 import type { APIRequestContext } from '@playwright/test';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 test('hydration: gotoReady waits for the hydration signal', async ({ page, gotoReady }) => {
@@ -228,4 +229,108 @@ test.describe('auth: a rejected login', () => {
     const stats = (await (await request.get('/api/_stats')).json()) as { attempts: Record<string, number> };
     expect(stats.attempts[user]).toBe(1);
   });
+});
+
+// --- workerIsolation (M1-S05): each worker gets its own tenant on the shared backend.
+
+type Stats = { created: Record<string, number>; cleaned: Record<string, number> };
+const stats = async (request: APIRequestContext) => (await (await request.get('/api/_stats')).json()) as Stats;
+
+// Worker-scoped, so it sits at the top level of the file. The hooks only run in a worker
+// whose tests ask for `isolation`. The demo answers 409 to a tenant that already exists,
+// so two workers (or two repeats) getting the same id would fail right here.
+test.use({
+  playniumWorker: {
+    isolation: {
+      setup: async (isolation, request) => {
+        await request.post('/api/tenants', { headers: { 'X-Tenant': isolation.tag }, failOnStatusCode: true });
+      },
+      teardown: async (isolation, request) => {
+        await request.delete('/api/tenants', { headers: { 'X-Tenant': isolation.tag } });
+      },
+    },
+  },
+});
+
+// The same steps as the naive case, with the worker's tag as the tenant. Four tests so
+// that up to four workers run them side by side (`--workers=4`); with fewer workers they
+// still pass, and what then keeps workers apart is the 409 in `setup` above.
+for (const n of [1, 2, 3, 4]) {
+  test(`isolation: test ${n} of 4 sees only the rows its own worker wrote`, async ({ isolation, request, playwright, baseURL }) => {
+    const mine = { 'X-Tenant': isolation.tag };
+    const otherWorker = await playwright.request.newContext({ baseURL }); // no tenant: the shared account
+    await request.delete('/api/items', { headers: mine }); // safe: nobody else can be in this tenant
+    await request.post('/api/items', { headers: mine, data: { name: isolation.prefix('a-1') } });
+    await otherWorker.post('/api/items', { data: { name: 'b-1' } });
+    await request.post('/api/items', { headers: mine, data: { name: isolation.prefix('a-2') } });
+    const { items } = (await (await request.get('/api/items', { headers: mine })).json()) as { items: string[] };
+    await otherWorker.dispose();
+    expect(items).toEqual([isolation.prefix('a-1'), isolation.prefix('a-2')]);
+  });
+}
+
+test.describe('isolation: one id per worker', () => {
+  test.describe.configure({ mode: 'serial' }); // both tests in one worker
+  let firstId: string | undefined;
+
+  test('id starts with the worker index; tag and prefix derive from it', async ({ isolation }, testInfo) => {
+    expect(isolation.id).toMatch(new RegExp(`^${testInfo.workerIndex}-[A-Za-z0-9_-]+$`));
+    expect(isolation.tag).toBe(`pw-${isolation.id}`);
+    expect(isolation.prefix('order')).toBe(`pw-${isolation.id}-order`);
+    firstId = isolation.id;
+  });
+
+  test('the next test in the worker gets the same id, and setup ran once', async ({ isolation, request }) => {
+    expect(isolation.id).toBe(firstId);
+    const { created, cleaned } = await stats(request);
+    expect(created[isolation.tag]).toBe(1);
+    expect(cleaned[isolation.tag]).toBeUndefined(); // teardown waits for the worker to end
+  });
+});
+
+test('isolation: teardown runs when a test in the worker fails', async ({ request, baseURL }, testInfo) => {
+  // An expected failure does not end a worker, so this needs a real one: a nested
+  // Playwright run whose first test fails. Playwright then discards that worker (teardown)
+  // and starts another for the second test (its own setup and teardown).
+  test.setTimeout(300_000); // two nested browser start-ups; seconds on CI, minutes on a slow machine
+  const demo = dirname(testInfo.config.configFile!);
+  const run = `nested-${process.pid}-${Date.now()}`;
+  const dir = mkdtempSync(join(demo, '.tmp-isolation-')); // inside the demo so imports resolve
+  try {
+    writeFileSync(join(dir, 'playwright.config.ts'), `
+import { defineConfig } from '@playwright/test';
+export default defineConfig({ testDir: '.', outputDir: 'nested-results', workers: 1, timeout: 120000, reporter: 'line', use: { baseURL: ${JSON.stringify(baseURL)} } });
+`);
+    writeFileSync(join(dir, 'nested.spec.ts'), `
+import { test, expect } from '@playnium/fixtures';
+test.use({
+  playniumWorker: {
+    isolation: {
+      setup: async (isolation, request) => { await request.post('/api/tenants', { headers: { 'X-Tenant': isolation.tag }, failOnStatusCode: true }); },
+      teardown: async (isolation, request) => { await request.delete('/api/tenants', { headers: { 'X-Tenant': isolation.tag } }); },
+    },
+  },
+});
+test('fails after its worker created a tenant', async ({ isolation }) => { expect(isolation.tag).toBe('deliberately wrong'); });
+test('runs in the replacement worker', async ({ isolation }) => { expect(isolation.id).toBe('1-${run}'); });
+`);
+    const env: NodeJS.ProcessEnv = { ...process.env, PLAYNIUM_RUN_ID: run };
+    // Set by the outer runner for this worker, or debug switches that would make the
+    // nested run wait for a human.
+    for (const key of ['TEST_WORKER_INDEX', 'TEST_PARALLEL_INDEX', 'PLAYWRIGHT_TEST_BASE_URL', 'PWDEBUG']) delete env[key];
+    const cli = join(demo, 'node_modules', '@playwright', 'test', 'cli.js');
+    const result = await new Promise<{ code: number | null; output: string }>((resolve) => {
+      const child = execFile(process.execPath, [cli, 'test', '--config', join(dir, 'playwright.config.ts')], { cwd: dir, env, timeout: 240_000, killSignal: 'SIGKILL' }, (_error, stdout, stderr) => resolve({ code: child.exitCode, output: stdout + stderr }));
+    });
+    expect(result.code, result.output).toBe(1);
+    expect(result.output).toContain('1 failed');
+    expect(result.output).toContain('1 passed');
+    const { created, cleaned } = await stats(request);
+    for (const tag of [`pw-0-${run}`, `pw-1-${run}`]) {
+      expect(created[tag], `setup for ${tag}`).toBe(1);
+      expect(cleaned[tag], `teardown for ${tag}`).toBe(1);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -96,6 +96,11 @@ file). The session file under `.playnium/auth/` is write-only today. A deliberat
 eval case for it must be declared as `test.fail(title, body)`: setup fails before a
 `test.fail()` inside the body can run.
 
+`isolation.ts` backs the only worker-scoped fixture. Its hooks come from `playniumWorker`,
+a separate worker-scoped option, because a worker fixture cannot read the per-test
+`playnium` option. Its teardown-after-failure eval case starts a nested Playwright run
+under `examples/flaky-demo/.tmp-isolation-*`: only an unexpected failure ends a worker.
+
 `strictMode.ts` parses Playwright's `aka` chains with `akaParser.ts` (no evaluation).
 `check-internals` only warns on `new Function`/`eval` until story X-S01 is `done`, then
 it becomes a hard failure.

@@ -38,6 +38,21 @@ test('auth: three tests that sign in through the UI pay for three logins', async
   expect(Date.now() - started).toBeLessThan(3 * LOGIN_MS);
 });
 
+test('isolation: two workers writing to one account see each other\'s rows', async ({ playwright, baseURL }) => {
+  test.fail(true, 'Browser contexts are isolated; the backend is not. Both workers write to the same tenant.');
+  // Two request contexts stand in for two workers. Real workers collide only when their
+  // timing overlaps; a fixed order makes the collision happen on every run.
+  const workerA = await playwright.request.newContext({ baseURL });
+  const workerB = await playwright.request.newContext({ baseURL });
+  await workerA.post('/api/items', { data: { name: 'a-1' } });
+  await workerB.post('/api/items', { data: { name: 'b-1' } });
+  await workerA.post('/api/items', { data: { name: 'a-2' } });
+  const { items } = (await (await workerA.get('/api/items')).json()) as { items: string[] };
+  await workerA.dispose();
+  await workerB.dispose();
+  expect(items).toEqual(['a-1', 'a-2']); // what worker A wrote, and nothing else
+});
+
 test('duplicates: strict mode violation from off-canvas mobile control', async ({ page }) => {
   test.fail(true, 'getByRole resolves to both the desktop and the off-canvas mobile Save button.');
   await page.goto('/duplicates');
