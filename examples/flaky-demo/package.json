@@ -7,6 +7,7 @@
     "serve": "tsx server.ts",
     "test": "playwright test",
     "eval": "playwright test && node scripts/check-eval.mjs",
+    "eval:stress": "playwright test --repeat-each=3 --workers=8 --reporter=dot --output=test-results-stress",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "devDependencies": {
