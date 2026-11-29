@@ -3,20 +3,21 @@
 <style>body{font:16px system-ui;max-width:640px;margin:40px auto;padding:0 16px}button{padding:8px 14px;font-size:16px}</style></head>
 <body>
 <h1>Hydration gap</h1>
-<p>This button is rendered enabled by the "server". Its click handler attaches later, the way SSR frameworks hydrate: 300 ms after the first interaction, or 2 s after <code>load</code> if nobody interacts. A click before that does nothing.</p>
+<p>This button is rendered enabled by the "server". Its click handler attaches later, the way SSR frameworks hydrate: 300 ms after the pointer first reaches the page. A click before that does nothing. With <code>?hydrate=on-load</code> the page instead hydrates 2 s after <code>load</code>, for flows that never interact.</p>
 <button id="add">Add item</button>
 <ul id="items"></ul>
 <script>
-  // Simulated hydration, gated on events rather than on a timer started while the page
-  // parses (docs/testing.md, Layer 2). A parse-time timer races the browser's own load
-  // time: under parallel load `page.goto` resolved after it and the "dead" click landed on
-  // a hydrated button. Here the first interaction always lands before hydration, however
-  // slow the machine is.
+  // Simulated hydration, gated on an event the test causes rather than on a timer started
+  // while the page loads (docs/testing.md, Layer 2). A load-time timer races the machine:
+  // under parallel load the test's click arrived after it and the "dead" click landed on a
+  // hydrated button. Here the page never hydrates on its own, so the click that starts
+  // hydration is itself dead. The remaining dependency is a stall of more than 300 ms between
+  // Playwright's hover and its mouseup (see the demo README).
   //
-  // The interaction is detected with `focusin` (a mouse click focuses a button in Chromium),
-  // not with pointerdown/click: a document-level click listener would make every element
-  // look handled to a listener-aware safeClick (M1-S11). No request is made on interaction,
-  // because safeClick counts requests as reactions.
+  // The trigger is `pointerover`, which Playwright's click always produces when it moves the
+  // mouse onto the button, in every browser. Not pointerdown/click: a document-level listener
+  // of a click type would make every element look handled to a listener-aware safeClick
+  // (M1-S11). No request is made, because safeClick counts requests as reactions.
   let hydrated = false;
   let firstInteraction = null; // 'before-hydration' | 'after-hydration'
   const hydrate = () => {
@@ -28,15 +29,18 @@
       document.getElementById('items').appendChild(li);
     });
     // The explicit Playnium contract. Frameworks with fingerprints (React/Vue) need nothing.
-    // An attribute on <html>, so Playnium's mutation counter does not see it as a reaction.
+    // An attribute on <html>: Playnium's mutation counter ignores <html>/<body> attribute
+    // flips, so hydrating is not mistaken for a reaction to the click.
     document.documentElement.setAttribute('data-hydrated', 'true');
   };
-  document.addEventListener('focusin', () => {
+  document.addEventListener('pointerover', () => {
     if (firstInteraction !== null) return;
     firstInteraction = hydrated ? 'after-hydration' : 'before-hydration';
     if (!hydrated) setTimeout(hydrate, 300);
   }, { capture: true });
-  window.addEventListener('load', () => setTimeout(hydrate, 2000));
+  if (new URLSearchParams(location.search).get('hydrate') === 'on-load') {
+    window.addEventListener('load', () => setTimeout(hydrate, 2000));
+  }
   // Read by the eval to prove the scenario happened as designed; not used by Playnium.
   window.__demo = { firstInteraction: () => firstInteraction };
 </script>
