@@ -6,7 +6,7 @@ uses Playnium fixtures and must pass. `pnpm eval` enforces that contract.
 
 | page | pain point | why plain Playwright breaks |
 |---|---|---|
-| `/hydration` | SSR hydration gap | the button is enabled before its handler attaches; the page hydrates only 300 ms after the first interaction (or 2 s after `load` if there is none), so a click right after `goto` always lands in limbo |
+| `/hydration` | SSR hydration gap | the button is enabled before its handler attaches; the page hydrates only 300 ms after the pointer first reaches it, so the click that brings the pointer there lands in limbo. `?hydrate=on-load` hydrates 2 s after `load` instead, for the `gotoReady` case, which never interacts first |
 | `/busy-network` | `networkidle` never settles | an SSE stream stays open and a heartbeat polls every 300 ms |
 | `/duplicates` | strict-mode violation | an off-canvas mobile drawer duplicates the desktop "Save" button (note: `display:none` would *not* reproduce it — role locators skip hidden elements) |
 | `/login`, `/dashboard` | per-test UI login | `/api/login` takes a fixed 700 ms; three tests that sign in through the form pay for it three times. `/api/_stats` counts login calls per user |
@@ -37,15 +37,20 @@ passes. That happened to `/hydration` until X-S04: 3 of 15 runs red at `--worker
 
 | scenario | what opens the failure window | why load cannot close it |
 |---|---|---|
-| `/hydration` | the first interaction (`focusin`) schedules hydration 300 ms later; without interaction, 2 s after `load` | the naive test clicks once, and that click *is* the interaction, so it always lands first. `playnium.spec.ts` checks this premise on every run (`__demo.firstInteraction()`) |
+| `/hydration` | the pointer reaching the page (`pointerover`, produced by the click's own hover) schedules hydration 300 ms later; the page never hydrates on its own | the naive test clicks once, and that click's hover *is* the trigger. Residual dependency: a stall of more than 300 ms between Playwright's hover and its mouseup. A plain-Playwright case in `playnium.spec.ts` checks the premise on every run (`__demo.firstInteraction()` and zero items), so a stall shows up as a red eval, never as a silent pass. The `?hydrate=on-load` variant keeps a load timer, used only by `gotoReady`, which waits for the attribute and so cannot be broken by timing |
 | `/busy-network` | an SSE stream that never closes | `networkidle` needs 500 ms with no connections; slower machines don't close the stream |
 | `/login` | each login waits 700 ms on the server | three logins cost ≥ 2,100 ms however fast the client is |
 | `/api/items` (shared tenant) | the naive test writes in a fixed order to the shared tenant | other tests only ever add rows to it, never remove them |
 | `/duplicates` | two "Save" buttons exist in the static HTML | nothing is timed |
 
-The hydration interaction is detected with `focusin`, not `pointerdown`/`click`, and makes
-no request: a `document`-level click listener or a request would look like a handler or a
-reaction to `safeClick`.
+The hydration trigger is `pointerover`, not `pointerdown`/`click`, and it makes no request:
+a `document`-level click listener or a request would look like a handler or a reaction to
+`safeClick`. `pointerover` fires on hover in every browser, so the scenario does not depend
+on Chromium focusing buttons on click.
+
+Every naive case declares the error it must fail with (`failsWith(...)` in `naive.spec.ts`).
+`scripts/check-eval.mjs` matches each failure against it, because a `test.fail()` case
+passes on *any* failure, including a broken scenario.
 
 Add a scenario with `/add-demo-scenario` in Claude Code. A new scenario's failure window
 must open on an event the test causes, never on a timer started at page load, and it must

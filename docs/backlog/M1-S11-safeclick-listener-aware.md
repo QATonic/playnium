@@ -66,6 +66,16 @@ Keyboard activation; drag gestures.
 
 ## Notes
 
+**The `/hydration` scenario (X-S04).** The page hydrates only after the pointer first reaches
+it (`pointerover`). A listener-aware `safeClick` that waits for a handler before clicking
+must therefore **hover first** (`locator.hover()`), then wait; otherwise it waits forever on
+this page. With that, the eval criterion becomes "clicked once, after waiting" rather than
+`attempts > 1`; rewrite it here rather than re-adding a load timer to the page. Also: the
+page flips `data-hydrated` on `<html>`, which is an ancestor of the target. If scoped
+reaction detection counts ancestor attribute changes, keep the `<html>`/`<body>` exclusion
+from `initScript.ts` or hydration will be read as a reaction.
+
+
 React ≥17 delegates to the root container and attaches listeners at `hydrateRoot()`; before
 that call the target is unhandled (we wait), after it React replays early events. React 16
 and jQuery delegate to `document`: covered, but see the Limits note above.

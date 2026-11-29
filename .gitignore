@@ -17,4 +17,6 @@ packages/reporter/test/.tmp-redact-*/
 
 # temp Playwright project of the isolation teardown eval case
 examples/flaky-demo/.tmp-isolation-*/
-test-results-stress/
+
+# output of `pnpm eval:stress`, kept apart so it does not wipe the gate's traces
+examples/flaky-demo/test-results-stress/
