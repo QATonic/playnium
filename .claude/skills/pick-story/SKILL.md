@@ -15,11 +15,15 @@ One session = one story. This skill is the loop that makes the repo self-driving
 
 ## 2. Prepare
 
+- Sync first: `git fetch && git switch main && git merge --ff-only origin/main`. Never branch
+  from a stale `main`.
 - `git checkout -b story/<id>` from `main`.
 - `node scripts/backlog.mjs set <id> in-progress`; commit that alone: `chore(backlog): start <id>`.
 - Read, in order: the story's `prd`, `docs/testing.md`, `docs/security.md`, and
   `docs/performance.md` if the story touches a hot path listed there.
 - Adopt the story's `agent` role (`.claude/agents/<agent>.md`) for the implementation.
+- If the story has a **Decision needed** section, present the options in plan mode and wait
+  for the human's pick. Record the pick in the story's Notes before implementing.
 
 ## 3. Implement
 
@@ -35,7 +39,10 @@ One session = one story. This skill is the loop that makes the repo self-driving
 ```
 pnpm gate
 ```
-Must be green. `gate` = typecheck + build + check-internals + backlog validate + eval.
+Must be green. `gate` = typecheck + build + unit tests + check-internals + backlog validate + eval.
+Then run the eval at high parallelism (`pnpm eval:stress` once X-S04 adds it; until then
+`pnpm --filter @playnium/example-flaky-demo exec playwright test --repeat-each=3 --workers=8`)
+and paste the result in the PR. A gate that is green only at low parallelism is not green.
 If a story cannot reach green in this session, split it (step 3) and leave this story
 `in-progress` only if the split story is linked in `blocked-by`; otherwise revert to `todo`.
 
@@ -45,7 +52,9 @@ If a story cannot reach green in this session, split it (step 3) and leave this 
 - Open a PR titled `<id>: <title>`; body = the story's Why + the ticked criteria + the
   `pnpm gate` output + bench table if applicable.
 - Run `cold-reviewer` on the diff. Fix BLOCKs in this branch. Report FLAGs in the PR.
-- Stop. A human merges and sets `done`.
+- After the human approves, set `node scripts/backlog.mjs set <id> done` in a last commit on
+  the branch (`chore(backlog): <id> done`), then stop. The human merges. Never leave a merged
+  story at `review`: blocked stories stay blocked and `allowUntil` guards stay in warn mode.
 
 ## Never
 

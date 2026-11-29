@@ -1,9 +1,9 @@
 # Performance budgets
 
-**Last reviewed:** 2026-10-30 · **Enforced by:** `pnpm bench --check` (X-S03), nightly CI
+**Last reviewed:** 2026-11-30 (CTO review) · **Enforced by:** nothing automated yet — `pnpm bench --check` and the nightly job are X-S03, which is not built. Until then these are targets checked by hand in PRs.
 
 Playnium must never be the reason a suite got slower. Budgets are numbers; each has a
-benchmark. `scripts/bench` parses the table below, so this file is the source of truth.
+benchmark. `scripts/bench` (X-S03) will parse the table below, so this file is the source of truth.
 
 <!-- bench:table -->
 | id | what | budget | measured on |
@@ -16,6 +16,9 @@ benchmark. `scripts/bench` parses the table below, so this file is the source of
 | P-6 | `appIdle` resolution latency after last request | ≤ `quietMs` + 60 ms | `/busy-network` |
 | P-7 | `safeClick` overhead on a live click | ≤ 30 ms beyond `locator.click` | `/hydration` after hydration |
 | P-8 | history file growth | ≤ 10 KB per 100 tests per run | measured from `history.jsonl` |
+| P-9 | `gotoReady` on a page with no framework fingerprint | ≤ `quietMs` + 1,000 ms (today: 10,089 ms when the page has `#app`/`#root`; M1-S13) | `/plain-app` |
+| P-10 | browser launches for a test that uses only `request` | 0 (today: 1 per worker plus a page per test; M1-S15) | API-only eval project |
+| P-11 | eval suite at `--workers=8` | 0 unexpected outcomes over `--repeat-each=10` (today: 3/15 red on `-g hydration`; X-S04) | `pnpm eval:stress` |
 <!-- /bench:table -->
 
 ## Design rules that keep us inside budget
@@ -29,6 +32,10 @@ benchmark. `scripts/bench` parses the table below, so this file is the source of
 - **HTML is text, not a framework.** No bundled JS; the report is a string template.
   Attachments are linked, not embedded (M4-S04).
 - **Polling intervals are explicit.** `waitForFunction` polling is 25–50 ms; never tighter.
+- **Pay only for what the test uses.** A fixture that a test does not request must not launch
+  a browser, open a page or wait (M1-S15). Auto fixtures are for zero-cost hooks only.
+- **No silent full-timeout waits.** A heuristic that can only fail by timing out (framework
+  detection) needs an early exit and an annotation when it does time out (M1-S13).
 
 ## How to bench a change
 
@@ -44,4 +51,7 @@ Paste the table into the PR when a story touches `initScript.ts`, `safeClick.ts`
 
 - `gotoReady`'s React detector scans up to 200 nodes once per navigation (~0.3 ms).
 - The strict-mode explainer re-resolves each candidate locator on failure only.
-- `gitInfo()` shells out once per run when CI env vars are absent (~10 ms).
+- `gitInfo()` shells out once per run when CI env vars are absent (~10 ms); M4-S08 adds one
+  `git status --porcelain` for the dirty flag.
+- `HistoryStore.read` loads the whole file today; P-4 will fail at 50 MB until M4-S07 tails it.
+- M1-S11 adds an `addEventListener` hook to the init script; it must stay inside P-1.

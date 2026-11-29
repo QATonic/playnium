@@ -17,15 +17,31 @@ npm i -D @playnium/fixtures
 // tests/example.spec.ts
 import { test, expect } from '@playnium/fixtures';
 
-test('checkout', async ({ page, gotoReady, safeClick, appIdle }) => {
-  await gotoReady('/checkout');                         // interactive, not just painted
-  await safeClick(page.getByRole('button', { name: 'Pay' })); // retries dead clicks
-  await appIdle();                                      // the app's own requests are done
-  await expect(page.getByText('Order confirmed')).toBeVisible();
+test('product details', async ({ page, gotoReady, safeClick, appIdle }) => {
+  await gotoReady('/products/42');                                   // interactive, not just painted
+  await safeClick(page.getByRole('button', { name: 'Show specs' })); // retries dead clicks
+  await appIdle();                                                   // the app's own requests are done
+  await expect(page.getByRole('table', { name: 'Specifications' })).toBeVisible();
 });
 ```
 
 Already have your own `test.extend()`? Compose with `mergeTests` from `@playwright/test`.
+
+## Known issues (CTO review, 2026-11-30)
+
+Found and reproduced on `main`; each has a story in `docs/backlog/` and a workaround until it
+lands. This section shrinks as they ship.
+
+| issue | workaround today | story |
+|---|---|---|
+| `safeClick` can click a **working** control twice when its effect is delayed or invisible (debounce, beacon, WebSocket) — a double submit. `strict: false` does not stop the retry. | Do not use `safeClick` on submit/pay/send/delete controls, or pass `{ attempts: 1 }`. Use `gotoReady` before a plain `click()`. | M1-S11 |
+| `safeClick` reports success on a dead button if anything else on the page changes (tickers, live feeds, polling requests). | Use `gotoReady` with a `readySignal` on such pages. | M1-S11 |
+| `appIdle`'s `ignore` patterns miss requests already open before the first `appIdle()` call; a long-poll opened at load then holds `appIdle` until `longLivedMs` (15 s). | Lower `longLivedMs` (e.g. `2000`) for apps that open a long-poll at load. | M1-S12 |
+| `gotoReady` waits the full `hydrationTimeout` (10 s) on pages that have `#app`/`#root` but no React/Vue (Vite vanilla, Svelte, Preact, Solid), then falls back silently. | Use the `data-playnium-ready` contract or `readySignal`, or lower `hydrationTimeout`. | M1-S13 |
+| `test.use({ playnium: {...} })` in a file replaces the whole config-level `playnium` object, so `auth` and `appIdle.ignore` from the config disappear for that file. | Repeat every `playnium` setting in the file-level `test.use`, or keep them all in the config. | M1-S14 |
+| Importing `test` from here launches a browser and opens a page for every test, including API-only tests. | Import `test` for API-only specs from `@playwright/test`. | M1-S15 |
+| `playnium.auth` writes live cookies to `.playnium/auth/`, but nothing reads that file. | Keep `.playnium/` gitignored and out of CI caches and artifacts. | M1-S16 |
+| React/Vue detection has no eval against a real React or Vue app yet. | Prefer the `data-playnium-ready` contract where you can. | X-S06 |
 
 ## Fixtures
 
@@ -46,6 +62,9 @@ out. **`appIdle` waits for the app's own fetch/XHR to finish and the DOM to go q
 Limits: only sees `fetch` and `XMLHttpRequest` issued by the page. `EventSource`,
 `WebSocket`, `<img>`/`<script>` loads, and service-worker fetches are not counted —
 by design, since those are the connections that break `networkidle`.
+
+Until M1-S12: `ignore` takes effect at the first `appIdle()` call, and only for requests
+that start after it (see Known issues).
 
 URLs are kept only up to the first `?` or `#` (and without `user:password@`), so tokens in query strings never reach
 `pendingRequests()` or a failure message. An `ignore` pattern that relied on a query
@@ -79,6 +98,11 @@ Detection order:
 Limits: Svelte/SvelteKit, Solid, Qwik, and Angular have no reliable fingerprint yet —
 use `readySignal` or the data attribute. The React heuristic scans the first 200 nodes
 under the root; a page whose hydrated subtree starts deeper will fall back to `appIdle`.
+The root ids (`#root`, `#__next`, `#app`, `#__nuxt`) are treated as "framework present", so
+a non-framework page that uses one waits the full `hydrationTimeout` before the fallback,
+with no warning (M1-S13). The React detector fires on `__reactContainer$`, which React sets
+when `hydrateRoot()` is called, not when hydration finishes; React replays early clicks,
+but no eval against a real React app proves it yet (X-S06).
 
 ### `safeClick(locator, options?)`
 
@@ -93,11 +117,18 @@ navigation, or new request, and retries when nothing happened.**
 | `strict` | `true` | throw if no reaction after all attempts |
 | `click` | — | Playwright click options passthrough |
 
-Limits: a click whose only effect is internal state (no DOM, no request, no URL
-change) looks dead — set `strict: false` or assert on the effect instead. Conversely,
-a page with constant background DOM updates (tickers, live feeds) can mask a dead
-click; attribute changes on `<html>`/`<body>` are ignored, but other background
-mutations are not. Prefer `gotoReady` with a `readySignal` on such pages.
+Limits:
+
+- **It may click a working control more than once.** A click whose effect is delayed past
+  `reactionMs` or is invisible (internal state, a beacon, a WebSocket message) looks dead
+  and is clicked again; on a submit button that is a duplicate submission. `strict: false`
+  only stops the final throw, not the retries. Use `{ attempts: 1 }`, or a plain `click()`
+  after `gotoReady`, on non-idempotent controls. M1-S11 replaces this heuristic with "retry
+  only when no handler could have received the click".
+- Constant background DOM updates or requests (tickers, live feeds, polling) can mask a
+  dead click: any mutation or request anywhere on the page counts as a reaction. Attribute
+  changes on `<html>`/`<body>` are ignored; other background activity is not. Prefer
+  `gotoReady` with a `readySignal` on such pages.
 
 ### Strict-mode explainer (automatic)
 
@@ -180,6 +211,8 @@ How it behaves:
   cookies and never your password. **Add `.playnium/` to `.gitignore` and keep it out of
   CI caches and uploaded artifacts.** If the file cannot be written (a read-only checkout,
   for example) you get one warning and the tests carry on with the session in memory.
+  Nothing reads this file yet, so it will stop being written (M1-S16) until a feature that
+  reuses it exists. Traces of signed-in tests (`trace.zip`) also contain the session.
 
 Limits:
 
@@ -320,6 +353,10 @@ export default defineConfig<{ playnium: PlayniumOptions }>({
 `playnium.appIdle` also applies to `gotoReady`'s `appIdle` fallback, so an `ignore`
 pattern set once covers both. A per-call `gotoReady(url, { appIdle })` overrides only
 the keys it sets.
+
+A `test.use({ playnium: { ... } })` in a file or `describe` **replaces** the config's
+`playnium` object; Playwright does not merge option objects. Repeat the settings you need
+there (M1-S14 will merge them).
 
 ## What runs in your page
 

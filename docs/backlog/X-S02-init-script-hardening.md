@@ -3,7 +3,7 @@ id: X-S02
 title: Security — harden the init script against page interference and leakage
 module: 1
 epic: security
-status: review
+status: done
 size: M
 agent: fixture-author
 blocked-by: []
@@ -29,4 +29,4 @@ prd: docs/prd/01-readiness.md
 - [x] Demo page that overwrites `window.fetch` after load: `appIdle` still tracks requests (eval case)
 - [x] Demo page that defines `window.__playnium = {}` before our script: fixture logs one warning and `appIdle` resolves immediately (does not hang)
 - [x] Request headers and bodies are never referenced in `initScript.ts` (grep test)
-- [ ] `pnpm gate` green
+- [x] `pnpm gate` green (CI run 45006088597 on main, 2026-11-22; marked in review 2026-11-30)

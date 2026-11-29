@@ -3,7 +3,7 @@ id: X-S01
 title: Security — replace new Function() in strict-mode explainer with a locator-chain parser
 module: 1
 epic: security
-status: review
+status: done
 size: M
 agent: fixture-author
 blocked-by: []
@@ -31,4 +31,4 @@ objects with string/boolean/number values). Anything else → candidate listed w
 - [x] Unit tests: ≥ 12 real `aka` strings from Playwright output parse to the expected chain; 5 malformed/hostile strings (`'); process.exit(1); //`, template literals, nested calls) are rejected
 - [x] Existing eval (`duplicates: strict-mode explainer attaches a report`) still produces the same Verdict
 - [x] README Limits updated: unsupported chain shapes are listed, not evaluated
-- [ ] `pnpm gate` green
+- [x] `pnpm gate` green (CI run 45006088597 on main, 2026-11-22; marked in review 2026-11-30)

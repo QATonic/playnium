@@ -1,0 +1,40 @@
+---
+id: X-S06
+title: Real React and Vue hydration evals
+module: X
+epic: quality
+status: todo
+size: M
+agent: fixture-author
+blocked-by: [X-S04, M1-S13]
+prd: docs/prd/01-readiness.md
+---
+
+## Why
+
+`gotoReady`'s React/Next and Vue/Nuxt detectors are the main reason to use it on a real
+app, and they have **zero** eval coverage: every demo page is vanilla HTML. Non-negotiable 2
+("every fixture ships with a red-to-green eval") is not met for them. Review also found the
+React detector fires on `__reactContainer$`, which is set when `hydrateRoot()` is called,
+not when hydration finishes; only a real app can tell us whether that matters.
+
+## Scope
+
+- New private example package `examples/frameworks` (so `flaky-demo` stays zero-dependency):
+  - React: server-rendered with `react-dom/server`, hydrated with `hydrateRoot`, the client
+    bundle released by the same event gate as X-S04.
+  - Vue 3: `createSSRApp` + `renderToString`, same gate.
+- For each: a naive dead-click test (`test.fail()`) and a `gotoReady` test that clicks right
+  after it returns and asserts the effect synchronously.
+- Wire into `pnpm eval`.
+
+## Acceptance criteria
+
+- [ ] `gotoReady` returns `hydrated:react` / `hydrated:vue` and the immediate click works, 10/10 at `--workers=8`
+- [ ] Naive counterparts fail 10/10
+- [ ] If the React detector proves early (click lost after `hydrated:react`), a follow-up story is written and linked, and README Limits say so
+- [ ] `pnpm gate` green
+
+## Out of scope
+
+Next.js and Nuxt full builds (too heavy for the gate); Svelte/Angular (M1-S09).

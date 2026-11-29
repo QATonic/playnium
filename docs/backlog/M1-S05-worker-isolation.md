@@ -3,7 +3,7 @@ id: M1-S05
 title: workerIsolation — per-worker tenant/user with setup and cleanup hooks
 module: 1
 epic: isolation
-status: review
+status: done
 size: M
 agent: fixture-author
 blocked-by: []
@@ -29,4 +29,4 @@ A worker-scoped fixture `isolation` exposing `{ id, tag, prefix(name) }` where `
 - [x] `teardown` runs even when a test in the worker fails (verified by `/api/_stats`)
 - [x] `id` is stable within a run and unique across `--repeat-each`
 - [x] README: problem → example → options → limits (does not isolate shared external services; use mocks)
-- [ ] `pnpm gate` green
+- [x] `pnpm gate` green (CI run 45006088597 on main, 2026-11-22; marked in review 2026-11-30)

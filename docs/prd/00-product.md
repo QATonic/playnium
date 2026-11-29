@@ -31,7 +31,7 @@ tests into silence. Each pain point in `ROADMAP.md` was verified against a prima
 
 | metric | target by | measure |
 |---|---|---|
-| Design partners installed on a real suite | 3 by 2026-11-30 | partner `summary.json` received |
+| Design partners installed on a real suite | 3 by 2027-02-05 (was 2026-11-30: missed, 0 installed; re-baselined in `docs/plan.md` M-D′) | partner `summary.json` received |
 | Flake-rate reduction on partner suites | ≥50% on the 10 worst tests within 14 days | reporter history before/after |
 | Time to first value | <10 min from `npm i` to a rendered report | partner onboarding timing |
 | Weekly active repos (opt-in telemetry, later) | 50 by 2027-01-31 | reporter opt-in ping |
@@ -57,5 +57,7 @@ tests into silence. Each pain point in `ROADMAP.md` was verified against a prima
 | 8 | MCP proxy | `08-mcp.md` | epic only |
 | 9 | Agent guardrails | `09-agents.md` | epic only |
 
-Order of delivery: 1 → 4 → 8 → 9 → 6 → 7 → 3 → 2 → 5. Modules 8 and 9 are pulled forward
+Order of delivery: 1 → 4 → 8 → 9 → 6 → 7 → 3 → 2 → 5. As of the 2026-11-30 review,
+Module 8 starts only after a partner shows a measured flake reduction on Modules 1 + 4
+(`docs/plan.md`, M-C′); the order is unchanged, the trigger is no longer a date. Modules 8 and 9 are pulled forward
 because they are the most differentiated and nothing else in the ecosystem does them.

@@ -32,5 +32,9 @@ fingerprint exists; otherwise unchanged.
 
 ## Notes
 
+Builds on M1-S13: detection is by fingerprint, element ids are only where to look. Static
+marker pages prove the detector logic; real-framework evals for React/Vue are X-S06, and the
+same approach should follow for Svelte/Angular once X-S06 has settled the pattern.
+
 Verify marker names against current framework source before implementing; cite the
 file in the README.

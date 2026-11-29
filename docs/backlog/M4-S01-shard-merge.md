@@ -17,7 +17,15 @@ computed per shard are wrong (a test only ever runs on one shard, so history is 
 
 ## Scope
 
-`npx playnium merge <dir...> --out .playnium/` (bin in `@playnium/reporter`): reads each
+**First, try Playwright's own merge (review 2026-11-30).** With `reporter: [['blob']]` on
+each shard, `npx playwright merge-reports --reporter=@playnium/reporter ./all-blob-reports`
+replays every shard's events into one reporter instance, so a single `onEnd` writes one
+`RunRecord` for the whole CI run. If that covers the acceptance criteria below, ship it as
+documentation plus a CI recipe and **drop the custom command** (improve Playwright, don't
+replace it). Build the command below only for what `merge-reports` cannot do (e.g. merging
+`history.jsonl` files produced without blob reports), and say why in the PR.
+
+Fallback: `npx playnium merge <dir...> --out .playnium/` (bin in `@playnium/reporter`): reads each
 shard's last history line, merges `tests[]` into one `RunRecord` keyed by `runId` from
 `PLAYNIUM_RUN_ID` env (defaults to CI run id), appends once, regenerates HTML + summary.
 
