@@ -36,6 +36,7 @@ pnpm gate              # the merge bar; exactly what CI runs
 pnpm build             # tsup, both packages -> dist/ (ESM + CJS + d.ts)
 pnpm typecheck
 pnpm eval              # run flaky-demo, then enforce the red-to-green contract
+pnpm eval:stress       # the same suite at --repeat-each=3 --workers=8; CI runs it after the gate
 pnpm check-internals   # forbid Playwright internals / prototype patches / eval in packages/*/src
 pnpm backlog validate  # also: next | list | set <id> <status>
 ```
@@ -63,9 +64,9 @@ Things that will trip you up:
   changing `server.ts` or `public/*.html`.
 - `check-eval.mjs` requires a minimum number of expected outcomes, so `-g` or
   `--repeat-each` runs only make sense with plain `playwright test`, not `pnpm eval`.
-- Until X-S04 lands, the `/hydration` scenario is flaky at high parallelism (3/15 red at
-  `--workers=8`). A red hydration case on a busy machine is that, not your change; rerun
-  with `--workers=2` to confirm.
+- `eval:stress` reports through `--reporter=dot` and its exit code only: the Playnium
+  reporter merges `--repeat-each` repetitions into one record (M4-S10), so `summary.json`
+  is not a verdict for repeated runs.
 - **Known issues:** the review table in `docs/plan.md` ("Review 2026-11-30") lists every
   confirmed defect with its story. Don't fix one in passing; it has a story with
   acceptance criteria.

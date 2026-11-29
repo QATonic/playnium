@@ -36,7 +36,7 @@ clear job; nothing ships without the layer that applies.
   after teardown (the strict-mode explainer) is checked from a child Playwright run, as the
   isolation teardown eval does; a `test.fail()` case proves nothing about our output. Each
   story PR shows that making the fixture a no-op turns its eval red.
-- **Run:** `pnpm eval`; `pnpm eval:stress` (`--repeat-each=3 --workers=8`, added by X-S04)
+- **Run:** `pnpm eval`; `pnpm eval:stress` (`--repeat-each=3 --workers=8`, exit code only)
   runs in CI after the gate.
 
 ## Layer 3 — Compatibility matrix

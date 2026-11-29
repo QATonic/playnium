@@ -40,9 +40,8 @@ One session = one story. This skill is the loop that makes the repo self-driving
 pnpm gate
 ```
 Must be green. `gate` = typecheck + build + unit tests + check-internals + backlog validate + eval.
-Then run the eval at high parallelism (`pnpm eval:stress` once X-S04 adds it; until then
-`pnpm --filter @playnium/example-flaky-demo exec playwright test --repeat-each=3 --workers=8`)
-and paste the result in the PR. A gate that is green only at low parallelism is not green.
+Then run `pnpm eval:stress` (the eval at `--repeat-each=3 --workers=8`) and paste the
+result in the PR. A gate that is green only at low parallelism is not green.
 If a story cannot reach green in this session, split it (step 3) and leave this story
 `in-progress` only if the split story is linked in `blocked-by`; otherwise revert to `todo`.
 
