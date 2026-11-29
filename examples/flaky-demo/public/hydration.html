@@ -3,20 +3,41 @@
 <style>body{font:16px system-ui;max-width:640px;margin:40px auto;padding:0 16px}button{padding:8px 14px;font-size:16px}</style></head>
 <body>
 <h1>Hydration gap</h1>
-<p>This button is rendered enabled by the "server". Its click handler attaches 1500 ms later, the way SSR frameworks hydrate. A click before that does nothing.</p>
+<p>This button is rendered enabled by the "server". Its click handler attaches later, the way SSR frameworks hydrate: 300 ms after the first interaction, or 2 s after <code>load</code> if nobody interacts. A click before that does nothing.</p>
 <button id="add">Add item</button>
 <ul id="items"></ul>
 <script>
-  // Simulated hydration. Real frameworks attach listeners when their JS bundle runs;
-  // we delay to make the window wide enough to reproduce deterministically.
-  setTimeout(() => {
+  // Simulated hydration, gated on events rather than on a timer started while the page
+  // parses (docs/testing.md, Layer 2). A parse-time timer races the browser's own load
+  // time: under parallel load `page.goto` resolved after it and the "dead" click landed on
+  // a hydrated button. Here the first interaction always lands before hydration, however
+  // slow the machine is.
+  //
+  // The interaction is detected with `focusin` (a mouse click focuses a button in Chromium),
+  // not with pointerdown/click: a document-level click listener would make every element
+  // look handled to a listener-aware safeClick (M1-S11). No request is made on interaction,
+  // because safeClick counts requests as reactions.
+  let hydrated = false;
+  let firstInteraction = null; // 'before-hydration' | 'after-hydration'
+  const hydrate = () => {
+    if (hydrated) return;
+    hydrated = true;
     document.getElementById('add').addEventListener('click', () => {
       const li = document.createElement('li');
       li.textContent = 'Item ' + (document.querySelectorAll('#items li').length + 1);
       document.getElementById('items').appendChild(li);
     });
     // The explicit Playnium contract. Frameworks with fingerprints (React/Vue) need nothing.
+    // An attribute on <html>, so Playnium's mutation counter does not see it as a reaction.
     document.documentElement.setAttribute('data-hydrated', 'true');
-  }, 1500);
+  };
+  document.addEventListener('focusin', () => {
+    if (firstInteraction !== null) return;
+    firstInteraction = hydrated ? 'after-hydration' : 'before-hydration';
+    if (!hydrated) setTimeout(hydrate, 300);
+  }, { capture: true });
+  window.addEventListener('load', () => setTimeout(hydrate, 2000));
+  // Read by the eval to prove the scenario happened as designed; not used by Playnium.
+  window.__demo = { firstInteraction: () => firstInteraction };
 </script>
 </body></html>

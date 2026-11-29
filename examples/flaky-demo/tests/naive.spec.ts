@@ -8,6 +8,8 @@ import { test, expect } from '@playwright/test';
 
 test('hydration: click before listeners attach does nothing', async ({ page }) => {
   test.fail(true, 'Playwright auto-wait sees an enabled button; the handler is not attached yet.');
+  // The page hydrates only after the first interaction (or 2 s after load), so this single
+  // click is dead however slow the machine is; playnium.spec.ts checks that premise.
   await page.goto('/hydration');
   await page.getByRole('button', { name: 'Add item' }).click();
   await expect(page.locator('#items li')).toHaveCount(1, { timeout: 1000 });

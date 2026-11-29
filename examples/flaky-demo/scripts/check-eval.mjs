@@ -6,7 +6,7 @@ const { totals } = summary;
 
 const problems = [];
 if (totals.failed > 0) problems.push(`${totals.failed} unexpected failure(s) — a playnium fixture regressed or a naive test started passing`);
-if (totals.passed < 32) problems.push(`expected at least 32 expected-outcome tests, saw ${totals.passed}`);
+if (totals.passed < 33) problems.push(`expected at least 33 expected-outcome tests, saw ${totals.passed}`);
 
 if (problems.length) {
   console.error('[eval] FAIL\n - ' + problems.join('\n - '));

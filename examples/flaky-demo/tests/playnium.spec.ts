@@ -22,6 +22,17 @@ test('hydration: safeClick retries a dead click even without gotoReady', async (
   await expect(page.locator('#items li')).toHaveCount(1);
 });
 
+// Guards the scenario itself (X-S04). The naive case is a test.fail(), so it cannot tell a
+// dead click from any other failure; this case proves, on every run, that a click right
+// after `goto` lands before hydration, which is the premise of both cases above.
+test('hydration: scenario check — the first click after goto lands before hydration', async ({ page }) => {
+  await page.goto('/hydration');
+  await page.getByRole('button', { name: 'Add item' }).click();
+  const first = await page.evaluate(() => (window as unknown as { __demo: { firstInteraction(): string | null } }).__demo.firstInteraction());
+  expect(first).toBe('before-hydration');
+  expect(await page.locator('#items li').count()).toBe(0); // the click did nothing
+});
+
 test('busy-network: appIdle settles despite SSE and polling', async ({ page, appIdle }) => {
   await page.goto('/busy-network');
   await appIdle({ timeout: 5000 });
