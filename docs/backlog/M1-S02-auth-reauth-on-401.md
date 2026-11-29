@@ -29,7 +29,7 @@ invalidates the cache, re-runs `login`, re-applies cookies to the live context v
 - [ ] `playnium.spec.ts`: the second test passes; `/api/login` count increments exactly once
 - [ ] Option `expiry: { statuses: [401, 403], loginUrlPattern?: RegExp }` with defaults
 - [ ] At most one re-auth per test; a second expiry in the same test fails with a clear message
-- [ ] Cache file is rewritten atomically (write temp + rename)
+- [ ] Session state lives in memory (M1-S16 removed the write-only file). If this story adds a reader for cross-worker reuse, it reintroduces the file with `writeSessionFile` (atomic, `0o600`) and updates `docs/security.md` T-5; otherwise nothing is written
 - [ ] README Limits: XHR-based apps that swallow 401s need `loginUrlPattern`
 - [ ] `pnpm gate` green
 

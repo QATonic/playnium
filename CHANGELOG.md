@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Known issues (CTO review, 2026-11-30) — to be fixed before the first publish
+- `safeClick` can click a working control twice when its effect is delayed or invisible (M1-S11), and can report success on a dead button when other parts of the page change (M1-S11).
+- `appIdle` `ignore` patterns miss requests opened before the first `appIdle()` call (M1-S12).
+- `gotoReady` waits the full `hydrationTimeout` on non-framework pages that use `#app`/`#root` (M1-S13).
+- A file-level `test.use({ playnium })` replaces the config-level object (M1-S14).
+- Every test launches a browser, API-only ones too (M1-S15).
+- `playnium.auth` writes a session file nothing reads (M1-S16).
+- Reporter: flake score counts regressions and infrastructure failures (M4-S08); clusters use the first error line only (M4-S03); no history schema version (M4-S09).
+- The eval harness itself was flaky under parallel load (X-S04).
+
 ### @playnium/fixtures 0.1.0
 - `appIdle` — waits for the app's own fetch/XHR and DOM to settle; ignores patterns and long-lived streams.
 - `gotoReady` — hydration-aware navigation with explicit `data-hydrated` contract, React/Next and Vue/Nuxt detection, `appIdle` fallback.

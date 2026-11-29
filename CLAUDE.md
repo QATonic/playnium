@@ -61,6 +61,14 @@ Things that will trip you up:
   greps). Anything that touches a page is covered by the eval harness.
 - Locally the demo server (port 4310) is reused if already running; restart it after
   changing `server.ts` or `public/*.html`.
+- `check-eval.mjs` requires a minimum number of expected outcomes, so `-g` or
+  `--repeat-each` runs only make sense with plain `playwright test`, not `pnpm eval`.
+- Until X-S04 lands, the `/hydration` scenario is flaky at high parallelism (3/15 red at
+  `--workers=8`). A red hydration case on a busy machine is that, not your change; rerun
+  with `--workers=2` to confirm.
+- **Known issues:** the review table in `docs/plan.md` ("Review 2026-11-30") lists every
+  confirmed defect with its story. Don't fix one in passing; it has a story with
+  acceptance criteria.
 
 ## Architecture
 
@@ -77,7 +85,9 @@ object is the **browser-side contract** every helper polls through `page.waitFor
   attribute → React fiber keys → Vue `__vue_app__` → fall back to `appIdle`. Returns the
   name of the detector that fired. New frameworks are new entries in this chain.
 - `safeClick` — snapshot `counters()`, click, wait `reactionMs` for a mutation/navigation/
-  request; retry if nothing reacted.
+  request; retry if nothing reacted. Known unsafe: it can re-click a working control
+  (double submit). M1-S11 redesigns it around `docs/security.md` D-6: a fixture never
+  repeats an action that may already have taken effect.
 
 Each helper is a standalone function taking `page`/`locator` (usable without the fixture
 via `installPlaynium(page)`). `index.ts` wraps them with `test.extend()`, merges per-call
@@ -102,8 +112,9 @@ a separate worker-scoped option, because a worker fixture cannot read the per-te
 under `examples/flaky-demo/.tmp-isolation-*`: only an unexpected failure ends a worker.
 
 `strictMode.ts` parses Playwright's `aka` chains with `akaParser.ts` (no evaluation).
-`check-internals` only warns on `new Function`/`eval` until story X-S01 is `done`, then
-it becomes a hard failure.
+X-S01 is `done`, so `check-internals` fails the build on `new Function`/`eval` in
+`packages/*/src`. Its `allowUntil` rules key off story status: a story merged while still
+`review` leaves its guard in warn mode.
 
 ### Reporter: collect → append → analyze → render
 
@@ -125,7 +136,9 @@ Outcomes use Playwright's `test.outcome()`: an expected failure (`test.fail()`) 
 ### Eval harness: how red-to-green is enforced
 
 `examples/flaky-demo` is a zero-dependency `node:http` server; each page reproduces one
-pain point deterministically (fixed delays, no randomness). Two Playwright projects:
+pain point. Scenarios must be **event-gated**: the failure window opens on something the test
+causes, never on a timer started at page load (`docs/testing.md`, Layer 2). Evals assert the
+post-condition synchronously so a no-op fixture would fail them. Two Playwright projects:
 
 - `naive` (`naive.spec.ts`, plain `@playwright/test`) — every test is `test.fail()`.
 - `playnium` (`playnium.spec.ts`, `@playnium/fixtures`) — every test must pass.
@@ -159,12 +172,17 @@ with `pnpm backlog set`, not by hand.
 
 ## Workflow
 
+- **Sync first:** `git fetch && git switch main && git merge --ff-only origin/main`. A local
+  `main` once sat 5 merged PRs behind `origin/main`, and work was reviewed against stale code.
 - **Start every coding session with `/pick-story`.** It picks the next unblocked story,
   branches, and walks the acceptance criteria. One session = one story.
+- A story with a **Decision needed** section touches the public API: present the options in
+  plan mode and wait for the human's pick before implementing.
 - Use **plan mode** for any change touching more than one package or any exported API.
 - Before marking a story done: `pnpm gate` must pass (typecheck, build, unit tests,
   internals check, backlog validation, eval).
-- Keep PRs small: one story per PR. Story status changes in the same PR.
+- Keep PRs small: one story per PR. Story status changes in the same PR, and the PR is
+  merged only once the file says `done` (`docs/plan.md`, session protocol step 6).
 - Docs live next to code (`packages/*/README.md`). Update them in the same PR.
 - Commit messages: `feat(fixtures): add safeClick dead-click guard`.
 - PRDs are human-owned. Propose changes in a PR description; never edit `docs/prd/` in a story branch.

@@ -4,25 +4,25 @@ Nine modules, shipped one at a time. Every item below is a **verified** pain poi
 (primary source: Playwright docs, a GitHub issue, or a practitioner report with data).
 Hypotheses were removed before this list was written.
 
-Status: ✅ shipped · 🔨 in progress · ⏳ next · ⬜ later
+Status: ✅ merged to `main` (not yet on npm) · 🔨 in progress · ⏳ next · ⬜ later · ⚠️ merged with a known issue (story in `docs/plan.md`)
 
 ## Module 1 — Readiness & flake layer (`@playnium/fixtures`) 🔨
 
 | pain point | fixture | status |
 |---|---|---|
-| auto-wait handles DOM readiness, not app state | `appIdle` | ✅ |
-| SSR hydration dead-clicks | `gotoReady`, `safeClick` | ✅ |
+| auto-wait handles DOM readiness, not app state | `appIdle` | ⚠️ ignore patterns vs. in-flight requests (M1-S12) |
+| SSR hydration dead-clicks | `gotoReady`, `safeClick` | ⚠️ safeClick double-click risk (M1-S11), gotoReady 10 s fallback (M1-S13) |
 | `networkidle` never settles (SSE, polling, beacons) | `appIdle` | ✅ |
 | strict-mode violations on duplicate/hidden elements | strict-mode explainer | ✅ |
 | missing `await` footgun | ESLint preset + runtime detector | ⏳ |
-| parallel workers corrupt shared backend state | per-worker isolation fixture | ⏳ |
-| auth tax: per-test login, rate limits, storageState expiry | auth-provider fixture (API login, TOTP, multi-role pool, re-auth on 401) | ⏳ |
+| parallel workers corrupt shared backend state | per-worker isolation fixture | ✅ |
+| auth tax: per-test login, rate limits, storageState expiry | auth-provider fixture: API login ✅; re-auth on 401, multi-role pool, TOTP ⏳ | 🔨 |
 
 ## Module 4 — Reporting & governance (`@playnium/reporter`) 🔨
 
 | pain point | feature | status |
 |---|---|---|
-| default reporter has no history or flake categorization | history, flake score, clusters, HTML | ✅ |
+| default reporter has no history or flake categorization | history, flake score, clusters, HTML, redaction | ⚠️ flake score and clusters need M4-S08/M4-S03; CI history needs M4-S09 |
 | sharded runs fragment reports | cross-shard history merge | ⏳ |
 | test explosion from agents | execution-trace redundancy detector, CI budget | ⬜ |
 

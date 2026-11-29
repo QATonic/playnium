@@ -1,6 +1,6 @@
 # Security
 
-**Last reviewed:** 2026-10-30 · **Enforced by:** `cold-reviewer` (BLOCK), `scripts/check-internals.mjs`
+**Last reviewed:** 2026-11-30 (CTO review) · **Enforced by:** `cold-reviewer` (BLOCK), `scripts/check-internals.mjs`
 
 Playnium runs inside customers' test processes and inside the browser pages they test.
 That is a position of trust. This document is the threat model and the rules that follow
@@ -14,7 +14,8 @@ from it. Items marked **D-n** are decisions; **T-n** are threats; open items lin
 | Test process | fixtures | `test.extend`, `page.evaluate`, `page.waitForFunction`, attachments |
 | Test process | reporter | reads `TestCase`/`TestResult`, runs `git rev-parse`, reads env vars, writes files |
 | Disk | reporter | `.playnium/history.jsonl`, `playnium-report/`, (planned) `.playnium/quarantine.json` |
-| Disk | fixtures | `.playnium/auth/*.json` (M1-S01; written, not yet read) |
+| Disk | fixtures | `.playnium/auth/*.json` (M1-S01; written, never read — removed by M1-S16) |
+| Browser main world | fixtures (planned, M1-S11) | records which nodes have click-type listeners (counts per type in a `WeakMap`, never the listener) |
 | Network | none | no package makes outbound requests. Ever. Telemetry, if added, is opt-in and a separate story with its own review. |
 
 ## Threats and responses
@@ -27,14 +28,15 @@ object is frozen, state lives in a closure, `window.fetch` is an accessor so a l
 replacement is wrapped too, and helpers ignore any `window.__playnium` whose `__v` is not 1.
 We accept that a hostile page can degrade our signal; it cannot escalate.
 
-**T-2 Locator-string evaluation.** `strictMode.ts` evaluates Playwright's printed `aka`
-chains via `new Function()` behind a regex allowlist. Accessible names in those chains come
-from page content.
-→ Impact: a crafted accessible name that passes the allowlist could execute in the test
-process. The allowlist is tight (method-call grammar only, no `;`, no backticks), and we
-found no bypass, but a parser is the correct design. **D-1: X-S01 replaces evaluation with
-a parser before any partner install.** Until then, `explainStrictMode: false` is the
-documented mitigation.
+**T-2 Locator-string evaluation — resolved (X-S01, done).** `strictMode.ts` used to evaluate
+Playwright's printed `aka` chains via `new Function()` behind a regex allowlist.
+→ The 2026-11-30 review confirmed the allowlist **was** bypassable: argument text such as
+`locator('a'+process.getBuiltinModule('child_process').execSync(…)+'')` matched it. The
+`STRICT_RE`/`AKA_RE` scan also ran over the whole error message, so page text echoed in a
+matcher's "Received" output could reach it. **D-1** held: `akaParser.ts` now parses chains
+into literal-only steps and applies them through Locator methods; nothing is evaluated.
+That version was never published. `check-internals` now fails the build on `eval(` or
+`new Function(` in `packages/*/src`, because X-S01 is `done`.
 
 **T-3 Request data leakage.** Our fetch/XHR wrapper sees every URL the app requests.
 → Response: we store URLs only, never headers or bodies, and cut them at the first `?` or
@@ -55,13 +57,24 @@ rename, keyed by role + baseURL hash, and the README says to gitignore `.playniu
 it out of CI caches and artifacts. We never write credentials (passwords, TOTP secrets) —
 only the resulting cookies; the user's `login` function closes over its own credentials, so
 they never pass through Playnium. Login errors keep only their first line, because
-Playwright appends the response body. As of M1-S01 the file is written but not read back.
+Playwright appends the response body. As of M1-S01 the file is written but not read back,
+so it is a secret at rest that buys nothing: **M1-S16 stops writing it** until a story
+(M1-S02/S03) adds a reader, and that story re-opens this item.
+
+Traces are a second copy. `trace: 'retain-on-failure'` stores cookies, storage and network
+bodies in `test-results/**/trace.zip`, and our CI uploads `test-results` as an artifact. That
+is fine for the demo; partner READMEs must say that traces of signed-in tests contain the
+session.
 
 **T-6 Supply chain.** We are a dev dependency in CI, where secrets live.
 → **D-3:** zero runtime dependencies in `@playnium/fixtures`; Node built-ins only in
 `@playnium/reporter`. Peer-depend on `@playwright/test`. Dev deps are pinned via lockfile;
 `pnpm audit` in CI; npm publish with provenance (`--provenance`) from CI only, never from a
-laptop; 2FA on the npm org; a `SECURITY.md` with a disclosure address.
+laptop; 2FA on the npm org; GitHub Actions pinned by commit SHA; a `SECURITY.md` with a
+disclosure address.
+**Status 2026-11-30:** the dependency rules and lockfile hold. `pnpm audit`, SHA pinning and
+provenance publishing do **not** exist yet, and nothing is published. All three are X-S07,
+which must land before the first publish.
 
 **T-7 Reporter runs shell commands.** `gitInfo()` executes `git rev-parse`.
 → Response: fixed argv, no user input, `stdio` ignored on error, wrapped in try/catch. Env
@@ -77,6 +90,23 @@ is one misconfiguration away from an open door.
 static token; `pw doctor` checks TTL and scope. Never a bypass of protection on sites the
 team does not control — that is a non-goal, not a feature request.
 
+**T-10 Fixtures that repeat user actions.** `safeClick` re-clicks when it observes no
+reaction within `reactionMs`. A click whose effect is delayed or invisible (debounced
+submit, beacon, WebSocket message) is then sent twice. Against a staging backend that is a
+duplicate order, payment or email; against shared environments it is data the team did not
+ask for. Reproduced in the 2026-11-30 review (2 orders from one call).
+→ **D-6:** a fixture that acts on the page fails safe: it never repeats an action that may
+already have taken effect. M1-S11 makes `safeClick` retry only when no handler could have
+received the click. Until then the README warns against `safeClick` on non-idempotent
+controls.
+
+**T-11 Instrumentation that changes page behavior.** Wrapping `fetch`, XHR and `history` and
+(from M1-S11) `addEventListener` can change how an app or its SDKs behave (identity checks,
+`toString()`, double patching).
+→ Response: wrappers are transparent Proxies where possible (X-S02); every new hook gets a
+hardening eval like the `fetch-replaced` and `foreign-global` scenarios, and the init
+script's overhead stays inside P-1.
+
 ## Rules for agents (enforced in review)
 
 1. No `eval`, `new Function`, `vm.runInContext` anywhere in `packages/*/src` after X-S01.
@@ -86,6 +116,8 @@ team does not control — that is a non-goal, not a feature request.
 5. Shell commands: fixed argv only, never interpolated.
 6. New dependency = FLAG with written justification; runtime dependency in fixtures = BLOCK.
 7. Secrets are never logged, attached, or written. If a value could be a secret, it is redacted or omitted.
+8. Nothing is written to disk that no code path reads back (a write-only secret is pure risk).
+9. A fixture never repeats a page action that may already have taken effect (D-6).
 
 ## Disclosure
 

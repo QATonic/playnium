@@ -103,8 +103,20 @@ share it. What it does not do:
 
 ## Limits
 
-- History is local to the machine that ran the tests. Sharded CI runs produce one
-  history line per shard; merging across shards is on the roadmap (Module 4).
+- **History in CI needs your cache.** History is local to the machine that ran the tests;
+  a fresh CI runner starts with none, so scores there only cover the current run. Restore
+  and save `.playnium/history.jsonl` with your CI cache (a ready recipe ships with M4-S09).
+- Sharded CI runs produce one history line per shard; merging across shards is planned
+  (M4-S01, which will first try `playwright merge-reports --reporter=@playnium/reporter`).
+- **The flake score counts any outcome flip between consecutive runs.** A real regression,
+  its fix, edits between local runs, and a run where the browser could not start all count
+  as flaky events (one broken-environment run made 22 tests "flaky" in the 2026-11-30
+  review). M4-S08 limits flips to runs of the same commit and excludes infrastructure
+  failures.
+- **Clusters use the first line of the error only.** Current Playwright prints the locator
+  on a later line, so, for example, every `toBeVisible()` failure in a run lands in one
+  cluster. M4-S03 adds the `Locator:` line to the signature.
+- History lines carry no schema version yet (M4-S09); `read()` loads the whole file (M4-S07).
 - Scores need at least two runs of history before anything is flagged flaky.
 - Error normalization is heuristic. If two different failures cluster together, add
   a rule in `src/signature.ts` with a unit test.

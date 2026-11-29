@@ -1,6 +1,6 @@
 # Testing strategy
 
-**Last reviewed:** 2026-10-30 · **Enforced by:** `pnpm gate`, CI, `cold-reviewer`
+**Last reviewed:** 2026-11-30 (CTO review) · **Enforced by:** `pnpm gate`, CI, `cold-reviewer`
 
 We are a testing company. Our own tests are the product demo. Four layers, each with a
 clear job; nothing ships without the layer that applies.
@@ -11,7 +11,8 @@ clear job; nothing ships without the layer that applies.
 - **What:** signature normalization, flake scoring, clustering, history store, TOTP, parsers.
 - **Rule:** every normalization or scoring rule has a *pair* test — two inputs that must
   cluster/score the same, two that must not. A rule without a pair test is a FLAG in review.
-- **Run:** `pnpm --filter @playnium/reporter test` (and fixtures once it has pure modules).
+- **Run:** `pnpm --filter @playnium/fixtures test` and `pnpm --filter @playnium/reporter test`
+  (both are in `pnpm gate`).
 
 ## Layer 2 — Eval harness (the contract)
 
@@ -21,9 +22,22 @@ clear job; nothing ships without the layer that applies.
 - **Contract enforced by `scripts/check-eval.mjs`:** zero unexpected outcomes. A naive
   test that starts passing is a failure — it means the demo lost its flakiness or
   Playwright fixed the bug upstream; both require a human decision.
-- **Determinism:** scenarios use fixed delays (`setTimeout(…, 1500)`) and seeded behavior,
-  never randomness. A scenario must fail 10/10 on plain Playwright before it is merged.
-- **Run:** `pnpm eval`.
+  A fix to Playnium's own behavior (no Playwright pain point) gets a passing regression case
+  without a naive counterpart, as the X-S02 hardening cases do.
+- **Determinism — event-gated, never parse-time timers.** The failure window of a scenario
+  must open on an event the test causes (a click beacon, a request the server holds), not on
+  a timer started while the page parses. A parse-time `setTimeout(…, 1500)` was the 2026-11-30
+  P0: under parallel load `goto` resolved after the timer and the naive case passed (3/15 red
+  at `--workers=8`). Server-held responses and fixed delays *after* such an event are fine.
+  No randomness. A scenario must fail 10/10 on plain Playwright at `--workers=8` before merge.
+- **The eval must prove the fixture.** The post-condition after a readiness fixture is
+  asserted **synchronously** (`textContent()`, `count()`), never with an auto-waiting
+  `expect(...).toHaveText()` that would pass on its own. A feature whose output only exists
+  after teardown (the strict-mode explainer) is checked from a child Playwright run, as the
+  isolation teardown eval does; a `test.fail()` case proves nothing about our output. Each
+  story PR shows that making the fixture a no-op turns its eval red.
+- **Run:** `pnpm eval`; `pnpm eval:stress` (`--repeat-each=3 --workers=8`, added by X-S04)
+  runs in CI after the gate.
 
 ## Layer 3 — Compatibility matrix
 
@@ -32,11 +46,14 @@ clear job; nothing ships without the layer that applies.
 - **Why:** we peer-depend on `>=1.50`. A reporter interface or fixture typing change
   upstream must break our CI before it breaks a user.
 - **Run:** CI matrix job, weekly and on release tags. Not on every PR (cost).
-- **Status:** to be wired in M1-S10 follow-up; today CI pins one version.
+- **Status:** not wired. CI runs Playwright 1.63 on Chromium only, so the `>=1.50` peer
+  range is a claim, not a tested fact. Needs a story before M-D′ (`0.2.0`).
 
 ## Layer 4 — Benchmarks
 
 - **What:** `performance.md` budgets, measured by `pnpm bench` (X-S03).
+- **Status:** not built yet; `pnpm bench` does not exist. Until X-S03 lands, a story that
+  touches a hot path pastes a manual measurement in the PR.
 - **Run:** nightly; `--check` fails on budget breach; results posted to the PR when a
   story touches hot paths (`initScript.ts`, `onTestEnd`, `renderHtml`, `store.ts`).
 
@@ -49,6 +66,9 @@ clear job; nothing ships without the layer that applies.
 ## Review checklist (used by `cold-reviewer`)
 
 - [ ] New fixture → scenario + naive fail + playnium pass present
+- [ ] Scenario is event-gated (no parse-time timer opens the failure window)
+- [ ] Post-condition after the fixture is asserted synchronously; no-op fixture → eval red (shown in PR)
+- [ ] A fixture that acts on the page (clicks, navigates, submits) never repeats an action that may already have taken effect
 - [ ] New rule → pair unit test present
 - [ ] Hot path touched → bench numbers in PR description
 - [ ] `pnpm gate` output pasted in PR
@@ -58,4 +78,8 @@ clear job; nothing ships without the layer that applies.
 
 If any Playnium test is flaky, that is a P0: we cannot sell flake reduction with a flaky
 suite. The reporter runs on our own CI; a non-zero "flaky in history" on `main` blocks
-releases.
+releases. (Until M4-S09 persists history in CI, "flaky in history" there only covers the
+current run; `eval:stress` is the real check.)
+
+A gate that passes in CI but fails on a developer machine is a flaky gate. Run
+`pnpm eval:stress` locally before setting a story to `review`.

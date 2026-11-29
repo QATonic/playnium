@@ -3,7 +3,7 @@ id: M4-S06
 title: Redaction — scrub secrets and PII from error headlines and summaries
 module: 4
 epic: security
-status: review
+status: done
 size: S
 agent: reporter-dev
 blocked-by: []
@@ -28,4 +28,4 @@ apply there too. Replacement is `[redacted:<kind>]`.
 - [x] History and summary never contain a matched pattern (test writes a fake JWT into an error and greps the outputs)
 - [x] Custom patterns are applied after builtins
 - [x] README: what is redacted by default, how to add patterns, and that redaction is best-effort
-- [ ] `pnpm gate` green
+- [x] `pnpm gate` green (CI run 45006088597 on main, 2026-11-22; marked in review 2026-11-30)
