@@ -58,26 +58,43 @@ async function counters(page: Page): Promise<Counters | null> {
   }).catch(() => null); // page may have navigated mid-evaluate; treat as reaction below
 }
 
-/** Polls until the element is handled. `detached` when the page has no usable instrumentation. */
-async function waitForHandler(locator: Locator, timeout: number, actionTimeout?: number): Promise<'handled' | 'unhandled' | 'detached'> {
+type Probe = { state: 'handled' | 'unhandled' | 'detached'; before: Counters | null };
+
+// Runs in the page; Playwright serializes it, so it must stay self-contained. It also
+// snapshots the counters the reaction is measured against: one round trip, not two.
+const probe = (el: Element): Probe => {
+  const p = (window as unknown as { __playnium?: Instrumentation }).__playnium;
+  if (!p || p.__v !== 1) return { state: 'detached', before: null };
+  if (typeof p.handled !== 'function') return { state: 'detached', before: p.counters() };
+  return { state: p.handled(el) ? 'handled' : 'unhandled', before: p.counters() };
+};
+
+/** Resolves once the element is handled, or reports `unhandled` after `timeout` ms. */
+async function waitForHandler(locator: Locator, timeout: number, actionTimeout?: number): Promise<Probe> {
+  // Fast path, one round trip: a hydrated control is handled on the first look.
+  const first = await locator.evaluate(probe, undefined, actionTimeout === undefined ? undefined : { timeout: actionTimeout });
+  if (first.state !== 'unhandled') return first;
+
   const page = locator.page();
   const handle = await locator.elementHandle(actionTimeout === undefined ? undefined : { timeout: actionTimeout });
   try {
-    const state = await page.waitForFunction(
-      (el) => {
+    // The same check as `probe`, written out: a page function cannot call another one.
+    const result = await page.waitForFunction(
+      (el): Probe | false => {
         const p = (window as unknown as { __playnium?: Instrumentation }).__playnium;
-        if (!p || p.__v !== 1 || typeof p.handled !== 'function') return 'detached';
-        return p.handled(el) ? 'handled' : false;
+        if (!p || p.__v !== 1) return { state: 'detached', before: null };
+        if (typeof p.handled !== 'function') return { state: 'detached', before: p.counters() };
+        return p.handled(el) ? { state: 'handled', before: p.counters() } : false;
       },
       handle,
       { timeout, polling: 25 },
     );
-    return (await state.jsonValue()) as 'handled' | 'detached';
+    return (await result.jsonValue()) as Probe;
   } catch (error) {
-    if (error instanceof Error && error.name === 'TimeoutError') return 'unhandled';
+    if (error instanceof Error && error.name === 'TimeoutError') return { state: 'unhandled', before: await counters(page) };
     throw error;
   } finally {
-    await handle.dispose().catch(() => {});
+    void handle.dispose().catch(() => {});
   }
 }
 
@@ -86,7 +103,7 @@ export async function safeClick(locator: Locator, options: SafeClickOptions = {}
   const page = locator.page();
   const budget = opts.reactionMs * opts.attempts;
 
-  const target = await waitForHandler(locator, budget, opts.click?.timeout);
+  const { state: target, before } = await waitForHandler(locator, budget, opts.click?.timeout);
   if (target === 'unhandled' && opts.strict) {
     throw new Error(
       `playnium.safeClick: no handler attached to the target within ${budget} ms, so it was not clicked. ` +
@@ -96,7 +113,6 @@ export async function safeClick(locator: Locator, options: SafeClickOptions = {}
     );
   }
 
-  const before = await counters(page);
   const urlBefore = page.url();
   let sawRequest = false;
   const onRequest = () => { sawRequest = true; };
