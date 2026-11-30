@@ -25,7 +25,7 @@ clear job; nothing ships without the layer that applies.
   A fix to Playnium's own behavior (no Playwright pain point) gets a passing regression case
   without a naive counterpart, as the X-S02 hardening cases do.
 - **Determinism — event-gated, never parse-time timers.** The failure window of a scenario
-  must open on an event the test causes (its hover or click, a request the server holds), not on
+  must open on an event only the test causes (its click, a request the server holds), not on
   a timer started while the page parses. A parse-time `setTimeout(…, 1500)` was the 2026-11-30
   P0: under parallel load `goto` resolved after the timer and the naive case passed (3/15 red
   at `--workers=8`). Server-held responses and fixed delays *after* such an event are fine.

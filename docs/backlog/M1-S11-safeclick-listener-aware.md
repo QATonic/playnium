@@ -66,11 +66,14 @@ Keyboard activation; drag gestures.
 
 ## Notes
 
-**The `/hydration` scenario (X-S04).** The page hydrates only after the pointer first reaches
-it (`pointerover`). A listener-aware `safeClick` that waits for a handler before clicking
-must therefore **hover first** (`locator.hover()`), then wait; otherwise it waits forever on
-this page. With that, the eval criterion becomes "clicked once, after waiting" rather than
-`attempts > 1`; rewrite it here rather than re-adding a load timer to the page. Also: the
+**The `/hydration` scenario (X-S04) must be re-gated in this story.** The page schedules
+hydration from a `document`-level `click` listener, which this story's composed-path rule
+would read as "every element is handled": a listener-aware `safeClick` would click once and
+never retry. Replace the trigger with one that is not a click-type listener **and** that the
+browser never synthesizes. Not `pointerover` (headless Chromium on Linux fires it when the
+page appears under the idle pointer, which broke CI) and not a load timer. A candidate: the
+server holds the hydration bundle until the eval releases it with a request. The eval
+criterion then becomes "waited, then clicked once" instead of `attempts > 1`. Also: the
 page flips `data-hydrated` on `<html>`, which is an ancestor of the target. If scoped
 reaction detection counts ancestor attribute changes, keep the `<html>`/`<body>` exclusion
 from `initScript.ts` or hydration will be read as a reaction.

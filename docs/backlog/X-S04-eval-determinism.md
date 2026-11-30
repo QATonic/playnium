@@ -45,10 +45,12 @@ failed on a developer machine. CI hides it because the hosted runner has few cor
 **As built (recorded after review):** the release is client-side, not a server-held bundle
 with a click beacon. A request on the click would count as a `safeClick` reaction, and a
 document-level `pointerdown` listener would make every element look handled to M1-S11. The
-page hydrates 300 ms after the first `pointerover` (the click's own hover) and never on its
-own; `?hydrate=on-load` keeps a 2 s post-load timer for the `gotoReady` case only. An earlier
-version also hydrated 2 s after `load` on the default page; one eval run caught that timer
-winning, which is why it was removed.
+page hydrates 300 ms after the first `click` event and never on its own; `?hydrate=on-load`
+keeps a 2 s post-load timer for the `gotoReady` case only. Two earlier triggers lost: a
+`load` + 2 s fallback (caught once locally), and `pointerover`, which headless Chromium on
+Linux synthesizes when the page appears under the idle pointer (CI run 46305057347: 8
+hydration failures in `eval:stress`; the trace shows a 31 ms click on an already hydrated
+button). The click trigger costs M1-S11 a rework (see its Notes).
 
 ## Out of scope
 

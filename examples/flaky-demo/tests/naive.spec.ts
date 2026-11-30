@@ -16,9 +16,8 @@ const failsWith = (pattern: RegExp) => ({ annotation: { type: 'eval:expected-err
 
 test('hydration: click before listeners attach does nothing', failsWith(/expect\(locator\)\.toHaveCount\(expected\) failed[\s\S]*Locator:\s+locator\('#items li'\)[\s\S]*Received: 0/), async ({ page }) => {
   test.fail(true, 'Playwright auto-wait sees an enabled button; the handler is not attached yet.');
-  // The page hydrates only 300 ms after the pointer first reaches it, and this click's own
-  // hover is that moment, so the click is dead unless Playwright stalls > 300 ms between
-  // hover and mouseup (see the demo README). playnium.spec.ts checks the premise every run.
+  // The page hydrates only 300 ms after its first click event, so this single click is
+  // dead on any machine (see the demo README). playnium.spec.ts checks the premise every run.
   await page.goto('/hydration');
   await page.getByRole('button', { name: 'Add item' }).click();
   await expect(page.locator('#items li')).toHaveCount(1, { timeout: 1000 });
