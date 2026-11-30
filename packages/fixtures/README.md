@@ -114,10 +114,14 @@ duplicate order.
 
 - a `click`, `pointerdown`/`pointerup`, `mousedown`/`mouseup` or `touchstart`/`touchend`
   listener, or an `on<type>` handler, on the element or anything above it up to `document`,
-  including shadow hosts;
-- a native action: a link with `href`, a submit/reset button inside a form, a form control
-  (checkbox, radio, text field, `select`…), a `label` with a control, a `summary`, or
-  editable content.
+  including the `<slot>` it is assigned to and shadow hosts;
+- a native action: a link with `href`, a submit/reset button inside a form, a button with
+  `popovertarget` or `commandfor`, a form control (checkbox, radio, text field, `select`…),
+  a `label` with a control, a `summary`, or editable content.
+
+While it waits, `safeClick` follows the locator: if hydration replaces the element instead
+of wiring it (Angular's destructive hydration, React's client-render fallback), it waits on
+the new one.
 
 ```ts
 const { reaction } = await safeClick(page.getByRole('button', { name: 'Save draft' }));
@@ -150,8 +154,11 @@ Limits:
 - `reaction` is page-wide. A ticking clock or a polling request next to a dead button
   reports `'mutation'` or `'request'` for a click that did nothing; only `strict` (no
   handler → no click) catches a dead button.
-- The element is checked, then clicked. If a re-render swaps it in between, the click goes
-  to the new element, which was not checked.
+- The element is checked, then clicked. If a re-render swaps it in the few milliseconds in
+  between, the click goes to the new element, which was not checked.
+- Native actions not in the list above are not recognized (for example the built-in
+  controls of `<video controls>`). On those, `strict` throws `no handler attached`; pass
+  `{ strict: false }` or use a plain `click()`.
 - Keyboard activation and drag gestures are out of scope.
 
 ### Strict-mode explainer (automatic)

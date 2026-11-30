@@ -3,7 +3,7 @@
 <style>body{font:16px system-ui;max-width:640px;margin:40px auto;padding:0 16px}button{padding:8px 14px;font-size:16px}</style></head>
 <body>
 <h1>Hydration gap</h1>
-<p>This button is rendered enabled by the "server". Its click handler attaches later, the way SSR frameworks hydrate: when the hydration "bundle" arrives. With <code>?key=…</code> the server holds the bundle until a test releases it (<code>POST /api/hydration/release?key=…</code>), then sends it 300 ms later. Without a key the page hydrates 2 s after <code>load</code>.</p>
+<p>This button is rendered enabled by the "server". Its click handler attaches later, the way SSR frameworks hydrate: when the hydration "bundle" arrives. With <code>?key=…</code> the server holds the bundle until a test releases it (<code>POST /api/hydration/release?key=…</code>), then sends it 300 ms later. Without a key the page hydrates 2 s after <code>load</code>. With <code>&amp;swap=1</code> hydration replaces the button with a new element instead of wiring the old one.</p>
 <button id="add">Add item</button>
 <ul id="items"></ul>
 <script>
@@ -15,9 +15,18 @@
   //     every element look "handled" to the listener-aware safeClick (M1-S11).
   // So the server holds the bundle until the test releases it. No click-type listener
   // exists on this page before hydration, and the handler cannot attach before the release.
+  const params = new URLSearchParams(location.search);
   const hydrate = () => {
     if (document.documentElement.getAttribute('data-hydrated') === 'true') return;
-    document.getElementById('add').addEventListener('click', () => {
+    let button = document.getElementById('add');
+    if (params.get('swap') === '1') {
+      // Hydration that replaces the server's node instead of wiring it (Angular's destructive
+      // hydration, React's client-render fallback): the handler lands on a new element.
+      const fresh = button.cloneNode(true);
+      button.replaceWith(fresh);
+      button = fresh;
+    }
+    button.addEventListener('click', () => {
       const li = document.createElement('li');
       li.textContent = 'Item ' + (document.querySelectorAll('#items li').length + 1);
       document.getElementById('items').appendChild(li);
@@ -27,7 +36,7 @@
     // flips, so hydrating is not mistaken for a reaction to the click.
     document.documentElement.setAttribute('data-hydrated', 'true');
   };
-  const key = new URLSearchParams(location.search).get('key');
+  const key = params.get('key');
   if (key) {
     // A fetch, not a <script src>: a held script would hold the `load` event, and `goto` with it.
     fetch('/api/hydration/bundle?key=' + encodeURIComponent(key)).then((r) => { if (r.ok) hydrate(); });

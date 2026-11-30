@@ -46,6 +46,24 @@ test('the walk crosses a shadow root to its host', () => {
   assert.equal(isHandled(inner, none), false);
 });
 
+test('slotted content travels through its slot, so a listener inside the shadow tree counts', () => {
+  // <x-btn><span>Buy</span></x-btn>, with <div @click><slot></slot></div> in its shadow root.
+  const { body } = page();
+  const host = el('x-btn', body);
+  const root: FakeNode = { nodeType: 11, parentNode: null, host };
+  const wrapper = el('div', root);
+  const slot = el('slot', wrapper);
+  const span = el('span', host, { assignedSlot: slot });
+  assert.equal(isHandled(span, listenersOn(wrapper)), true);
+  assert.equal(isHandled(span, none), false);
+});
+
+test('popover toggles and invoker buttons act natively, with no form and no listener', () => {
+  const { body } = page();
+  assert.equal(isHandled(el('button', body, { type: 'button', attrs: { popovertarget: 'p' } }), none), true);
+  assert.equal(isHandled(el('button', body, { type: 'button', attrs: { commandfor: 'd', command: 'show-modal' } }), none), true);
+});
+
 test('an on<type> handler property counts, for every click-type event', () => {
   const { body } = page();
   assert.equal(isHandled(el('div', body, { onclick: () => {} }), none), true);

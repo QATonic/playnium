@@ -9,5 +9,10 @@
 <script>
   // The clock is the point of the page: it changes the DOM whether or not anyone clicks.
   setInterval(() => { document.getElementById('clock').textContent = new Date().toISOString(); }, 100);
+  // Counts clicks that reach the page, for the eval. On `window`, which Playnium does not
+  // count as a handler, so the button stays dead.
+  let clicks = 0;
+  window.addEventListener('click', () => { clicks++; }, { capture: true });
+  window.__demo = { clicks: () => clicks };
 </script>
 </body></html>

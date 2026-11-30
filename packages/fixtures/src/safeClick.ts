@@ -8,7 +8,7 @@ import type { Locator, Page } from '@playwright/test';
  * shows up later as "element not found" on whatever the click should have produced.
  *
  * `safeClick` waits until the target is *handled* — a click-type listener or `on<type>`
- * handler on its composed path (up to `window`), or a native default action such as a
+ * handler on its composed path (up to `document`), or a native default action such as a
  * link or a form button — then clicks exactly once. It never clicks again, whatever it
  * observes afterwards: a click whose effect is delayed or invisible may already have taken
  * effect (docs/security.md D-6). What it observed is reported, never used to retry.
@@ -69,32 +69,46 @@ const probe = (el: Element): Probe => {
   return { state: p.handled(el) ? 'handled' : 'unhandled', before: p.counters() };
 };
 
-/** Resolves once the element is handled, or reports `unhandled` after `timeout` ms. */
+/**
+ * Resolves once the element the locator points at is handled, or reports `unhandled` after
+ * `timeout` ms (measured from the call, so resolving the element counts against it).
+ */
 async function waitForHandler(locator: Locator, timeout: number, actionTimeout?: number): Promise<Probe> {
+  const deadline = Date.now() + timeout;
+  const resolveTimeout = actionTimeout === undefined ? undefined : { timeout: actionTimeout };
   // Fast path, one round trip: a hydrated control is handled on the first look.
-  const first = await locator.evaluate(probe, undefined, actionTimeout === undefined ? undefined : { timeout: actionTimeout });
+  const first = await locator.evaluate(probe, undefined, resolveTimeout);
   if (first.state !== 'unhandled') return first;
 
   const page = locator.page();
-  const handle = await locator.elementHandle(actionTimeout === undefined ? undefined : { timeout: actionTimeout });
-  try {
-    // The same check as `probe`, written out: a page function cannot call another one.
-    const result = await page.waitForFunction(
-      (el): Probe | false => {
-        const p = (window as unknown as { __playnium?: Instrumentation }).__playnium;
-        if (!p || p.__v !== 1) return { state: 'detached', before: null };
-        if (typeof p.handled !== 'function') return { state: 'detached', before: p.counters() };
-        return p.handled(el) ? { state: 'handled', before: p.counters() } : false;
-      },
-      handle,
-      { timeout, polling: 25 },
-    );
-    return (await result.jsonValue()) as Probe;
-  } catch (error) {
-    if (error instanceof Error && error.name === 'TimeoutError') return { state: 'unhandled', before: await counters(page) };
-    throw error;
-  } finally {
-    void handle.dispose().catch(() => {});
+  // Hydration may replace the node instead of wiring it (Angular's destructive hydration,
+  // React's client-render fallback). A handle pins one node, so when it leaves the document
+  // the locator is resolved again and the wait goes on with the new node.
+  for (;;) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return { state: 'unhandled', before: await counters(page) };
+    const handle = await locator.elementHandle(resolveTimeout);
+    try {
+      // The same check as `probe`, written out: a page function cannot call another one.
+      const result = await page.waitForFunction(
+        (el): Probe | { state: 'stale' } | false => {
+          if (!el.isConnected) return { state: 'stale' };
+          const p = (window as unknown as { __playnium?: Instrumentation }).__playnium;
+          if (!p || p.__v !== 1) return { state: 'detached', before: null };
+          if (typeof p.handled !== 'function') return { state: 'detached', before: p.counters() };
+          return p.handled(el) ? { state: 'handled', before: p.counters() } : false;
+        },
+        handle,
+        { timeout: remaining, polling: 25 },
+      );
+      const value = (await result.jsonValue()) as Probe | { state: 'stale' };
+      if (value.state !== 'stale') return value as Probe;
+    } catch (error) {
+      if (error instanceof Error && error.name === 'TimeoutError') return { state: 'unhandled', before: await counters(page) };
+      throw error;
+    } finally {
+      void handle.dispose().catch(() => {});
+    }
   }
 }
 
@@ -107,7 +121,7 @@ export async function safeClick(locator: Locator, options: SafeClickOptions = {}
   if (target === 'unhandled' && opts.strict) {
     throw new Error(
       `playnium.safeClick: no handler attached to the target within ${budget} ms, so it was not clicked. ` +
-        `Nothing on its path to window listens for clicks and it has no native action (link, form button, form control). ` +
+        `Nothing on its path up to document listens for clicks and it has no native action (link, form button, form control). ` +
         `The page is probably not hydrated yet, or the control is dead. Consider gotoReady() with a readySignal, ` +
         `or pass { strict: false } to click once anyway.`,
     );

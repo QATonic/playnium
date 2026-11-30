@@ -9,6 +9,8 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync
 import { dirname, join } from 'node:path';
 
 const hydrated = (page: Page) => page.evaluate(() => document.documentElement.getAttribute('data-hydrated'));
+// Clicks the demo page counted itself (/double-submit, /busy-dead).
+const demoClicks = (page: Page) => page.evaluate(() => (window as unknown as { __demo: { clicks(): number } }).__demo.clicks());
 
 test('hydration: gotoReady waits for the hydration signal', async ({ page, gotoReady }) => {
   // No key: this flow never releases the bundle, so the page hydrates 2 s after load by itself.
@@ -21,13 +23,24 @@ test('hydration: gotoReady waits for the hydration signal', async ({ page, gotoR
 test('hydration: safeClick waits for the handler, then clicks once', async ({ page, request, safeClick }) => {
   const key = randomUUID();
   await page.goto(`/hydration?key=${key}`);
-  await request.post(`/api/hydration/release?key=${key}`);
-  // The server sends the bundle 300 ms after the release, so the button is still unhandled
-  // here: a plain click now would be dead (the naive case), so safeClick had to wait.
+  // safeClick starts while the bundle is held, so it cannot click before the release below:
+  // a plain click at this point is dead (the naive case).
+  const clicking = safeClick(page.getByRole('button', { name: 'Add item' }));
   expect(await hydrated(page)).toBe('false');
-  const result = await safeClick(page.getByRole('button', { name: 'Add item' }));
+  await request.post(`/api/hydration/release?key=${key}`);
+  const result = await clicking;
   expect(result).toEqual({ attempts: 1, reaction: 'mutation' });
   expect(await page.locator('#items li').count()).toBe(1); // synchronous: the one click worked
+});
+
+test('hydration: safeClick follows the locator when hydration replaces the node', async ({ page, request, safeClick }) => {
+  const key = randomUUID();
+  await page.goto(`/hydration?key=${key}&swap=1`);
+  const clicking = safeClick(page.getByRole('button', { name: 'Add item' }));
+  await request.post(`/api/hydration/release?key=${key}`);
+  // The server's button never gets a handler; its replacement does.
+  expect(await clicking).toEqual({ attempts: 1, reaction: 'mutation' });
+  expect(await page.locator('#items li').count()).toBe(1);
 });
 
 // Guards the scenario itself. The naive case is a test.fail(), so it cannot tell a dead click
@@ -50,7 +63,7 @@ test('double-submit: safeClick clicks a working control once even when nothing v
   const result = await safeClick(page.getByRole('button', { name: 'Pay' }));
   expect(result).toEqual({ attempts: 1, reaction: 'handled' });
   // Any second click would have been sent inside safeClick, so this count is final.
-  expect(await page.evaluate(() => (window as unknown as { __demo: { clicks(): number } }).__demo.clicks())).toBe(1);
+  expect(await demoClicks(page)).toBe(1);
   // The order beacon leaves 1 s after the click; exactly one arrives.
   await expect.poll(async () => ((await (await request.get(`/api/orders?key=${key}`)).json()) as { orders: number }).orders).toBe(1);
 });
@@ -59,6 +72,7 @@ test('busy-dead: safeClick refuses a button with no handler, however busy the pa
   await page.goto('/busy-dead');
   await expect(safeClick(page.getByRole('button', { name: 'Save' }), { attempts: 2, reactionMs: 300 }))
     .rejects.toThrow(/no handler attached/);
+  expect(await demoClicks(page)).toBe(0); // refused before clicking
 });
 
 test('busy-dead: with strict: false it clicks once and reports what it saw', async ({ page, safeClick }) => {
@@ -66,6 +80,7 @@ test('busy-dead: with strict: false it clicks once and reports what it saw', asy
   const result = await safeClick(page.getByRole('button', { name: 'Save' }), { attempts: 1, reactionMs: 300, strict: false });
   // The clock ticked: page-wide mutations are reported, not used to decide anything (README Limits).
   expect(result).toEqual({ attempts: 1, reaction: 'mutation' });
+  expect(await demoClicks(page)).toBe(1);
 });
 
 type Probe = { handled(el: Element): boolean };

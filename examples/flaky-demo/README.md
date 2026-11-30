@@ -25,7 +25,7 @@ Playwright clicks once and has neither problem, so they have no naive case eithe
 
 | page | what the app does | what must still hold |
 |---|---|---|
-| `/double-submit?key=…` | the Pay handler sends an order beacon 1 s after the click and changes no DOM; `/api/orders?key=…` counts orders | `safeClick` clicks once (`reaction: 'handled'`) and exactly one order arrives |
+| `/double-submit?key=…` | the Pay handler sends an order beacon 2 s after the click and changes no DOM; `/api/orders?key=…` counts orders | `safeClick` clicks once (`reaction: 'handled'`) and exactly one order arrives |
 | `/busy-dead` | a button with no handler next to a clock that ticks every 100 ms | `safeClick` throws `no handler attached` instead of reading the clock as a reaction |
 
 ```bash
@@ -46,7 +46,7 @@ passes. That happened to `/hydration` until X-S04: 3 of 15 runs red at `--worker
 | scenario | what opens the failure window | why load cannot close it |
 |---|---|---|
 | `/hydration` | the server holds the hydration bundle until the test releases it, and the naive test releases only after its click | no handler can exist before the release, so the click is dead on any machine. A plain-Playwright case in `playnium.spec.ts` checks the premise on every run (not hydrated at the click, zero items after hydration). The keyless variant keeps a load timer, used only by `gotoReady`, which waits for the attribute and so cannot be broken by timing |
-| `/double-submit` | the handler's beacon timer starts on the click | 1 s is longer than `safeClick`'s 750 ms reaction window, so the old retrying `safeClick` always clicked twice |
+| `/double-submit` | the handler's beacon timer starts on the click | 2 s is far past `safeClick`'s 750 ms reaction window, so the old retrying `safeClick` always clicked again (three times) |
 | `/busy-dead` | a clock that ticks from page load | nothing is waited for: the button has no handler at any time |
 | `/busy-network` | an SSE stream that never closes | `networkidle` needs 500 ms with no connections; slower machines don't close the stream |
 | `/login` | each login waits 700 ms on the server | three logins cost ≥ 2,100 ms however fast the client is |
@@ -71,6 +71,6 @@ must open on an event the test causes, never on a timer started at page load, an
 fail 10/10 at `--workers=8` (see `docs/testing.md`, Layer 2).
 
 `--repeat-each` and `-g` change the number of expected outcomes, so `scripts/check-eval.mjs`
-(which requires at least 38) only gives a meaningful verdict on a full, unfiltered run.
+(which requires at least 39) only gives a meaningful verdict on a full, unfiltered run.
 `eval:stress` therefore uses Playwright's exit code and `--reporter=dot`; the Playnium
 reporter merges repetitions into one record today (M4-S10).
