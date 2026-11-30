@@ -5,6 +5,7 @@
  * fixed the problem upstream — both worth knowing.
  */
 import { test, expect } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 
 /**
  * The failure each case must produce. A test.fail() case passes on *any* failure, so on its
@@ -14,12 +15,15 @@ import { test, expect } from '@playwright/test';
  */
 const failsWith = (pattern: RegExp) => ({ annotation: { type: 'eval:expected-error', description: pattern.source } });
 
-test('hydration: click before listeners attach does nothing', failsWith(/expect\(locator\)\.toHaveCount\(expected\) failed[\s\S]*Locator:\s+locator\('#items li'\)[\s\S]*Received: 0/), async ({ page }) => {
+test('hydration: click before listeners attach does nothing', failsWith(/expect\(locator\)\.toHaveCount\(expected\) failed[\s\S]*Locator:\s+locator\('#items li'\)[\s\S]*Received: 0/), async ({ page, request }) => {
   test.fail(true, 'Playwright auto-wait sees an enabled button; the handler is not attached yet.');
-  // The page hydrates only 300 ms after its first click event, so this single click is
-  // dead on any machine (see the demo README). playnium.spec.ts checks the premise every run.
-  await page.goto('/hydration');
+  // The server holds the page's hydration bundle until this test releases it, so the click
+  // lands before any handler exists, on any machine (see the demo README). The release
+  // comes after the click: the page then hydrates, but the click is already lost.
+  const key = randomUUID();
+  await page.goto(`/hydration?key=${key}`);
   await page.getByRole('button', { name: 'Add item' }).click();
+  await request.post(`/api/hydration/release?key=${key}`);
   await expect(page.locator('#items li')).toHaveCount(1, { timeout: 1000 });
 });
 

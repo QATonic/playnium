@@ -28,6 +28,25 @@ const cleaned: Record<string, number> = Object.create(null);
 const tenantOf = (header: string | string[] | undefined) =>
   typeof header === 'string' && /^[\w-]{1,80}$/.test(header) ? header : SHARED_TENANT;
 
+// Per-test keys for the hydration and double-submit scenarios, so parallel workers never
+// release or count each other's pages.
+const keyOf = (url: URL) => {
+  const key = url.searchParams.get('key');
+  return key && /^[\w-]{1,80}$/.test(key) ? key : null;
+};
+
+// Hydration scenario. A page's bundle request is held until the test releases its key, then
+// answered after a fixed delay. Either may arrive first.
+const HYDRATION_DELAY_MS = 300;
+const hydration = new Map<string, { released: boolean; send?: () => void }>();
+const releaseBundle = (key: string, send: () => void) => {
+  hydration.delete(key);
+  setTimeout(send, HYDRATION_DELAY_MS);
+};
+
+// Double-submit scenario: orders placed per key, by beacon.
+const orders: Record<string, number> = Object.create(null);
+
 const sessionUser = (cookie: string | undefined) => /(?:^|;\s*)session=([\w-]+)/.exec(cookie ?? '')?.[1];
 
 const server = createServer((req, res) => {
@@ -42,7 +61,37 @@ const server = createServer((req, res) => {
     case '/duplicates': return html(page('duplicates.html'));
     case '/fetch-replaced': return html(page('fetch-replaced.html'));
     case '/foreign-global': return html(page('foreign-global.html'));
+    case '/double-submit': return html(page('double-submit.html'));
+    case '/busy-dead': return html(page('busy-dead.html'));
     case '/login': return html(page('login.html'));
+    case '/api/hydration/bundle':
+    case '/api/hydration/release': {
+      const key = keyOf(url);
+      if (!key) { res.writeHead(400); res.end(); return; }
+      // A demo server: drop stale keys (a page closed before its release) instead of growing.
+      if (hydration.size > 10_000) hydration.clear();
+      const entry = hydration.get(key) ?? { released: false };
+      if (url.pathname === '/api/hydration/bundle') {
+        const send = () => json({ hydrate: true });
+        if (entry.released) releaseBundle(key, send);
+        else hydration.set(key, { ...entry, send });
+        return;
+      }
+      if (req.method !== 'POST') { res.writeHead(405); res.end(); return; }
+      if (entry.send) releaseBundle(key, entry.send);
+      else hydration.set(key, { released: true });
+      return json({ released: key });
+    }
+    case '/api/orders': {
+      const key = keyOf(url);
+      if (!key) { res.writeHead(400); res.end(); return; }
+      if (req.method === 'POST') {
+        orders[key] = (orders[key] ?? 0) + 1;
+        req.resume(); // the beacon body is not used
+        res.writeHead(204); res.end(); return;
+      }
+      return json({ key, orders: orders[key] ?? 0 });
+    }
     case '/dashboard': {
       const user = sessionUser(req.headers.cookie);
       if (!user) { res.writeHead(401, { 'content-type': 'text/html; charset=utf-8' }); res.end('<h1>Not signed in</h1>'); return; }

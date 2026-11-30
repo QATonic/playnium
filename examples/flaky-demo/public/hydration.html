@@ -3,28 +3,20 @@
 <style>body{font:16px system-ui;max-width:640px;margin:40px auto;padding:0 16px}button{padding:8px 14px;font-size:16px}</style></head>
 <body>
 <h1>Hydration gap</h1>
-<p>This button is rendered enabled by the "server". Its click handler attaches later, the way SSR frameworks hydrate: 300 ms after the first click on the page. That first click does nothing. With <code>?hydrate=on-load</code> the page instead hydrates 2 s after <code>load</code>, for flows that never interact.</p>
+<p>This button is rendered enabled by the "server". Its click handler attaches later, the way SSR frameworks hydrate: when the hydration "bundle" arrives. With <code>?key=…</code> the server holds the bundle until a test releases it (<code>POST /api/hydration/release?key=…</code>), then sends it 300 ms later. Without a key the page hydrates 2 s after <code>load</code>.</p>
 <button id="add">Add item</button>
 <ul id="items"></ul>
 <script>
   // Simulated hydration, gated on an event the test causes rather than on a timer
-  // (docs/testing.md, Layer 2). Two earlier triggers lost the race:
+  // (docs/testing.md, Layer 2). Earlier triggers lost the race or got in Playnium's way:
   //   - a timer started at load lost to slow page loads (3/15 red at --workers=8);
-  //   - `pointerover` is not only caused by the test: headless Chromium on Linux fires it
-  //     when the page appears under the idle virtual pointer, right after `goto`. In the CI
-  //     trace the click itself took 31 ms, but hydration had been scheduled ~400 ms earlier.
-  // So hydration is scheduled by the click event itself, which the browser never
-  // synthesizes: the handler can only attach after the first click has been dispatched,
-  // which makes that click dead on any machine.
-  //
-  // Known cost: a document-level click listener makes every element look "handled" to a
-  // listener-aware safeClick. M1-S11 must replace this trigger (see its Notes). No request is
-  // made on the click, because the current safeClick counts requests as reactions.
-  let hydrated = false;
-  let firstInteraction = null; // 'before-hydration' | 'after-hydration'
+  //   - `pointerover`: headless Chromium on Linux fires it on its own after `goto`;
+  //   - the first `click` (X-S04): it needs a document-level click listener, which makes
+  //     every element look "handled" to the listener-aware safeClick (M1-S11).
+  // So the server holds the bundle until the test releases it. No click-type listener
+  // exists on this page before hydration, and the handler cannot attach before the release.
   const hydrate = () => {
-    if (hydrated) return;
-    hydrated = true;
+    if (document.documentElement.getAttribute('data-hydrated') === 'true') return;
     document.getElementById('add').addEventListener('click', () => {
       const li = document.createElement('li');
       li.textContent = 'Item ' + (document.querySelectorAll('#items li').length + 1);
@@ -35,15 +27,12 @@
     // flips, so hydrating is not mistaken for a reaction to the click.
     document.documentElement.setAttribute('data-hydrated', 'true');
   };
-  document.addEventListener('click', () => {
-    if (firstInteraction !== null) return;
-    firstInteraction = hydrated ? 'after-hydration' : 'before-hydration';
-    if (!hydrated) setTimeout(hydrate, 300);
-  }, { capture: true });
-  if (new URLSearchParams(location.search).get('hydrate') === 'on-load') {
+  const key = new URLSearchParams(location.search).get('key');
+  if (key) {
+    // A fetch, not a <script src>: a held script would hold the `load` event, and `goto` with it.
+    fetch('/api/hydration/bundle?key=' + encodeURIComponent(key)).then((r) => { if (r.ok) hydrate(); });
+  } else {
     window.addEventListener('load', () => setTimeout(hydrate, 2000));
   }
-  // Read by the eval to prove the scenario happened as designed; not used by Playnium.
-  window.__demo = { firstInteraction: () => firstInteraction };
 </script>
 </body></html>

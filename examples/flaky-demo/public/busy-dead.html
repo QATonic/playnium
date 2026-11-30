@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Busy page, dead button</title>
+<style>body{font:16px system-ui;max-width:640px;margin:40px auto;padding:0 16px}button{padding:8px 14px;font-size:16px}</style></head>
+<body>
+<h1>Busy page, dead button</h1>
+<p>The Save button has no handler at all. Next to it a clock ticks every 100 ms, so the page changes all the time. A tool that reads "the page changed" as "the click worked" reports success on a click that did nothing.</p>
+<button id="save">Save</button>
+<p>Server time: <span id="clock"></span></p>
+<script>
+  // The clock is the point of the page: it changes the DOM whether or not anyone clicks.
+  setInterval(() => { document.getElementById('clock').textContent = new Date().toISOString(); }, 100);
+</script>
+</body></html>

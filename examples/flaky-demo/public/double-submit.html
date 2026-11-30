@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Double submit</title>
+<style>body{font:16px system-ui;max-width:640px;margin:40px auto;padding:0 16px}button{padding:8px 14px;font-size:16px}</style></head>
+<body>
+<h1>Double submit</h1>
+<p>The Pay button works, but nothing on the page shows it: its handler sends an order beacon 1 s after the click (a debounced submit) and changes no DOM. A tool that reads "nothing happened" as "dead click" clicks it again and places a second order.</p>
+<button id="pay">Pay</button>
+<script>
+  const key = new URLSearchParams(location.search).get('key') || 'manual';
+  let clicks = 0;
+  document.getElementById('pay').addEventListener('click', () => {
+    clicks++;
+    // The delay starts on the click, so the window is opened by the test, not by page load.
+    setTimeout(() => navigator.sendBeacon('/api/orders?key=' + encodeURIComponent(key)), 1000);
+  });
+  // Read by the eval to count the clicks the handler received; not used by Playnium.
+  window.__demo = { clicks: () => clicks };
+</script>
+</body></html>
