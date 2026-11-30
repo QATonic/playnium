@@ -11,6 +11,9 @@ export default defineConfig<{ playnium: PlayniumOptions }>({
   reporter: [
     ['list'],
     ['@playnium/reporter', { outputDir: 'playnium-report' }],
+    // Read by scripts/check-eval.mjs to check *why* each naive case failed. Inside
+    // test-results/, which Playwright empties at the start of every run, so it is never stale.
+    ['json', { outputFile: 'test-results/eval-report.json' }],
   ],
   use: {
     baseURL: `http://localhost:${PORT}`,

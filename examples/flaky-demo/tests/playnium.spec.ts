@@ -2,13 +2,14 @@
  * The same scenarios with Playnium fixtures. Every test here must pass.
  */
 import { test, expect } from '@playnium/fixtures';
-import type { APIRequestContext } from '@playwright/test';
+import { test as plainTest, type APIRequestContext } from '@playwright/test';
 import { execFile } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 test('hydration: gotoReady waits for the hydration signal', async ({ page, gotoReady }) => {
-  const detector = await gotoReady('/hydration');
+  // on-load: this flow never interacts before the click, so the page must hydrate by itself.
+  const detector = await gotoReady('/hydration?hydrate=on-load');
   expect(detector).toBe('hydrated:data-attribute');
   await page.getByRole('button', { name: 'Add item' }).click();
   await expect(page.locator('#items li')).toHaveCount(1);
@@ -20,6 +21,18 @@ test('hydration: safeClick retries a dead click even without gotoReady', async (
   expect(result.reaction).toBe('mutation');
   expect(result.attempts).toBeGreaterThan(1); // proves the first click was dead
   await expect(page.locator('#items li')).toHaveCount(1);
+});
+
+// Guards the scenario itself (X-S04). The naive case is a test.fail(), so it cannot tell a
+// dead click from any other failure; this case proves, on every run, that a click right
+// after `goto` lands before hydration, which is the premise of both cases above. Plain
+// Playwright, no Playnium instrumentation: the same conditions as the naive case.
+plainTest('hydration: scenario check — the first click after goto lands before hydration', async ({ page }) => {
+  await page.goto('/hydration');
+  await page.getByRole('button', { name: 'Add item' }).click();
+  const first = await page.evaluate(() => (window as unknown as { __demo: { firstInteraction(): string | null } }).__demo.firstInteraction());
+  expect(first).toBe('before-hydration');
+  expect(await page.locator('#items li').count()).toBe(0); // the click did nothing
 });
 
 test('busy-network: appIdle settles despite SSE and polling', async ({ page, appIdle }) => {

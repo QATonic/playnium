@@ -10,7 +10,6 @@
 - Every test launches a browser, API-only ones too (M1-S15).
 - `playnium.auth` writes a session file nothing reads (M1-S16).
 - Reporter: flake score counts regressions and infrastructure failures (M4-S08); clusters use the first error line only (M4-S03); no history schema version (M4-S09).
-- The eval harness itself was flaky under parallel load (X-S04).
 
 ### @playnium/fixtures 0.1.0
 - `appIdle` — waits for the app's own fetch/XHR and DOM to settle; ignores patterns and long-lived streams.

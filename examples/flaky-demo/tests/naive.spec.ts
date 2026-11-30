@@ -6,20 +6,30 @@
  */
 import { test, expect } from '@playwright/test';
 
-test('hydration: click before listeners attach does nothing', async ({ page }) => {
+/**
+ * The failure each case must produce. A test.fail() case passes on *any* failure, so on its
+ * own it cannot tell "plain Playwright hit the pain point" from "the scenario broke" (a 404,
+ * a crashed server, a typo). `scripts/check-eval.mjs` matches every failure of a case
+ * against this pattern (whole message, ANSI codes stripped) and fails the eval otherwise.
+ */
+const failsWith = (pattern: RegExp) => ({ annotation: { type: 'eval:expected-error', description: pattern.source } });
+
+test('hydration: click before listeners attach does nothing', failsWith(/expect\(locator\)\.toHaveCount\(expected\) failed[\s\S]*Locator:\s+locator\('#items li'\)[\s\S]*Received: 0/), async ({ page }) => {
   test.fail(true, 'Playwright auto-wait sees an enabled button; the handler is not attached yet.');
+  // The page hydrates only 300 ms after its first click event, so this single click is
+  // dead on any machine (see the demo README). playnium.spec.ts checks the premise every run.
   await page.goto('/hydration');
   await page.getByRole('button', { name: 'Add item' }).click();
   await expect(page.locator('#items li')).toHaveCount(1, { timeout: 1000 });
 });
 
-test('busy-network: networkidle never settles', async ({ page }) => {
+test('busy-network: networkidle never settles', failsWith(/page\.goto: Timeout \d+ms exceeded[\s\S]*waiting until "networkidle"/), async ({ page }) => {
   test.fail(true, 'SSE stream + heartbeat polling keep the network busy forever.');
   await page.goto('/busy-network', { waitUntil: 'networkidle', timeout: 3000 });
   await expect(page.locator('#status')).toHaveText('loaded');
 });
 
-test('auth: three tests that sign in through the UI pay for three logins', async ({ browser }) => {
+test('auth: three tests that sign in through the UI pay for three logins', failsWith(/expect\(received\)\.toBeLessThan\(expected\)/), async ({ browser }) => {
   test.fail(true, 'Each test starts signed out, so each one waits for the 700 ms sign-in again.');
   const LOGIN_MS = 700; // fixed delay of /api/login in server.ts
   const started = Date.now();
@@ -38,7 +48,7 @@ test('auth: three tests that sign in through the UI pay for three logins', async
   expect(Date.now() - started).toBeLessThan(3 * LOGIN_MS);
 });
 
-test('isolation: two workers writing to one account see each other\'s rows', async ({ playwright, baseURL }) => {
+test('isolation: two workers writing to one account see each other\'s rows', failsWith(/expect\(received\)\.toEqual\(expected\)[\s\S]*"b-1"/), async ({ playwright, baseURL }) => {
   test.fail(true, 'Browser contexts are isolated; the backend is not. Both workers write to the same tenant.');
   // Two request contexts stand in for two workers. Real workers collide only when their
   // timing overlaps; a fixed order makes the collision happen on every run.
@@ -53,7 +63,7 @@ test('isolation: two workers writing to one account see each other\'s rows', asy
   expect(items).toEqual(['a-1', 'a-2']); // what worker A wrote, and nothing else
 });
 
-test('duplicates: strict mode violation from off-canvas mobile control', async ({ page }) => {
+test('duplicates: strict mode violation from off-canvas mobile control', failsWith(/strict mode violation: getByRole\('button', \{ name: 'Save' \}\) resolved to 2 elements/), async ({ page }) => {
   test.fail(true, 'getByRole resolves to both the desktop and the off-canvas mobile Save button.');
   await page.goto('/duplicates');
   await page.getByRole('button', { name: 'Save' }).click({ timeout: 1000 });

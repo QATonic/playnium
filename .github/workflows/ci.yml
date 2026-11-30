@@ -21,6 +21,12 @@ jobs:
       - run: pnpm gate
         env:
           CI: true
+      # The eval again at high parallelism: a scenario that only fails on a quiet machine is a
+      # flaky gate (docs/testing.md, Layer 2; X-S04). Exit code only: --reporter=dot keeps
+      # these repeats out of the Playnium history and summary.
+      - run: pnpm eval:stress
+        env:
+          CI: true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -28,4 +34,5 @@ jobs:
           path: |
             examples/flaky-demo/playnium-report
             examples/flaky-demo/test-results
+            examples/flaky-demo/test-results-stress
           retention-days: 7

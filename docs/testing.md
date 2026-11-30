@@ -25,18 +25,23 @@ clear job; nothing ships without the layer that applies.
   A fix to Playnium's own behavior (no Playwright pain point) gets a passing regression case
   without a naive counterpart, as the X-S02 hardening cases do.
 - **Determinism — event-gated, never parse-time timers.** The failure window of a scenario
-  must open on an event the test causes (a click beacon, a request the server holds), not on
+  must open on an event only the test causes (its click, a request the server holds), not on
   a timer started while the page parses. A parse-time `setTimeout(…, 1500)` was the 2026-11-30
   P0: under parallel load `goto` resolved after the timer and the naive case passed (3/15 red
   at `--workers=8`). Server-held responses and fixed delays *after* such an event are fine.
   No randomness. A scenario must fail 10/10 on plain Playwright at `--workers=8` before merge.
+- **A naive case declares why it fails.** `test.fail()` passes on any failure, so every
+  naive case passes `failsWith(/pattern/)` (an `eval:expected-error` annotation) and
+  `scripts/check-eval.mjs` matches each of its failures against the pattern, using
+  Playwright's JSON report. A broken scenario (404, crashed server) then fails the eval
+  instead of counting as the pain point.
 - **The eval must prove the fixture.** The post-condition after a readiness fixture is
   asserted **synchronously** (`textContent()`, `count()`), never with an auto-waiting
   `expect(...).toHaveText()` that would pass on its own. A feature whose output only exists
   after teardown (the strict-mode explainer) is checked from a child Playwright run, as the
   isolation teardown eval does; a `test.fail()` case proves nothing about our output. Each
   story PR shows that making the fixture a no-op turns its eval red.
-- **Run:** `pnpm eval`; `pnpm eval:stress` (`--repeat-each=3 --workers=8`, added by X-S04)
+- **Run:** `pnpm eval`; `pnpm eval:stress` (`--repeat-each=3 --workers=8`, exit code only)
   runs in CI after the gate.
 
 ## Layer 3 — Compatibility matrix

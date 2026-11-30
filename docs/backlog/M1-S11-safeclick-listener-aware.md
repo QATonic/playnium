@@ -66,6 +66,19 @@ Keyboard activation; drag gestures.
 
 ## Notes
 
+**The `/hydration` scenario (X-S04) must be re-gated in this story.** The page schedules
+hydration from a `document`-level `click` listener, which this story's composed-path rule
+would read as "every element is handled": a listener-aware `safeClick` would click once and
+never retry. Replace the trigger with one that is not a click-type listener **and** that the
+browser never synthesizes. Not `pointerover` (headless Chromium on Linux fires it when the
+page appears under the idle pointer, which broke CI) and not a load timer. A candidate: the
+server holds the hydration bundle until the eval releases it with a request. The eval
+criterion then becomes "waited, then clicked once" instead of `attempts > 1`. Also: the
+page flips `data-hydrated` on `<html>`, which is an ancestor of the target. If scoped
+reaction detection counts ancestor attribute changes, keep the `<html>`/`<body>` exclusion
+from `initScript.ts` or hydration will be read as a reaction.
+
+
 React ≥17 delegates to the root container and attaches listeners at `hydrateRoot()`; before
 that call the target is unhandled (we wait), after it React replays early events. React 16
 and jQuery delegate to `document`: covered, but see the Limits note above.

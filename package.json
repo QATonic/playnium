@@ -15,6 +15,7 @@
     "lint": "turbo run lint",
     "demo": "pnpm --filter @playnium/example-flaky-demo test",
     "eval": "pnpm --filter @playnium/example-flaky-demo eval",
+    "eval:stress": "pnpm --filter @playnium/example-flaky-demo eval:stress",
     "backlog": "node scripts/backlog.mjs",
     "check-internals": "node scripts/check-internals.mjs",
     "gate": "pnpm typecheck && pnpm build && pnpm --filter @playnium/fixtures test && pnpm --filter @playnium/reporter test && pnpm check-internals && pnpm backlog validate && pnpm eval",
