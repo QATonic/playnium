@@ -3,7 +3,7 @@ id: M1-S11
 title: safeClick — retry only provably dead clicks; never re-click a handled control
 module: 1
 epic: readiness
-status: todo
+status: in-progress
 size: M
 agent: fixture-author
 blocked-by: [X-S04]
