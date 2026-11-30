@@ -54,4 +54,13 @@ Paste the table into the PR when a story touches `initScript.ts`, `safeClick.ts`
 - `gitInfo()` shells out once per run when CI env vars are absent (~10 ms); M4-S08 adds one
   `git status --porcelain` for the dirty flag.
 - `HistoryStore.read` loads the whole file today; P-4 will fail at 50 MB until M4-S07 tails it.
-- M1-S11 adds an `addEventListener` hook to the init script; it must stay inside P-1.
+- M1-S11's `addEventListener` hook (manual bench, Windows 11, Chromium headless, `/busy-network`,
+  40 interleaved loads per variant, two runs): init script ≤ 0.1 ms (timer resolution) for
+  both versions; `load` median 10.7–10.8 ms vs 10.4–10.6 ms before the hook (no script:
+  9.7–10.3 ms). P-1 holds. Each click-type `addEventListener` call costs ~0.5 µs more (10,000
+  calls: 7.0–7.4 ms vs 1.6 ms); other event types take a `Set` lookup.
+- P-7 is breached, and was before M1-S11: on `/hydration` after hydration a plain click has a
+  median of 36–41 ms and `safeClick` 89 ms (old) / 95 ms (new), i.e. ~50 ms of overhead
+  against a 30 ms budget. The cost is round trips (one probe, the click, the reaction wait);
+  the new version does the handler check and the counter snapshot in one. X-S03's bench
+  should own this number.

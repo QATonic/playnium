@@ -76,8 +76,8 @@ Things that will trip you up:
 ### Fixtures: one init script, three consumers
 
 `initScript.ts` is a string injected with `context.addInitScript`. It installs
-`window.__playnium` (frozen; `__v: 1`, `pending()`, `quietFor()`, `counters()`, `setIgnore()`, `setLongLived()`)
-by wrapping fetch/XHR, counting DOM mutations, and counting history navigations. This
+`window.__playnium` (frozen; `__v: 1`, `pending()`, `quietFor()`, `counters()`, `handled()`, `setIgnore()`, `setLongLived()`)
+by wrapping fetch/XHR, counting DOM mutations, counting history navigations, and noting which nodes have click-type listeners. This
 object is the **browser-side contract** every helper polls through `page.waitForFunction`:
 
 - `appIdle` — no pending app requests (ignoring `ignore` patterns and anything older than
@@ -85,10 +85,12 @@ object is the **browser-side contract** every helper polls through `page.waitFor
 - `gotoReady` — detector chain: `readySignal` option → `data-playnium-ready`/`data-hydrated`
   attribute → React fiber keys → Vue `__vue_app__` → fall back to `appIdle`. Returns the
   name of the detector that fired. New frameworks are new entries in this chain.
-- `safeClick` — snapshot `counters()`, click, wait `reactionMs` for a mutation/navigation/
-  request; retry if nothing reacted. Known unsafe: it can re-click a working control
-  (double submit). M1-S11 redesigns it around `docs/security.md` D-6: a fixture never
-  repeats an action that may already have taken effect.
+- `safeClick` — poll `handled(el)` (a click-type listener on the composed path up to
+  `document`, or a native action; the rule is `handledRule.ts`) for up to
+  `reactionMs × attempts`, click exactly once, then report what `counters()` and requests
+  show within `reactionMs`. Never re-clicks (`docs/security.md` D-6); no handler + `strict`
+  → throws without clicking. `window` is deliberately off the path: Playwright adds its
+  own hit-target listeners there.
 
 Each helper is a standalone function taking `page`/`locator` (usable without the fixture
 via `installPlaynium(page)`). `index.ts` wraps them with `test.extend()`, merges per-call

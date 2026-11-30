@@ -6,7 +6,7 @@ uses Playnium fixtures and must pass. `pnpm eval` enforces that contract.
 
 | page | pain point | why plain Playwright breaks |
 |---|---|---|
-| `/hydration` | SSR hydration gap | the button is enabled before its handler attaches; the page hydrates only 300 ms after the first click, so that first click lands in limbo. `?hydrate=on-load` hydrates 2 s after `load` instead, for the `gotoReady` case, which never interacts first |
+| `/hydration` | SSR hydration gap | the button is enabled before its handler attaches. With `?key=…` the server holds the hydration "bundle" until the test releases it (`POST /api/hydration/release?key=…`) and sends it 300 ms later, so a click before the release lands in limbo. Without a key the page hydrates 2 s after `load`, for the `gotoReady` case, which never interacts first |
 | `/busy-network` | `networkidle` never settles | an SSE stream stays open and a heartbeat polls every 300 ms |
 | `/duplicates` | strict-mode violation | an off-canvas mobile drawer duplicates the desktop "Save" button (note: `display:none` would *not* reproduce it — role locators skip hidden elements) |
 | `/login`, `/dashboard` | per-test UI login | `/api/login` takes a fixed 700 ms; three tests that sign in through the form pay for it three times. `/api/_stats` counts login calls per user |
@@ -19,6 +19,14 @@ cannot break Playnium's own instrumentation (story X-S02):
 |---|---|---|
 | `/fetch-replaced` | swaps `window.fetch` after load for a copy taken from an iframe | `appIdle` still waits for the app's request |
 | `/foreign-global` | owns `window.__playnium` itself (`?clobber=1` assigns it from page code) | `appIdle` returns at once instead of throwing or waiting on the page's never-ending request |
+
+Two pages reproduce Playnium's own bugs from the 2026-11-30 review (story M1-S11). Plain
+Playwright clicks once and has neither problem, so they have no naive case either:
+
+| page | what the app does | what must still hold |
+|---|---|---|
+| `/double-submit?key=…` | the Pay handler sends an order beacon 1 s after the click and changes no DOM; `/api/orders?key=…` counts orders | `safeClick` clicks once (`reaction: 'handled'`) and exactly one order arrives |
+| `/busy-dead` | a button with no handler next to a clock that ticks every 100 ms | `safeClick` throws `no handler attached` instead of reading the clock as a reaction |
 
 ```bash
 pnpm install
@@ -37,19 +45,22 @@ passes. That happened to `/hydration` until X-S04: 3 of 15 runs red at `--worker
 
 | scenario | what opens the failure window | why load cannot close it |
 |---|---|---|
-| `/hydration` | the first `click` event schedules hydration 300 ms later; the page never hydrates on its own | the handler can only attach after the click that triggers it has been dispatched, so the naive test's single click is dead on any machine. A plain-Playwright case in `playnium.spec.ts` checks the premise on every run (`__demo.firstInteraction()` and zero items). The `?hydrate=on-load` variant keeps a load timer, used only by `gotoReady`, which waits for the attribute and so cannot be broken by timing |
+| `/hydration` | the server holds the hydration bundle until the test releases it, and the naive test releases only after its click | no handler can exist before the release, so the click is dead on any machine. A plain-Playwright case in `playnium.spec.ts` checks the premise on every run (not hydrated at the click, zero items after hydration). The keyless variant keeps a load timer, used only by `gotoReady`, which waits for the attribute and so cannot be broken by timing |
+| `/double-submit` | the handler's beacon timer starts on the click | 1 s is longer than `safeClick`'s 750 ms reaction window, so the old retrying `safeClick` always clicked twice |
+| `/busy-dead` | a clock that ticks from page load | nothing is waited for: the button has no handler at any time |
 | `/busy-network` | an SSE stream that never closes | `networkidle` needs 500 ms with no connections; slower machines don't close the stream |
 | `/login` | each login waits 700 ms on the server | three logins cost ≥ 2,100 ms however fast the client is |
 | `/api/items` (shared tenant) | the naive test writes in a fixed order to the shared tenant | other tests only ever add rows to it, never remove them |
 | `/duplicates` | two "Save" buttons exist in the static HTML | nothing is timed |
 
-Why a `click` listener and not something earlier: a load timer lost to slow page loads, and
-`pointerover` is not only caused by the test. Headless Chromium on Linux fires it when the
-page appears under the idle virtual pointer, so on CI hydration was scheduled right after
-`goto` and the click (31 ms in the trace) landed on a hydrated button. A browser never
-synthesizes a `click`. The trigger makes no request, because the current `safeClick` counts
-requests as reactions. Its cost: a `document`-level click listener makes every element look
-handled to a listener-aware `safeClick`, so M1-S11 has to replace it.
+Why `/hydration` is released by the test and not triggered from the page: a load timer
+lost to slow page loads; `pointerover` is not only caused by the test (headless Chromium on
+Linux fires it when the page appears under the idle virtual pointer, so on CI the click
+landed on a hydrated button); and the page's own first `click` (X-S04) needed a
+`document`-level click listener, which makes every element look handled to `safeClick`
+(M1-S11). The release is a request from the test process, so it is not a request the page
+makes, and the page has no click-type listener before hydration. The bundle is a `fetch`,
+not a `<script src>`: a held script would hold the `load` event, and `goto` with it.
 
 Every naive case declares the error it must fail with (`failsWith(...)` in `naive.spec.ts`).
 `scripts/check-eval.mjs` matches each failure against it, because a `test.fail()` case
@@ -60,6 +71,6 @@ must open on an event the test causes, never on a timer started at page load, an
 fail 10/10 at `--workers=8` (see `docs/testing.md`, Layer 2).
 
 `--repeat-each` and `-g` change the number of expected outcomes, so `scripts/check-eval.mjs`
-(which requires at least 33) only gives a meaningful verdict on a full, unfiltered run.
+(which requires at least 38) only gives a meaningful verdict on a full, unfiltered run.
 `eval:stress` therefore uses Playwright's exit code and `--reporter=dot`; the Playnium
 reporter merges repetitions into one record today (M4-S10).

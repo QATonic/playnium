@@ -50,15 +50,42 @@ Decide "dead" from **whether anything could handle the click**, not from what ha
 Alternative: keep the union and map `'handled'` → `'none'` with `strict` throwing. The
 proposal is the new member: it is the honest name for what happened.
 
+**Decided 2026-11-30 (human):** add `'handled'`; `attempts` keeps meaning "clicks sent".
+Because `safeClick` now waits for a handler before its only click, `result.attempts` is
+always 1 and the `attempts` option only scales the wait budget (`reactionMs × attempts`).
+The option keeps its name; renaming it is a separate API decision.
+
 ## Acceptance criteria
 
-- [ ] New demo page `/double-submit`: handler sends a beacon after 1 s and changes no DOM. `playnium.spec.ts`: `safeClick` → server counts exactly **1** order, `reaction: 'handled'`
-- [ ] New demo page `/busy-dead`: unhandled button + 100 ms ticking clock. `safeClick({ attempts: 2, reactionMs: 300 })` throws "no handler attached" (strict) and never reports success
-- [ ] Existing `/hydration` safeClick eval still passes with `attempts > 1` (the first click was provably unhandled)
-- [ ] Unit tests for the composed-path rule: listener on ancestor, on shadow host, `onclick` attribute, `a[href]`, submit button in form, plain `div` → not handled
-- [ ] Init-script overhead stays inside P-1 (`docs/performance.md`); bench numbers in PR
-- [ ] README: hero example no longer uses a payment button; Limits say: a click-tracking listener on `document`/`window` makes every element "handled", so `safeClick` then clicks once and never retries (fails safe)
-- [ ] `pnpm gate` green
+- [x] New demo page `/double-submit`: handler sends a beacon after 1 s and changes no DOM. `playnium.spec.ts`: `safeClick` → server counts exactly **1** order, `reaction: 'handled'` — the case also asserts the page's handler ran exactly once. Red on the old build: 2 clicks
+- [x] New demo page `/busy-dead`: unhandled button + 100 ms ticking clock. `safeClick({ attempts: 2, reactionMs: 300 })` throws "no handler attached" (strict) and never reports success — no click is sent. Red on the old build: resolved with `reaction: 'mutation'`. A second case documents `strict: false`: one click, the clock reported as `'mutation'`
+- [x] ~~Existing `/hydration` safeClick eval still passes with `attempts > 1`~~ Rewritten per the Notes: `/hydration` is re-gated (server-held bundle released by the test) and its `safeClick` eval asserts "waited, then clicked once": not hydrated when `safeClick` starts, result `{ attempts: 1, reaction: 'mutation' }`, one item (synchronous). A plain click at that moment is dead (the naive case and the plain-Playwright scenario check)
+- [x] Unit tests for the composed-path rule: listener on ancestor, on shadow host, `onclick` attribute, `a[href]`, submit button in form, plain `div` → not handled — `packages/fixtures/test/handledRule.test.ts`, 10 tests on fake nodes against the exact page-side source; the same rule on real DOM in two `listener hook` eval cases
+- [x] Init-script overhead stays inside P-1 (`docs/performance.md`); bench numbers in PR — init script ≤ 0.1 ms; `load` median +0.2–0.3 ms over the previous script (40 interleaved loads × 2 runs). Numbers in `performance.md` and the PR
+- [x] README: hero example no longer uses a payment button; Limits say: a click-tracking listener on `document`/`window` makes every element "handled", so `safeClick` then clicks once and never retries (fails safe) — hero is "Show specs"; Limits cover `document` (fails safe) and say why `window` is not counted
+- [x] `pnpm gate` green — 76 + 49 unit tests, internals OK, backlog OK, `[eval] PASS — 38 expected outcomes, 0 unexpected, 0 flaky; 5 naive failures matched their declared reason`; `pnpm eval:stress` 114 passed; the new cases at `--repeat-each=10 --workers=8` 90 passed
+
+**As built (deviations from Scope, recorded here):**
+
+1. **The walk stops at `document`, not `window`.** Taking an element handle in the main
+   world makes Playwright add capture-phase click listeners to `window` (its hit-target
+   checks); counting them made every element look handled. A window-level listener says
+   nothing about one control anyway. An eval case fails if Playwright ever moves them lower.
+2. **Listener bookkeeping is exact, not plain counts:** per node, a `WeakSet` per (type,
+   capture), so a duplicate add or a remove of something never added changes nothing, as in
+   the DOM. Listeners are held weakly, never called, read or exposed. `once` listeners that
+   fired and `AbortSignal` removals stay counted: over-counting only means one click without
+   waiting.
+3. **Reaction reporting stays page-wide** (minus `<html>`/`<body>` attribute flips). DOM
+   position cannot tell "the list next to the button grew" from "the clock next to it
+   ticked", and reactions no longer decide anything. README Limits says so.
+4. **At most one click.** With the wait before the click there is no case for a second one,
+   so `result.attempts` is always 1 and the `attempts` option only scales the wait.
+5. **The rule is a page-side string** (`handledRule.ts`) that the init script embeds and the
+   unit test loads with `node:vm` (test code; `src` evaluates nothing).
+6. **P-7** (≤ 30 ms over a plain click) was already breached before this story (~51 ms);
+   the new version is ~53 ms after folding the handler check and counter snapshot into one
+   round trip. Recorded in `performance.md` for X-S03.
 
 ## Out of scope
 
