@@ -60,6 +60,7 @@ function loadScript() {
   return {
     p,
     request: (url: string) => { void (sandbox.fetch as (u: string) => Promise<unknown>)(url); },
+    // setImmediate is not a wait: it lets the fetch wrapper's queued .then run first.
     finish: async (url: string) => { open.get(url)!(); await new Promise((r) => setImmediate(r)); },
     advance: (ms: number) => { now += ms; },
   };

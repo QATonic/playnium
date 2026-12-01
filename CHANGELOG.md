@@ -3,8 +3,6 @@
 ## Unreleased
 
 ### Known issues (CTO review, 2026-11-30) — to be fixed before the first publish
-- `safeClick` can click a working control twice when its effect is delayed or invisible (M1-S11), and can report success on a dead button when other parts of the page change (M1-S11).
-- `appIdle` `ignore` patterns miss requests opened before the first `appIdle()` call (M1-S12).
 - `gotoReady` waits the full `hydrationTimeout` on non-framework pages that use `#app`/`#root` (M1-S13).
 - A file-level `test.use({ playnium })` replaces the config-level object (M1-S14).
 - Every test launches a browser, API-only ones too (M1-S15).
@@ -12,9 +10,9 @@
 - Reporter: flake score counts regressions and infrastructure failures (M4-S08); clusters use the first error line only (M4-S03); no history schema version (M4-S09).
 
 ### @playnium/fixtures 0.1.0
-- `appIdle` — waits for the app's own fetch/XHR and DOM to settle; ignores patterns and long-lived streams.
+- `appIdle` — waits for the app's own fetch/XHR and DOM to settle; ignores patterns and long-lived streams. `ignore` patterns also apply to requests already in flight, such as a long-poll opened during load (M1-S12).
 - `gotoReady` — hydration-aware navigation with explicit `data-hydrated` contract, React/Next and Vue/Nuxt detection, `appIdle` fallback.
-- `safeClick` — dead-click guard: retries when a click produces no mutation, navigation, or request.
+- `safeClick` — dead-click guard: waits until something can receive the click (a click-type listener up to `document`, or a native action), then clicks exactly once and never again. Reports what it saw as `reaction`, including the new `'handled'`; with `strict` (default) a control with no handler is refused with `no handler attached` and not clicked. The `attempts` option now only scales the wait (M1-S11).
 - Init-script hardening — `window.__playnium` is frozen with state in a closure; stored URLs drop query strings and fragments (`ignore` patterns now match the stripped URL); calls through a `window.fetch` assigned after load are still tracked; a foreign `window.__playnium` is left alone and the helpers no longer wait on it.
 - `playnium.auth` — sign in once per worker through your login API and start every test signed in; the session is applied through Playwright's `storageState` option and written owner-only under `.playnium/auth/`. New exported type `AuthOptions`.
 - `isolation` — worker-scoped fixture with a per-worker `id`, `tag` and `prefix(name)` for keeping backend data apart, plus `setup`/`teardown` hooks under the new worker-scoped option `playniumWorker.isolation`. `PLAYNIUM_RUN_ID` sets the run part of the id. New exported types `Isolation`, `IsolationOptions`, `PlayniumWorkerOptions`.

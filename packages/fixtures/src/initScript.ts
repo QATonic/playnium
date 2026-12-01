@@ -227,8 +227,8 @@ export const PLAYNIUM_INIT_SCRIPT = String.raw`
       const now = performance.now();
       const live = [];
       for (const [, v] of inflight) {
-        // The ignore check repeats setIgnore's drop on purpose: pending() is the answer
-        // appIdle waits on, so it must hold even if an entry slipped past the drop.
+        // Defensive, unreachable today: track() refuses matching URLs and setIgnore() drops
+        // matching entries. Kept because pending() is the answer appIdle waits on.
         if (now - v.startedAt < longLivedMs && !ignored(v.url)) live.push(v.url);
       }
       return live;
