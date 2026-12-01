@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { Script } from 'node:vm';
+import { Script, runInNewContext } from 'node:vm';
 import { PLAYNIUM_INIT_SCRIPT } from '../src/initScript.js';
 
 // docs/security.md T-3: the wrappers see every request the app makes, and may keep its URL
@@ -38,4 +38,59 @@ test('the injected script is valid JavaScript and declares contract version 1', 
   // otherwise surface as a silent no-op in every page.
   assert.doesNotThrow(() => new Script(PLAYNIUM_INIT_SCRIPT));
   assert.match(PLAYNIUM_INIT_SCRIPT, /__v: 1,/);
+});
+
+// Runs the real script in a bare VM realm. A fake `window` with no DOM: the script only needs
+// a clock, `fetch`, `history` and `addEventListener` for the request bookkeeping tested here.
+function loadScript() {
+  let now = 0;
+  const open = new Map<string, () => void>();
+  const sandbox: Record<string, unknown> = {
+    performance: { now: () => now },
+    document: { documentElement: null, addEventListener() {} },
+    history: { pushState() {}, replaceState() {} },
+    location: { href: 'http://localhost/' },
+    console,
+    addEventListener() {},
+    fetch: (url: string) => new Promise((resolve) => open.set(url, () => resolve({ ok: true }))),
+  };
+  sandbox.window = sandbox;
+  runInNewContext(PLAYNIUM_INIT_SCRIPT, sandbox);
+  const p = sandbox.__playnium as { setIgnore(p: string[]): void; pending(): string[]; quietFor(): number };
+  return {
+    p,
+    request: (url: string) => { void (sandbox.fetch as (u: string) => Promise<unknown>)(url); },
+    finish: async (url: string) => { open.get(url)!(); await new Promise((r) => setImmediate(r)); },
+    advance: (ms: number) => { now += ms; },
+  };
+}
+
+test('setIgnore drops a matching request that was already in flight (M1-S12)', () => {
+  const page = loadScript();
+  page.request('/api/longpoll?cursor=1'); // opened during load, before any pattern was known
+  page.request('/api/data');
+  assert.deepEqual([...page.p.pending()], ['/api/longpoll', '/api/data']);
+  page.p.setIgnore(['/api/longpoll']);
+  assert.deepEqual([...page.p.pending()], ['/api/data']);
+});
+
+test('a dropped request ending later does not restart the quiet window', async () => {
+  const page = loadScript();
+  page.request('/api/longpoll');
+  page.p.setIgnore(['/api/longpoll']);
+  page.advance(1000);
+  await page.finish('/api/longpoll');
+  assert.equal(page.p.quietFor(), 1000);
+  // Contrast: a tracked request ending is activity.
+  page.request('/api/data');
+  page.advance(500);
+  await page.finish('/api/data');
+  assert.equal(page.p.quietFor(), 0);
+});
+
+test('a request the patterns did not match stays pending', () => {
+  const page = loadScript();
+  page.request('/api/orders');
+  page.p.setIgnore(['/api/longpoll']);
+  assert.deepEqual([...page.p.pending()], ['/api/orders']);
 });

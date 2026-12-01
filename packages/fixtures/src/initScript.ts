@@ -53,16 +53,24 @@ export const PLAYNIUM_INIT_SCRIPT = String.raw`
 
   const track = (rawUrl) => {
     const url = strip(rawUrl);
-    for (const re of ignore) if (re.test(url)) return null;
+    if (ignored(url)) return null;
     const id = nextId++;
     inflight.set(id, { url, startedAt: performance.now() });
     lastActivity = performance.now();
     return id;
   };
+  const dropped = new Set();    // ids removed by setIgnore while still in flight
   const done = (id) => {
     if (id == null) return;
+    // A request dropped by a later ignore pattern is background work: its end is not
+    // activity, so it must not restart the quiet window.
+    if (dropped.delete(id)) return;
     inflight.delete(id);
     lastActivity = performance.now();
+  };
+  const ignored = (url) => {
+    for (const re of ignore) if (re.test(url)) return true;
+    return false;
   };
 
   // fetch — exposed through an accessor. Wrapping once at startup loses every request
@@ -208,13 +216,20 @@ export const PLAYNIUM_INIT_SCRIPT = String.raw`
         try { compiled.push(new RegExp(String(src))); } catch {}
       }
       ignore = compiled;
+      // Patterns arrive with the first appIdle() call, after the page may already have
+      // opened a long-poll or stream during load. Apply them to what is in flight too.
+      for (const [id, v] of inflight) {
+        if (ignored(v.url)) { inflight.delete(id); dropped.add(id); }
+      }
     },
     setLongLived(ms) { if (typeof ms === 'number' && ms >= 0) longLivedMs = ms; },
     pending() {
       const now = performance.now();
       const live = [];
       for (const [, v] of inflight) {
-        if (now - v.startedAt < longLivedMs) live.push(v.url);
+        // The ignore check repeats setIgnore's drop on purpose: pending() is the answer
+        // appIdle waits on, so it must hold even if an entry slipped past the drop.
+        if (now - v.startedAt < longLivedMs && !ignored(v.url)) live.push(v.url);
       }
       return live;
     },
