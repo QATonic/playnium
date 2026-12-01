@@ -59,6 +59,10 @@ Paste the table into the PR when a story touches `initScript.ts`, `safeClick.ts`
   both versions; `load` median 10.7–10.8 ms vs 10.4–10.6 ms before the hook (no script:
   9.7–10.3 ms). P-1 holds. Each click-type `addEventListener` call costs ~0.5 µs more (10,000
   calls: 7.0–7.4 ms vs 1.6 ms); other event types take a `Set` lookup.
+- M1-S12 makes `pending()` test the ignore patterns per in-flight entry on every 50 ms poll.
+  Manual bench on `/busy-network` (20 runs): P-6 latency after the last request, median
+  287 ms / p90 316 ms vs 269 / 315 ms on `main` (budget 310 ms median); P-1 `load` median
+  11.7 vs 11.8 ms (40 interleaved loads). Within the 50 ms poll granularity.
 - P-7 is breached, and was before M1-S11: on `/hydration` after hydration a plain click has a
   median of 36–41 ms and `safeClick` 89 ms (old) / 95 ms (new), i.e. ~50 ms of overhead
   against a 30 ms budget. The cost is round trips (one probe, the click, the reaction wait);

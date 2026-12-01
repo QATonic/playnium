@@ -63,6 +63,13 @@ const server = createServer((req, res) => {
     case '/foreign-global': return html(page('foreign-global.html'));
     case '/double-submit': return html(page('double-submit.html'));
     case '/busy-dead': return html(page('busy-dead.html'));
+    case '/long-poll': return html(page('long-poll.html'));
+    // A long-poll: answered after 30 s, or dropped when the page goes away.
+    case '/api/longpoll': {
+      const timer = setTimeout(() => json({ events: [] }), 30_000);
+      req.on('close', () => clearTimeout(timer));
+      return;
+    }
     case '/login': return html(page('login.html'));
     case '/api/hydration/bundle':
     case '/api/hydration/release': {

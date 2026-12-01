@@ -34,7 +34,6 @@ lands. This section shrinks as they ship.
 
 | issue | workaround today | story |
 |---|---|---|
-| `appIdle`'s `ignore` patterns miss requests already open before the first `appIdle()` call; a long-poll opened at load then holds `appIdle` until `longLivedMs` (15 s). | Lower `longLivedMs` (e.g. `2000`) for apps that open a long-poll at load. | M1-S12 |
 | `gotoReady` waits the full `hydrationTimeout` (10 s) on pages that have `#app`/`#root` but no React/Vue (Vite vanilla, Svelte, Preact, Solid), then falls back silently. | Use the `data-playnium-ready` contract or `readySignal`, or lower `hydrationTimeout`. | M1-S13 |
 | `test.use({ playnium: {...} })` in a file replaces the whole config-level `playnium` object, so `auth` and `appIdle.ignore` from the config disappear for that file. | Repeat every `playnium` setting in the file-level `test.use`, or keep them all in the config. | M1-S14 |
 | Importing `test` from here launches a browser and opens a page for every test, including API-only tests. | Import `test` for API-only specs from `@playwright/test`. | M1-S15 |
@@ -61,8 +60,10 @@ Limits: only sees `fetch` and `XMLHttpRequest` issued by the page. `EventSource`
 `WebSocket`, `<img>`/`<script>` loads, and service-worker fetches are not counted —
 by design, since those are the connections that break `networkidle`.
 
-Until M1-S12: `ignore` takes effect at the first `appIdle()` call, and only for requests
-that start after it (see Known issues).
+`ignore` patterns reach the page with the `appIdle()` call and apply to requests already
+in flight as well, so a long-poll or stream the page opened during load is dropped at once;
+its end later does not count as activity. Patterns replace the previous ones, but a request
+already dropped is not tracked again if a later call stops ignoring it.
 
 URLs are kept only up to the first `?` or `#` (and without `user:password@`), so tokens in query strings never reach
 `pendingRequests()` or a failure message. An `ignore` pattern that relied on a query

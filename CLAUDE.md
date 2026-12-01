@@ -58,8 +58,9 @@ Things that will trip you up:
 - The demo consumes `@playnium/*` through `workspace:*` → `dist/`. **Rebuild (`pnpm build`)
   after editing `packages/*/src`** before running the demo directly, or you test stale code.
 - `pnpm lint` is a no-op today: no package defines a `lint` script (ESLint preset is M1-S06).
-- `@playnium/fixtures` unit tests cover only pure code (aka parser, report rendering, source
-  greps). Anything that touches a page is covered by the eval harness.
+- `@playnium/fixtures` unit tests cover pure code (aka parser, report rendering, source
+  greps) plus page-side source run in `node:vm` against fakes (`handledRule`, the init
+  script's request bookkeeping). Anything that needs a real page is covered by the eval harness.
 - Locally the demo server (port 4310) is reused if already running; restart it after
   changing `server.ts` or `public/*.html`.
 - `check-eval.mjs` requires a minimum number of expected outcomes, so `-g` or
