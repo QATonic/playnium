@@ -3,7 +3,7 @@ id: M1-S12
 title: appIdle — ignore patterns apply to requests already in flight
 module: 1
 epic: readiness
-status: review
+status: done
 size: S
 agent: fixture-author
 blocked-by: []
