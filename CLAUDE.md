@@ -97,11 +97,13 @@ Each helper is a standalone function taking `page`/`locator` (usable without the
 via `installPlaynium(page)`). `index.ts` wraps them with `test.extend()`, merges per-call
 options over the `playnium` option fixture (`test.use({ playnium: {...} })`), and installs
 the init script by overriding Playwright's `context` fixture. There is no auto fixture: a
-test that uses only `request` launches no browser (P-10, the `api-only` eval project). The
-strict-mode explainer runs in the `page` override's teardown (Playwright's own `page`
-teardown closes the pages), or in the `context` teardown when the test never asked for
-`page`: it parses the `aka` locators out of Playwright's error text, re-resolves them on
-the first page where one exists, and attaches `playnium-strict-mode.md`.
+test that uses only `request` launches no browser (P-10, the `api-only` eval project). A
+`page` override instruments the page's context too when a user's `context` override
+bypassed ours (a `WeakSet` of our contexts). The strict-mode explainer runs in the
+`context` teardown (pages are still open there), or in the `page` teardown in that bypass
+case: it parses the `aka` locators out of Playwright's error text, picks the first page
+where one resolves (`count()`, which does not wait), re-resolves them there, and attaches
+`playnium-strict-mode.md`.
 
 Every helper treats a missing `window.__playnium`, or one whose `__v` is not 1, as "don't block" (e.g. `about:blank`, or a page that owns that name),
 so changes to the init script's shape must stay backward-safe with that assumption.
@@ -152,7 +154,7 @@ post-condition synchronously so a no-op fixture would fail them. Three Playwrigh
 - `api-only` (`api-only.spec.ts`) — the browser executable path does not exist, so any
   test that launches a browser fails; proves page-free tests stay page-free (M1-S15).
 
-`pnpm eval` runs both, then `scripts/check-eval.mjs` reads the **Playnium reporter's own
+`pnpm eval` runs all three, then `scripts/check-eval.mjs` reads the **Playnium reporter's own
 `summary.json`** and fails on any unexpected outcome or if expected outcomes drop below a
 hard-coded floor (`MIN_PASSED`). It also reads Playwright's JSON report
 (`test-results/eval-report.json`): each naive case declares its expected error with

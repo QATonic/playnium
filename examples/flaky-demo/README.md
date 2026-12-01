@@ -80,6 +80,6 @@ must open on an event the test causes, never on a timer started at page load, an
 fail 10/10 at `--workers=8` (see `docs/testing.md`, Layer 2).
 
 `--repeat-each` and `-g` change the number of expected outcomes, so `scripts/check-eval.mjs`
-(which requires at least 45) only gives a meaningful verdict on a full, unfiltered run.
+(which requires at least 46) only gives a meaningful verdict on a full, unfiltered run.
 `eval:stress` therefore uses Playwright's exit code and `--reporter=dot`; the Playnium
 reporter merges repetitions into one record today (M4-S10).
