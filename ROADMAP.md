@@ -11,7 +11,7 @@ Status: ✅ merged to `main` (not yet on npm) · 🔨 in progress · ⏳ next ·
 | pain point | fixture | status |
 |---|---|---|
 | auto-wait handles DOM readiness, not app state | `appIdle` | ⚠️ ignore patterns vs. in-flight requests (M1-S12) |
-| SSR hydration dead-clicks | `gotoReady`, `safeClick` | ⚠️ safeClick double-click risk (M1-S11), gotoReady 10 s fallback (M1-S13) |
+| SSR hydration dead-clicks | `gotoReady`, `safeClick` | ⚠️ gotoReady 10 s fallback (M1-S13) |
 | `networkidle` never settles (SSE, polling, beacons) | `appIdle` | ✅ |
 | strict-mode violations on duplicate/hidden elements | strict-mode explainer | ✅ |
 | missing `await` footgun | ESLint preset + runtime detector | ⏳ |

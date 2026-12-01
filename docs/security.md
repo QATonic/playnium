@@ -15,7 +15,7 @@ from it. Items marked **D-n** are decisions; **T-n** are threats; open items lin
 | Test process | reporter | reads `TestCase`/`TestResult`, runs `git rev-parse`, reads env vars, writes files |
 | Disk | reporter | `.playnium/history.jsonl`, `playnium-report/`, (planned) `.playnium/quarantine.json` |
 | Disk | fixtures | `.playnium/auth/*.json` (M1-S01; written, never read — removed by M1-S16) |
-| Browser main world | fixtures (planned, M1-S11) | records which nodes have click-type listeners (counts per type in a `WeakMap`, never the listener) |
+| Browser main world | fixtures (M1-S11) | wraps `EventTarget.prototype.add/removeEventListener` (Proxies) to record which nodes have click-type listeners: per node, a `WeakSet` per (type, capture). Listeners are held weakly, never called, read or exposed; `window.__playnium.handled(el)` returns a boolean only |
 | Network | none | no package makes outbound requests. Ever. Telemetry, if added, is opt-in and a separate story with its own review. |
 
 ## Threats and responses
@@ -96,16 +96,19 @@ submit, beacon, WebSocket message) is then sent twice. Against a staging backend
 duplicate order, payment or email; against shared environments it is data the team did not
 ask for. Reproduced in the 2026-11-30 review (2 orders from one call).
 → **D-6:** a fixture that acts on the page fails safe: it never repeats an action that may
-already have taken effect. M1-S11 makes `safeClick` retry only when no handler could have
-received the click. Until then the README warns against `safeClick` on non-idempotent
-controls.
+already have taken effect. **Built in M1-S11:** `safeClick` waits until something can
+receive the click (a listener on the composed path up to `document`, or a native action),
+then clicks exactly once and never again. Evals: `/double-submit` (exactly one order) and
+`/busy-dead` (a dead button is refused, not clicked).
 
 **T-11 Instrumentation that changes page behavior.** Wrapping `fetch`, XHR and `history` and
 (from M1-S11) `addEventListener` can change how an app or its SDKs behave (identity checks,
 `toString()`, double patching).
 → Response: wrappers are transparent Proxies where possible (X-S02); every new hook gets a
 hardening eval like the `fetch-replaced` and `foreign-global` scenarios, and the init
-script's overhead stays inside P-1.
+script's overhead stays inside P-1. The listener hook (M1-S11) calls the original first,
+so a bad receiver throws exactly as before, and its eval checks `toString()`, duplicate
+adds, removes of listeners never added, and mismatched capture flags.
 
 ## Rules for agents (enforced in review)
 

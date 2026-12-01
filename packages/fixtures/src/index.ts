@@ -48,7 +48,7 @@ export interface PlayniumFixtures {
   appIdle: (options?: AppIdleOptions) => Promise<void>;
   /** Navigate and wait for the page to be interactive (hydrated). Returns the detector that fired. */
   gotoReady: (url: string, options?: GotoReadyOptions) => Promise<string>;
-  /** Click and verify the page reacted; retries dead clicks. */
+  /** Wait until something can handle the click, click once, and report what happened. Never re-clicks. */
   safeClick: (locator: Locator, options?: SafeClickOptions) => Promise<SafeClickResult>;
   /** Internal: installs instrumentation and the strict-mode explainer. */
   _playniumAuto: void;

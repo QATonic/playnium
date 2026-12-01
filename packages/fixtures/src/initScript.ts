@@ -5,6 +5,7 @@
  *   - in-flight tracking for fetch/XHR (for `appIdle`)
  *   - a DOM mutation counter (for `safeClick` dead-click detection)
  *   - a navigation counter
+ *   - a record of which nodes have click-type listeners, and `handled(el)` (for `safeClick`)
  *
  * Kept as a plain string so it has no imports and survives bundling unchanged.
  *
@@ -18,6 +19,8 @@
  *     are tracked too
  *   - a `window.__playnium` that is not ours is left alone: warn once, install nothing
  */
+import { CLICK_TYPES, HANDLED_RULE } from './handledRule.js';
+
 export const PLAYNIUM_CONTRACT_VERSION = 1;
 
 export const PLAYNIUM_INIT_SCRIPT = String.raw`
@@ -150,6 +153,46 @@ export const PLAYNIUM_INIT_SCRIPT = String.raw`
   if (document.documentElement) startObserver();
   else document.addEventListener('DOMContentLoaded', startObserver, { once: true });
 
+  // Click-type listeners (safeClick, docs/security.md D-6). safeClick clicks only once
+  // something could receive the click, so it needs to know where listeners are. Per target:
+  // one WeakSet per (type, capture) so a duplicate add or a remove of something never added
+  // changes nothing, exactly as in the DOM. Listeners are held weakly, never called, never
+  // exposed. A 'once' listener that fired or one removed by an AbortSignal stays counted:
+  // that over-counts, and an over-count only makes safeClick click once without waiting.
+  ${HANDLED_RULE}
+  const CLICK = new Set(${JSON.stringify(CLICK_TYPES)});
+  const listeners = new WeakMap();   // target -> { count, sets: Map<'type|capture', WeakSet> }
+  const note = (thisArg, args, adding) => {
+    const target = thisArg == null ? window : thisArg;  // bare addEventListener(...) is window's
+    const type = typeof args[0] === 'string' ? args[0] : null;
+    const listener = args[1];
+    if (!type || !CLICK.has(type)) return;
+    if (listener === null || (typeof listener !== 'function' && typeof listener !== 'object')) return;
+    if ((typeof target !== 'object' && typeof target !== 'function') || target === null) return;
+    const opt = args[2];
+    const key = type + '|' + (typeof opt === 'object' && opt !== null ? !!opt.capture : !!opt);
+    let entry = listeners.get(target);
+    if (!entry) { entry = { count: 0, sets: new Map() }; listeners.set(target, entry); }
+    let set = entry.sets.get(key);
+    if (!set) { set = new WeakSet(); entry.sets.set(key, set); }
+    if (adding && !set.has(listener)) { set.add(listener); entry.count++; }
+    else if (!adding && set.has(listener)) { set.delete(listener); entry.count--; }
+  };
+  const ET = window.EventTarget && window.EventTarget.prototype;
+  if (ET && typeof ET.addEventListener === 'function' && typeof ET.removeEventListener === 'function') {
+    // Proxies, like fetch: toString() and properties read through to the originals.
+    const hook = (original, adding) => new Proxy(original, {
+      apply(fn, thisArg, args) {
+        const result = Reflect.apply(fn, thisArg, args);  // throws first on a bad receiver
+        try { note(thisArg, args, adding); } catch {}
+        return result;
+      },
+    });
+    ET.addEventListener = hook(ET.addEventListener, true);
+    ET.removeEventListener = hook(ET.removeEventListener, false);
+  }
+  const hasListener = (n) => { const e = listeners.get(n); return !!e && e.count > 0; };
+
   // Navigations (SPA pushState/replaceState + popstate)
   const bump = () => { navigations++; lastActivity = performance.now(); };
   const ps = history.pushState, rs = history.replaceState;
@@ -178,6 +221,11 @@ export const PLAYNIUM_INIT_SCRIPT = String.raw`
     quietFor() { return performance.now() - lastActivity; },
     counters() {
       return { mutations, navigations, href: location.href };
+    },
+    // True when something on the click's path could receive it, or the browser acts on it.
+    handled(el) {
+      if (el === null || typeof el !== 'object') return false;
+      try { return isHandled(el, hasListener); } catch { return false; }
     },
   });
 })();

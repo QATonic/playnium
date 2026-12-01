@@ -7,7 +7,7 @@
 //     broken scenario.
 import { readFileSync } from 'node:fs';
 
-const MIN_PASSED = 33;
+const MIN_PASSED = 39;
 const MIN_REASON_CHECKS = 5; // one per naive case today; raise it when you add one
 
 const summary = JSON.parse(readFileSync(new URL('../playnium-report/summary.json', import.meta.url), 'utf8'));

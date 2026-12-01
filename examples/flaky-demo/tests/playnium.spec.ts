@@ -2,37 +2,134 @@
  * The same scenarios with Playnium fixtures. Every test here must pass.
  */
 import { test, expect } from '@playnium/fixtures';
-import { test as plainTest, type APIRequestContext } from '@playwright/test';
+import { test as plainTest, type APIRequestContext, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
+const hydrated = (page: Page) => page.evaluate(() => document.documentElement.getAttribute('data-hydrated'));
+// Clicks the demo page counted itself (/double-submit, /busy-dead).
+const demoClicks = (page: Page) => page.evaluate(() => (window as unknown as { __demo: { clicks(): number } }).__demo.clicks());
+
 test('hydration: gotoReady waits for the hydration signal', async ({ page, gotoReady }) => {
-  // on-load: this flow never interacts before the click, so the page must hydrate by itself.
-  const detector = await gotoReady('/hydration?hydrate=on-load');
+  // No key: this flow never releases the bundle, so the page hydrates 2 s after load by itself.
+  const detector = await gotoReady('/hydration');
   expect(detector).toBe('hydrated:data-attribute');
   await page.getByRole('button', { name: 'Add item' }).click();
   await expect(page.locator('#items li')).toHaveCount(1);
 });
 
-test('hydration: safeClick retries a dead click even without gotoReady', async ({ page, safeClick }) => {
-  await page.goto('/hydration');
-  const result = await safeClick(page.getByRole('button', { name: 'Add item' }));
-  expect(result.reaction).toBe('mutation');
-  expect(result.attempts).toBeGreaterThan(1); // proves the first click was dead
-  await expect(page.locator('#items li')).toHaveCount(1);
+test('hydration: safeClick waits for the handler, then clicks once', async ({ page, request, safeClick }) => {
+  const key = randomUUID();
+  await page.goto(`/hydration?key=${key}`);
+  // safeClick starts while the bundle is held, so it cannot click before the release below:
+  // a plain click at this point is dead (the naive case).
+  const clicking = safeClick(page.getByRole('button', { name: 'Add item' }));
+  expect(await hydrated(page)).toBe('false');
+  await request.post(`/api/hydration/release?key=${key}`);
+  const result = await clicking;
+  expect(result).toEqual({ attempts: 1, reaction: 'mutation' });
+  expect(await page.locator('#items li').count()).toBe(1); // synchronous: the one click worked
 });
 
-// Guards the scenario itself (X-S04). The naive case is a test.fail(), so it cannot tell a
-// dead click from any other failure; this case proves, on every run, that a click right
-// after `goto` lands before hydration, which is the premise of both cases above. Plain
-// Playwright, no Playnium instrumentation: the same conditions as the naive case.
-plainTest('hydration: scenario check — the first click after goto lands before hydration', async ({ page }) => {
-  await page.goto('/hydration');
+test('hydration: safeClick follows the locator when hydration replaces the node', async ({ page, request, safeClick }) => {
+  const key = randomUUID();
+  await page.goto(`/hydration?key=${key}&swap=1`);
+  const clicking = safeClick(page.getByRole('button', { name: 'Add item' }));
+  await request.post(`/api/hydration/release?key=${key}`);
+  // The server's button never gets a handler; its replacement does.
+  expect(await clicking).toEqual({ attempts: 1, reaction: 'mutation' });
+  expect(await page.locator('#items li').count()).toBe(1);
+});
+
+// Guards the scenario itself. The naive case is a test.fail(), so it cannot tell a dead click
+// from any other failure; this case proves, on every run, that a click sent before the
+// release does nothing even once the page has hydrated. Plain Playwright, no Playnium
+// instrumentation: the same conditions as the naive case.
+plainTest('hydration: scenario check — a click before the release is lost', async ({ page, request }) => {
+  const key = randomUUID();
+  await page.goto(`/hydration?key=${key}`);
   await page.getByRole('button', { name: 'Add item' }).click();
-  const first = await page.evaluate(() => (window as unknown as { __demo: { firstInteraction(): string | null } }).__demo.firstInteraction());
-  expect(first).toBe('before-hydration');
+  expect(await hydrated(page)).toBe('false');
+  await request.post(`/api/hydration/release?key=${key}`);
+  await expect(page.locator('html')).toHaveAttribute('data-hydrated', 'true');
   expect(await page.locator('#items li').count()).toBe(0); // the click did nothing
+});
+
+test('double-submit: safeClick clicks a working control once even when nothing visible happens', async ({ page, request, safeClick }) => {
+  const key = randomUUID();
+  await page.goto(`/double-submit?key=${key}`);
+  const result = await safeClick(page.getByRole('button', { name: 'Pay' }));
+  expect(result).toEqual({ attempts: 1, reaction: 'handled' });
+  // Any second click would have been sent inside safeClick, so this count is final.
+  expect(await demoClicks(page)).toBe(1);
+  // The order beacon leaves 1 s after the click; exactly one arrives.
+  await expect.poll(async () => ((await (await request.get(`/api/orders?key=${key}`)).json()) as { orders: number }).orders).toBe(1);
+});
+
+test('busy-dead: safeClick refuses a button with no handler, however busy the page is', async ({ page, safeClick }) => {
+  await page.goto('/busy-dead');
+  await expect(safeClick(page.getByRole('button', { name: 'Save' }), { attempts: 2, reactionMs: 300 }))
+    .rejects.toThrow(/no handler attached/);
+  expect(await demoClicks(page)).toBe(0); // refused before clicking
+});
+
+test('busy-dead: with strict: false it clicks once and reports what it saw', async ({ page, safeClick }) => {
+  await page.goto('/busy-dead');
+  const result = await safeClick(page.getByRole('button', { name: 'Save' }), { attempts: 1, reactionMs: 300, strict: false });
+  // The clock ticked: page-wide mutations are reported, not used to decide anything (README Limits).
+  expect(result).toEqual({ attempts: 1, reaction: 'mutation' });
+  expect(await demoClicks(page)).toBe(1);
+});
+
+type Probe = { handled(el: Element): boolean };
+
+test('listener hook: add/remove is tracked exactly and stays invisible to the page', async ({ page }) => {
+  await page.goto('/busy-dead');
+  const seen = await page.evaluate(() => {
+    const p = (window as unknown as { __playnium: Probe }).__playnium;
+    const btn = document.getElementById('save')!;
+    const fn = () => {};
+    const out: Record<string, unknown> = { native: String(EventTarget.prototype.addEventListener).includes('[native code]') };
+    out.before = p.handled(btn);
+    btn.removeEventListener('click', fn); // never added: must not go below zero
+    btn.addEventListener('click', fn);
+    btn.addEventListener('click', fn);    // duplicate: the DOM ignores it, so must we
+    out.added = p.handled(btn);
+    btn.removeEventListener('click', fn, true); // other capture flag: the DOM keeps the listener
+    out.wrongCapture = p.handled(btn);
+    btn.removeEventListener('click', fn);
+    out.removed = p.handled(btn);
+    btn.addEventListener('keydown', fn);  // not a click-type event
+    out.keydown = p.handled(btn);
+    btn.onclick = () => {};
+    out.onclick = p.handled(btn);
+    btn.onclick = null;
+    const host = document.createElement('div');
+    const inner = host.attachShadow({ mode: 'open' }).appendChild(document.createElement('span'));
+    document.body.appendChild(host);
+    host.addEventListener('pointerdown', fn);
+    out.shadowHost = p.handled(inner);
+    return out;
+  });
+  expect(seen).toEqual({
+    native: true, before: false, added: true, wrongCapture: true, removed: false, keydown: false, onclick: true, shadowHost: true,
+  });
+});
+
+test('listener hook: Playwright\'s own listeners do not make a dead button look handled', async ({ page }) => {
+  // Taking an element handle in the main world makes Playwright add capture-phase click
+  // listeners to `window` (its hit-target checks). The rule stops at `document` for that
+  // reason; if Playwright ever moved them lower, this case would turn red.
+  await page.goto('/busy-dead');
+  const save = page.getByRole('button', { name: 'Save' });
+  await save.click();
+  const seen = await save.evaluate((el) => {
+    const p = (window as unknown as { __playnium: Probe }).__playnium;
+    return { save: p.handled(el), body: p.handled(document.body), document: p.handled(document as unknown as Element) };
+  });
+  expect(seen).toEqual({ save: false, body: false, document: false });
 });
 
 test('busy-network: appIdle settles despite SSE and polling', async ({ page, appIdle }) => {

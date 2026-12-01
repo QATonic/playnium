@@ -19,7 +19,7 @@ import { test, expect } from '@playnium/fixtures';
 
 test('product details', async ({ page, gotoReady, safeClick, appIdle }) => {
   await gotoReady('/products/42');                                   // interactive, not just painted
-  await safeClick(page.getByRole('button', { name: 'Show specs' })); // retries dead clicks
+  await safeClick(page.getByRole('button', { name: 'Show specs' })); // waits for a handler, clicks once
   await appIdle();                                                   // the app's own requests are done
   await expect(page.getByRole('table', { name: 'Specifications' })).toBeVisible();
 });
@@ -43,7 +43,7 @@ strict-mode explainer's output is not yet checked by its eval (X-S05), and React
 detection has no real-framework eval (X-S06).
 
 **Status (2026-11-30):** not yet on npm. A CTO review found issues to fix before the first
-publish, including `safeClick` possibly clicking a working control twice. See each
+publish (the `safeClick` double-click is fixed in M1-S11; others remain). See each
 package's **Known issues** / **Limits** section and [`docs/plan.md`](docs/plan.md).
 
 ## Why

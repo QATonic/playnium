@@ -19,7 +19,7 @@ import { test, expect } from '@playnium/fixtures';
 
 test('product details', async ({ page, gotoReady, safeClick, appIdle }) => {
   await gotoReady('/products/42');                                   // interactive, not just painted
-  await safeClick(page.getByRole('button', { name: 'Show specs' })); // retries dead clicks
+  await safeClick(page.getByRole('button', { name: 'Show specs' })); // waits for a handler, clicks once
   await appIdle();                                                   // the app's own requests are done
   await expect(page.getByRole('table', { name: 'Specifications' })).toBeVisible();
 });
@@ -34,8 +34,6 @@ lands. This section shrinks as they ship.
 
 | issue | workaround today | story |
 |---|---|---|
-| `safeClick` can click a **working** control twice when its effect is delayed or invisible (debounce, beacon, WebSocket) — a double submit. `strict: false` does not stop the retry. | Do not use `safeClick` on submit/pay/send/delete controls, or pass `{ attempts: 1 }`. Use `gotoReady` before a plain `click()`. | M1-S11 |
-| `safeClick` reports success on a dead button if anything else on the page changes (tickers, live feeds, polling requests). | Use `gotoReady` with a `readySignal` on such pages. | M1-S11 |
 | `appIdle`'s `ignore` patterns miss requests already open before the first `appIdle()` call; a long-poll opened at load then holds `appIdle` until `longLivedMs` (15 s). | Lower `longLivedMs` (e.g. `2000`) for apps that open a long-poll at load. | M1-S12 |
 | `gotoReady` waits the full `hydrationTimeout` (10 s) on pages that have `#app`/`#root` but no React/Vue (Vite vanilla, Svelte, Preact, Solid), then falls back silently. | Use the `data-playnium-ready` contract or `readySignal`, or lower `hydrationTimeout`. | M1-S13 |
 | `test.use({ playnium: {...} })` in a file replaces the whole config-level `playnium` object, so `auth` and `appIdle.ignore` from the config disappear for that file. | Repeat every `playnium` setting in the file-level `test.use`, or keep them all in the config. | M1-S14 |
@@ -107,28 +105,61 @@ but no eval against a real React app proves it yet (X-S06).
 ### `safeClick(locator, options?)`
 
 **Problem.** A click can succeed and do nothing (pre-hydration, detached handler
-after a re-render). **`safeClick` clicks, then watches ~750 ms for a DOM mutation,
-navigation, or new request, and retries when nothing happened.**
+after a re-render). **`safeClick` waits until something can receive the click, then
+clicks exactly once.** It never clicks again: a click whose effect is delayed or invisible
+(a debounced submit, a beacon) may already have worked, and a second one would be a
+duplicate order.
+
+"Something can receive the click" means one of:
+
+- a `click`, `pointerdown`/`pointerup`, `mousedown`/`mouseup` or `touchstart`/`touchend`
+  listener, or an `on<type>` handler, on the element or anything above it up to `document`,
+  including the `<slot>` it is assigned to and shadow hosts;
+- a native action: a link with `href`, a submit/reset button inside a form, a button with
+  `popovertarget` or `commandfor`, a form control (checkbox, radio, text field, `select`…),
+  a `label` with a control, a `summary`, or editable content.
+
+While it waits, `safeClick` follows the locator: if hydration replaces the element instead
+of wiring it (Angular's destructive hydration, React's client-render fallback), it waits on
+the new one.
+
+```ts
+const { reaction } = await safeClick(page.getByRole('button', { name: 'Save draft' }));
+// reaction: what was seen within reactionMs — 'mutation' | 'navigation' | 'request' |
+//           'handled' (it had a handler; nothing visible yet) | 'none' | 'detached'
+```
 
 | option | default | meaning |
 |---|---|---|
-| `reactionMs` | `750` | how long to wait for a reaction per attempt |
-| `attempts` | `3` | max clicks |
-| `strict` | `true` | throw if no reaction after all attempts |
+| `reactionMs` | `750` | how long to watch for a reaction after the click |
+| `attempts` | `3` | scales the wait for a handler: up to `reactionMs × attempts` ms. `safeClick` never sends more than one click; the option keeps its old name |
+| `strict` | `true` | throw `no handler attached` when the wait runs out; no click is sent. With `false`, click once anyway |
 | `click` | — | Playwright click options passthrough |
+
+The result's `attempts` is the number of clicks sent: always `1`. `reaction` is reported,
+never used to decide anything.
 
 Limits:
 
-- **It may click a working control more than once.** A click whose effect is delayed past
-  `reactionMs` or is invisible (internal state, a beacon, a WebSocket message) looks dead
-  and is clicked again; on a submit button that is a duplicate submission. `strict: false`
-  only stops the final throw, not the retries. Use `{ attempts: 1 }`, or a plain `click()`
-  after `gotoReady`, on non-idempotent controls. M1-S11 replaces this heuristic with "retry
-  only when no handler could have received the click".
-- Constant background DOM updates or requests (tickers, live feeds, polling) can mask a
-  dead click: any mutation or request anywhere on the page counts as a reaction. Attribute
-  changes on `<html>`/`<body>` are ignored; other background activity is not. Prefer
-  `gotoReady` with a `readySignal` on such pages.
+- **A click listener on `document` makes every element look handled** (jQuery-style
+  delegation, React 16, some analytics). `safeClick` then clicks at once, without waiting
+  for hydration. It still clicks only once, so this fails safe: the worst case is the plain
+  `click()` you would have had. Listeners on `window` are not counted, because they say
+  nothing about one control (Playwright adds its own there).
+- React 17+ attaches its listeners to the root container at `hydrateRoot()`; before that a
+  button is unhandled and `safeClick` waits. No eval against a real React app proves it yet
+  (X-S06).
+- A listener added with `{ once: true }` that already fired, or removed through an
+  `AbortSignal`, still counts. Again the safe direction: one click, no wait.
+- `reaction` is page-wide. A ticking clock or a polling request next to a dead button
+  reports `'mutation'` or `'request'` for a click that did nothing; only `strict` (no
+  handler → no click) catches a dead button.
+- The element is checked, then clicked. If a re-render swaps it in the few milliseconds in
+  between, the click goes to the new element, which was not checked.
+- Native actions not in the list above are not recognized (for example the built-in
+  controls of `<video controls>`). On those, `strict` throws `no handler attached`; pass
+  `{ strict: false }` or use a plain `click()`.
+- Keyboard activation and drag gestures are out of scope.
 
 ### Strict-mode explainer (automatic)
 
@@ -367,6 +398,10 @@ world, next to your app's code, so it is built to stay out of the way:
   marker. All counters live in a closure the page cannot reach.
 - Of each `fetch`/XHR it keeps the URL without query string or fragment, and a start time.
   It never reads request or response headers or bodies.
+- `EventTarget.prototype.addEventListener`/`removeEventListener` are wrapped (as `Proxy`s,
+  so `toString()` still reads `[native code]`) to note which nodes have click-type
+  listeners, for `safeClick`. Listeners are held weakly; they are never called, read or
+  exposed. Other event types pass straight through.
 - `window.fetch` becomes an accessor property, so calls through a `fetch` your app (or an
   SDK) assigns later are still tracked, as are calls through any `window.fetch` read
   earlier. Side effects of that:
