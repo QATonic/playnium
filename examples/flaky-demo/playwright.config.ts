@@ -1,7 +1,10 @@
 import { defineConfig, devices } from '@playwright/test';
 import type { PlayniumOptions } from '@playnium/fixtures';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const PORT = 4310;
+const here = dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig<{ playnium: PlayniumOptions }>({
   testDir: 'tests',
@@ -33,5 +36,12 @@ export default defineConfig<{ playnium: PlayniumOptions }>({
     { name: 'naive', testMatch: /naive\.spec\.ts/, use: { ...devices['Desktop Chrome'] } },
     // Same scenarios with Playnium fixtures. Every test here must pass.
     { name: 'playnium', testMatch: /playnium\.spec\.ts/, use: { ...devices['Desktop Chrome'] } },
+    // API-only tests with Playnium's `test` and no usable browser (M1-S15): the executable
+    // path does not exist, so any browser launch fails the test that caused it.
+    {
+      name: 'api-only',
+      testMatch: /api-only\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'], launchOptions: { executablePath: join(here, '.no-browser', 'chrome.exe') } },
+    },
   ],
 });
