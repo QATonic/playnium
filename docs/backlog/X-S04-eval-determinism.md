@@ -3,7 +3,7 @@ id: X-S04
 title: Eval determinism — gate the hydration scenario on events, not page-load timers
 module: X
 epic: quality
-status: review
+status: done
 size: M
 agent: fixture-author
 blocked-by: []
@@ -58,5 +58,7 @@ Making Playwright itself faster; changing any fixture in `packages/`.
 
 ## Notes
 
-The remaining time dependency is the latency between `page.goto` resolving and the click
-(milliseconds). If a scenario cannot be made event-gated, it must say so in the README.
+The default `/hydration` page has no remaining time dependency: hydration cannot start
+before the test's own click. Only `?hydrate=on-load` keeps a timer, and the `gotoReady` case
+that uses it waits for the attribute. If a scenario cannot be made event-gated, it must say
+so in the README.
