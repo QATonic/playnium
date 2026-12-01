@@ -17,7 +17,7 @@ benchmark. `scripts/bench` (X-S03) will parse the table below, so this file is t
 | P-7 | `safeClick` overhead on a live click | ≤ 30 ms beyond `locator.click` | `/hydration` after hydration |
 | P-8 | history file growth | ≤ 10 KB per 100 tests per run | measured from `history.jsonl` |
 | P-9 | `gotoReady` on a page with no framework fingerprint | ≤ `quietMs` + 1,000 ms (today: 10,089 ms when the page has `#app`/`#root`; M1-S13) | `/plain-app` |
-| P-10 | browser launches for a test that uses only `request` | 0 (today: 1 per worker plus a page per test; M1-S15) | API-only eval project |
+| P-10 | browser launches for a test that uses only `request` | 0 (met by M1-S15: the `api-only` project runs with a browser path that does not exist; was 1 per worker plus a page per test) | API-only eval project |
 | P-11 | eval suite at `--workers=8` | 0 unexpected outcomes over `--repeat-each=10` (met by X-S04: 3 × 330/330 on 2026-11-30; was 3/15 red on `-g hydration`) | `pnpm eval:stress` |
 <!-- /bench:table -->
 
@@ -33,7 +33,8 @@ benchmark. `scripts/bench` (X-S03) will parse the table below, so this file is t
   Attachments are linked, not embedded (M4-S04).
 - **Polling intervals are explicit.** `waitForFunction` polling is 25–50 ms; never tighter.
 - **Pay only for what the test uses.** A fixture that a test does not request must not launch
-  a browser, open a page or wait (M1-S15). Auto fixtures are for zero-cost hooks only.
+  a browser, open a page or wait (M1-S15: Playnium has no auto fixture; it overrides `context`
+  and `page`). Auto fixtures are for zero-cost hooks only.
 - **No silent full-timeout waits.** A heuristic that can only fail by timing out (framework
   detection) needs an early exit and an annotation when it does time out (M1-S13).
 

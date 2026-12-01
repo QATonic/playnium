@@ -96,9 +96,12 @@ object is the **browser-side contract** every helper polls through `page.waitFor
 Each helper is a standalone function taking `page`/`locator` (usable without the fixture
 via `installPlaynium(page)`). `index.ts` wraps them with `test.extend()`, merges per-call
 options over the `playnium` option fixture (`test.use({ playnium: {...} })`), and installs
-the init script through the auto fixture `_playniumAuto`. That same auto fixture runs the
-strict-mode explainer in teardown: it parses the `aka` locators out of Playwright's error
-text, re-resolves them, and attaches `playnium-strict-mode.md`.
+the init script by overriding Playwright's `context` fixture. There is no auto fixture: a
+test that uses only `request` launches no browser (P-10, the `api-only` eval project). The
+strict-mode explainer runs in the `page` override's teardown (Playwright's own `page`
+teardown closes the pages), or in the `context` teardown when the test never asked for
+`page`: it parses the `aka` locators out of Playwright's error text, re-resolves them on
+the first page where one exists, and attaches `playnium-strict-mode.md`.
 
 Every helper treats a missing `window.__playnium`, or one whose `__v` is not 1, as "don't block" (e.g. `about:blank`, or a page that owns that name),
 so changes to the init script's shape must stay backward-safe with that assumption.
@@ -142,10 +145,12 @@ Outcomes use Playwright's `test.outcome()`: an expected failure (`test.fail()`) 
 `examples/flaky-demo` is a zero-dependency `node:http` server; each page reproduces one
 pain point. Scenarios must be **event-gated**: the failure window opens on something the test
 causes, never on a timer started at page load (`docs/testing.md`, Layer 2). Evals assert the
-post-condition synchronously so a no-op fixture would fail them. Two Playwright projects:
+post-condition synchronously so a no-op fixture would fail them. Three Playwright projects:
 
 - `naive` (`naive.spec.ts`, plain `@playwright/test`) — every test is `test.fail()`.
 - `playnium` (`playnium.spec.ts`, `@playnium/fixtures`) — every test must pass.
+- `api-only` (`api-only.spec.ts`) — the browser executable path does not exist, so any
+  test that launches a browser fails; proves page-free tests stay page-free (M1-S15).
 
 `pnpm eval` runs both, then `scripts/check-eval.mjs` reads the **Playnium reporter's own
 `summary.json`** and fails on any unexpected outcome or if expected outcomes drop below a

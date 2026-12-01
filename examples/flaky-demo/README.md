@@ -4,6 +4,12 @@ A zero-dependency app where each page reproduces one verified Playwright pain po
 `tests/naive.spec.ts` uses plain Playwright and is expected to fail; `tests/playnium.spec.ts`
 uses Playnium fixtures and must pass. `pnpm eval` enforces that contract.
 
+A third project, `api-only` (`tests/api-only.spec.ts`), runs with a browser executable path
+that does not exist. Its tests use Playnium's `test` but only `request` and page-free
+fixtures, so they must pass without launching a browser (story M1-S15, budget P-10); one
+expected-failure case asks for `page` and must fail to launch, which proves the path really
+is broken.
+
 | page | pain point | why plain Playwright breaks |
 |---|---|---|
 | `/hydration` | SSR hydration gap | the button is enabled before its handler attaches. With `?key=…` the server holds the hydration "bundle" until the test releases it (`POST /api/hydration/release?key=…`) and sends it 300 ms later, so a click before the release lands in limbo. Without a key the page hydrates 2 s after `load`, for the `gotoReady` case, which never interacts first |
@@ -74,6 +80,6 @@ must open on an event the test causes, never on a timer started at page load, an
 fail 10/10 at `--workers=8` (see `docs/testing.md`, Layer 2).
 
 `--repeat-each` and `-g` change the number of expected outcomes, so `scripts/check-eval.mjs`
-(which requires at least 41) only gives a meaningful verdict on a full, unfiltered run.
+(which requires at least 45) only gives a meaningful verdict on a full, unfiltered run.
 `eval:stress` therefore uses Playwright's exit code and `--reporter=dot`; the Playnium
 reporter merges repetitions into one record today (M4-S10).

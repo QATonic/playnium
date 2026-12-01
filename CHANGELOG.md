@@ -5,7 +5,6 @@
 ### Known issues (CTO review, 2026-11-30) — to be fixed before the first publish
 - `gotoReady` waits the full `hydrationTimeout` on non-framework pages that use `#app`/`#root` (M1-S13).
 - A file-level `test.use({ playnium })` replaces the config-level object (M1-S14).
-- Every test launches a browser, API-only ones too (M1-S15).
 - `playnium.auth` writes a session file nothing reads (M1-S16).
 - Reporter: flake score counts regressions and infrastructure failures (M4-S08); clusters use the first error line only (M4-S03); no history schema version (M4-S09).
 
@@ -16,7 +15,8 @@
 - Init-script hardening — `window.__playnium` is frozen with state in a closure; stored URLs drop query strings and fragments (`ignore` patterns now match the stripped URL); calls through a `window.fetch` assigned after load are still tracked; a foreign `window.__playnium` is left alone and the helpers no longer wait on it.
 - `playnium.auth` — sign in once per worker through your login API and start every test signed in; the session is applied through Playwright's `storageState` option and written owner-only under `.playnium/auth/`. New exported type `AuthOptions`.
 - `isolation` — worker-scoped fixture with a per-worker `id`, `tag` and `prefix(name)` for keeping backend data apart, plus `setup`/`teardown` hooks under the new worker-scoped option `playniumWorker.isolation`. `PLAYNIUM_RUN_ID` sets the run part of the id. New exported types `Isolation`, `IsolationOptions`, `PlayniumWorkerOptions`.
-- Strict-mode explainer — attaches `playnium-strict-mode.md` with visibility, viewport, scope, and a suggested locator.
+- Strict-mode explainer — attaches `playnium-strict-mode.md` with visibility, viewport, scope, and a suggested locator. Covers pages opened with `context.newPage()` too (M1-S15).
+- Pay only for what a test uses: the init script is installed through an override of Playwright's `context` fixture and the explainer runs in the `page`/`context` teardown, so a test that uses only `request` launches no browser. The internal `_playniumAuto` fixture is gone, and so is its key in the exported `PlayniumFixtures` type (M1-S15).
 
 ### @playnium/reporter 0.1.0
 - Redaction: emails, JWTs, bearer/basic tokens, AWS key ids, secret-looking query parameters and URL credentials in error text are replaced with `[redacted:<kind>]` before anything is stored; `redact.patterns` adds custom rules. Best-effort.
