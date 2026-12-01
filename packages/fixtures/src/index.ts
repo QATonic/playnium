@@ -42,8 +42,9 @@ interface PlayniumWorkerFixtures {
   isolation: Isolation;
 }
 
-// Contexts whose strict-mode explanation already ran in the `page` teardown.
-const explained = new WeakSet<BrowserContext>();
+// Contexts that went through Playnium's `context` fixture: instrumented at creation, and
+// explained in its teardown.
+const ours = new WeakSet<BrowserContext>();
 
 export interface PlayniumFixtures {
   playnium: PlayniumOptions;
@@ -111,26 +112,26 @@ export const test = base.extend<PlayniumFixtures, PlayniumWorkerFixtures>({
     }));
   },
 
-  // Instrumentation and the explainer hang off the built-in `context` and `page`, not an
-  // auto fixture, so a test that never asks for a page (API-only) never launches a browser
-  // (M1-S15). Playwright's `page` comes from this context, as do pages from `context.newPage()`.
+  // Instrumentation and the explainer hang off the built-in `context`, not an auto fixture,
+  // so a test that never asks for a page (API-only) never launches a browser (M1-S15).
+  // Playwright's `page` comes from this context, as do pages from `context.newPage()`.
+  // The pages are still open in this teardown: Playwright closes them with the context.
   context: async ({ context, playnium }, use, testInfo) => {
-    explained.delete(context); // a context reused across tests (UI mode) starts unexplained
     await context.addInitScript(PLAYNIUM_INIT_SCRIPT);
+    ours.add(context);
     await use(context);
-    // Only reached with open pages when the test never asked for `page`; otherwise the
-    // `page` teardown below has run and the pages are closed.
-    if (!explained.has(context) && playnium.explainStrictMode !== false) {
-      await attachStrictModeExplanationFromPages(context.pages(), testInfo);
-    }
+    if (playnium.explainStrictMode !== false) await attachStrictModeExplanationFromPages(context.pages(), testInfo);
   },
 
-  // Playwright's own `page` teardown closes the test's pages, so the explainer must run
-  // here, before it. It looks at every page of the context, the fixture's page first.
+  // A user's `context` override that builds its own context and never asks for the
+  // previous one (a persistent context for an extension, say) bypasses the override above.
+  // The `page` fixture's context is then not ours: instrument it and explain here instead.
   page: async ({ page, playnium }, use, testInfo) => {
-    await use(page);
     const context = page.context();
-    explained.add(context);
+    if (ours.has(context)) { await use(page); return; }
+    // The page exists already; like any init script, ours applies from its next navigation.
+    await context.addInitScript(PLAYNIUM_INIT_SCRIPT);
+    await use(page);
     if (playnium.explainStrictMode !== false) {
       await attachStrictModeExplanationFromPages([page, ...context.pages().filter((p) => p !== page)], testInfo);
     }

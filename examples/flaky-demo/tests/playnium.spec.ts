@@ -194,6 +194,23 @@ test('init script: a page the test opens itself with context.newPage() is instru
   expect(await pendingRequests(second)).toContain('/api/longpoll');
 });
 
+// A `context` override that builds its own context and never asks for Playnium's, the
+// shape Playwright documents for extensions (`launchPersistentContext`). The `page` fixture
+// must still be instrumented, or appIdle would return at once.
+const ownContext = test.extend({
+  context: async ({ browser, baseURL }, use) => {
+    const context = await browser.newContext({ baseURL });
+    await use(context);
+    await context.close();
+  },
+});
+
+ownContext('init script: a context override that bypasses Playnium\'s still gets an instrumented page', async ({ page }) => {
+  await page.goto('/long-poll');
+  expect(await page.evaluate(() => (window as unknown as { __playnium?: { __v: number } }).__playnium?.__v ?? null)).toBe(1);
+  expect(await pendingRequests(page)).toContain('/api/longpoll');
+});
+
 test('init script: a fetch wrapper that delegates is counted once and can be restored', async ({ page }) => {
   await page.goto('/');
   const seen = await page.evaluate(async () => {
