@@ -1,7 +1,7 @@
 /**
  * The same scenarios with Playnium fixtures. Every test here must pass.
  */
-import { test, expect } from '@playnium/fixtures';
+import { test, expect, pendingRequests } from '@playnium/fixtures';
 import { test as plainTest, type APIRequestContext, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
@@ -221,6 +221,22 @@ test('fetch-replaced: appIdle still tracks requests after the app swaps window.f
   await appIdle({ timeout: 5000 });
   // No retrying assertion here: the request must already be finished when appIdle returns.
   expect(await page.locator('#status').textContent()).toBe('loaded');
+});
+
+test('long-poll: an ignore pattern also covers a request the page opened during load', async ({ page, appIdle }) => {
+  await page.goto('/long-poll');
+  // The long-poll started before appIdle could pass its patterns to the page.
+  expect(await pendingRequests(page)).toContain('/api/longpoll');
+  await appIdle({ ignore: ['/api/longpoll'], timeout: 2000 });
+  // Synchronous: the data request (~800 ms) must already be done when appIdle returns.
+  expect(await page.locator('#status').textContent()).toBe('loaded');
+  expect(await pendingRequests(page)).toEqual([]);
+});
+
+test('long-poll: without the pattern the long-poll is pending work, so appIdle times out', async ({ page, appIdle }) => {
+  await page.goto('/long-poll');
+  await expect(appIdle({ timeout: 2000 })).rejects.toThrow(/Timeout 2000ms exceeded/);
+  expect(await pendingRequests(page)).toEqual(['/api/longpoll']);
 });
 
 test('foreign-global: page code that overwrites window.__playnium cannot hang appIdle', async ({ page, appIdle }) => {

@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Long-poll at load</title>
+<style>body{font:16px system-ui;max-width:640px;margin:40px auto;padding:0 16px}</style></head>
+<body>
+<h1>Long-poll at load</h1>
+<p>While the page loads it opens a long-poll (<code>/api/longpoll</code>, held 30 s by the server), the way chat and notification widgets do. The data the test cares about arrives after ~800 ms. A readiness check that counts the long-poll as pending work waits the full 30 s.</p>
+<p id="status">loading…</p>
+<ul id="rows"></ul>
+<script>
+  // Opened during load, before any test code can say "ignore this".
+  fetch('/api/longpoll').catch(() => {});
+  // The request that matters.
+  fetch('/api/data').then((r) => r.json()).then(({ rows }) => {
+    const ul = document.getElementById('rows');
+    for (const r of rows) { const li = document.createElement('li'); li.textContent = r; ul.appendChild(li); }
+    document.getElementById('status').textContent = 'loaded';
+  });
+</script>
+</body></html>
