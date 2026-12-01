@@ -1,7 +1,7 @@
 /**
  * The same scenarios with Playnium fixtures. Every test here must pass.
  */
-import { test, expect, pendingRequests } from '@playnium/fixtures';
+import { test, expect, pendingRequests, appIdle, installPlaynium } from '@playnium/fixtures';
 import { test as plainTest, type APIRequestContext, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
@@ -182,6 +182,18 @@ test('init script: exposes a frozen object of functions and stores URLs without 
   expect(pending).toEqual(['http://localhost:4310/api/data']); // once, no ?token=…, no #frag
 });
 
+test('init script: a page the test opens itself with context.newPage() is instrumented too', async ({ context, page }) => {
+  // M1-S15: the script is installed on the test's context, not through the `page` fixture.
+  await page.goto('/');
+  const second = await context.newPage();
+  await second.goto('/long-poll');
+  const version = (p: Page) => p.evaluate(() => (window as unknown as { __playnium?: { __v: number } }).__playnium?.__v ?? null);
+  expect(await version(page)).toBe(1);
+  expect(await version(second)).toBe(1);
+  // And its requests are tracked: the long-poll it opened at load is held 30 s.
+  expect(await pendingRequests(second)).toContain('/api/longpoll');
+});
+
 test('init script: a fetch wrapper that delegates is counted once and can be restored', async ({ page }) => {
   await page.goto('/');
   const seen = await page.evaluate(async () => {
@@ -253,21 +265,24 @@ test('foreign-global: page code that overwrites window.__playnium cannot hang ap
 });
 
 // A `__playnium` that exists *before* our init script can only come from an earlier init
-// script, so this test installs one ahead of the Playnium auto fixture.
-const preOwned = test.extend({
-  context: async ({ context }, use) => {
+// script. The fixture installs ours as the context is created, ahead of anything a test or
+// a `context` override adds, so this test builds its own context and installs Playnium
+// after the foreign script, through the no-fixture entry point.
+test('foreign-global: a pre-existing window.__playnium gets one warning and no install', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
     await context.addInitScript(() => { (window as unknown as { __playnium: object }).__playnium = {}; });
-    await use(context);
-  },
-});
-
-preOwned('foreign-global: a pre-existing window.__playnium gets one warning and no install', async ({ page, appIdle }) => {
-  const warnings: string[] = [];
-  page.on('console', (m) => { if (m.type() === 'warning' && m.text().includes('[playnium]')) warnings.push(m.text()); });
-  await page.goto('/foreign-global'); // holds a request open forever
-  await appIdle({ timeout: 2000 });
-  expect(warnings).toHaveLength(1);
-  expect(await page.evaluate(() => Object.keys((window as unknown as { __playnium: object }).__playnium))).toEqual([]);
+    const page = await context.newPage();
+    await installPlaynium(page);
+    const warnings: string[] = [];
+    page.on('console', (m) => { if (m.type() === 'warning' && m.text().includes('[playnium]')) warnings.push(m.text()); });
+    await page.goto('/foreign-global'); // holds a request open forever
+    await appIdle(page, { timeout: 2000 });
+    expect(warnings).toHaveLength(1);
+    expect(await page.evaluate(() => Object.keys((window as unknown as { __playnium: object }).__playnium))).toEqual([]);
+  } finally {
+    await context.close();
+  }
 });
 
 // --- authProvider (M1-S01): sign in once per worker through the API, reuse the session.

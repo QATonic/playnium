@@ -1,4 +1,4 @@
-import { test as base, type Locator, type Page } from '@playwright/test';
+import { test as base, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { PLAYNIUM_INIT_SCRIPT } from './initScript.js';
 import { appIdle, pendingRequests, type AppIdleOptions } from './appIdle.js';
 import { gotoReady, type GotoReadyOptions } from './gotoReady.js';
@@ -6,7 +6,7 @@ import { safeClick, type SafeClickOptions, type SafeClickResult } from './safeCl
 import { workerSession, type AuthOptions } from './auth.js';
 import { createIsolation, runId, type Isolation, type IsolationOptions } from './isolation.js';
 import { dirname, join } from 'node:path';
-import { attachStrictModeExplanation, explainStrictModeError, renderStrictReport } from './strictMode.js';
+import { attachStrictModeExplanationFromPages } from './strictMode.js';
 
 export { PLAYNIUM_INIT_SCRIPT } from './initScript.js';
 export { appIdle, pendingRequests, APP_IDLE_DEFAULTS, type AppIdleOptions } from './appIdle.js';
@@ -42,6 +42,9 @@ interface PlayniumWorkerFixtures {
   isolation: Isolation;
 }
 
+// Contexts whose strict-mode explanation already ran in the `page` teardown.
+const explained = new WeakSet<BrowserContext>();
+
 export interface PlayniumFixtures {
   playnium: PlayniumOptions;
   /** Wait until the app's own requests and DOM have settled. */
@@ -50,8 +53,6 @@ export interface PlayniumFixtures {
   gotoReady: (url: string, options?: GotoReadyOptions) => Promise<string>;
   /** Wait until something can handle the click, click once, and report what happened. Never re-clicks. */
   safeClick: (locator: Locator, options?: SafeClickOptions) => Promise<SafeClickResult>;
-  /** Internal: installs instrumentation and the strict-mode explainer. */
-  _playniumAuto: void;
 }
 
 /**
@@ -110,14 +111,30 @@ export const test = base.extend<PlayniumFixtures, PlayniumWorkerFixtures>({
     }));
   },
 
-  _playniumAuto: [
-    async ({ context, page, playnium }, use, testInfo) => {
-      await context.addInitScript(PLAYNIUM_INIT_SCRIPT);
-      await use();
-      if (playnium.explainStrictMode !== false) await attachStrictModeExplanation(page, testInfo);
-    },
-    { auto: true },
-  ],
+  // Instrumentation and the explainer hang off the built-in `context` and `page`, not an
+  // auto fixture, so a test that never asks for a page (API-only) never launches a browser
+  // (M1-S15). Playwright's `page` comes from this context, as do pages from `context.newPage()`.
+  context: async ({ context, playnium }, use, testInfo) => {
+    explained.delete(context); // a context reused across tests (UI mode) starts unexplained
+    await context.addInitScript(PLAYNIUM_INIT_SCRIPT);
+    await use(context);
+    // Only reached with open pages when the test never asked for `page`; otherwise the
+    // `page` teardown below has run and the pages are closed.
+    if (!explained.has(context) && playnium.explainStrictMode !== false) {
+      await attachStrictModeExplanationFromPages(context.pages(), testInfo);
+    }
+  },
+
+  // Playwright's own `page` teardown closes the test's pages, so the explainer must run
+  // here, before it. It looks at every page of the context, the fixture's page first.
+  page: async ({ page, playnium }, use, testInfo) => {
+    await use(page);
+    const context = page.context();
+    explained.add(context);
+    if (playnium.explainStrictMode !== false) {
+      await attachStrictModeExplanationFromPages([page, ...context.pages().filter((p) => p !== page)], testInfo);
+    }
+  },
 
   appIdle: async ({ page, playnium }, use) => {
     await use((options) => appIdle(page, { ...playnium.appIdle, ...options }));

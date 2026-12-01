@@ -11,7 +11,7 @@ import { applyAkaChain, parseAkaChain } from './akaParser.js';
  * candidate, and attaches a report: visible?, in viewport?, bounding box, nearest
  * scoping ancestor, and a suggested scoped locator.
  *
- * Runs as an `auto` fixture; it only does work when a strict-mode error is present.
+ * Runs in the teardown of the `context` fixture; it only does work when a strict-mode error is present.
  */
 
 const STRICT_RE = /strict mode violation: (.+?) resolved to (\d+) elements:([\s\S]*)/;
@@ -42,6 +42,15 @@ function locatorFromAka(page: Page, aka: string): Locator | null {
   } catch {
     return null;
   }
+}
+
+async function resolvesAny(page: Page, message: string): Promise<boolean> {
+  const m = STRICT_RE.exec(message);
+  for (const [, aka] of (m?.[3] ?? '').matchAll(AKA_RE)) {
+    const loc = aka ? locatorFromAka(page, aka) : null;
+    if (loc && (await loc.count().catch(() => 0)) > 0) return true;
+  }
+  return false;
 }
 
 export async function explainStrictModeError(page: Page, message: string): Promise<StrictCandidate[] | null> {
@@ -123,9 +132,26 @@ export function renderStrictReport(candidates: StrictCandidate[]): string {
 
 /** Attach the explanation to the test when a strict-mode error occurred. */
 export async function attachStrictModeExplanation(page: Page, testInfo: TestInfo): Promise<void> {
+  await attachStrictModeExplanationFromPages([page], testInfo);
+}
+
+/**
+ * The same, for a test that may have several pages: the error does not say which page the
+ * locator ran on, so the report comes from the first open page where a candidate still
+ * resolves, or from the first open page when none does.
+ * Internal: the fixture calls it with every page of the test's context.
+ */
+export async function attachStrictModeExplanationFromPages(pages: Page[], testInfo: TestInfo): Promise<void> {
   const err = testInfo.errors.find((e) => e.message && STRICT_RE.test(e.message));
   if (!err?.message) return;
-  if (page.isClosed()) return;
+  const open = pages.filter((p) => !p.isClosed());
+  // Choose with count(), which does not wait: explaining on a page where the candidates do
+  // not exist waits in boundingBox() until the teardown runs out of time.
+  let page = open[0];
+  for (const p of open) {
+    if (await resolvesAny(p, err.message)) { page = p; break; }
+  }
+  if (!page) return;
   const candidates = await explainStrictModeError(page, err.message).catch(() => null);
   if (!candidates || candidates.length === 0) return;
   const body = renderStrictReport(candidates);
