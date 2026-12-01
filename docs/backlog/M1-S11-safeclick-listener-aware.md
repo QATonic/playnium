@@ -90,7 +90,8 @@ The option keeps its name; renaming it is a separate API decision.
    unit test loads with `node:vm` (test code; `src` evaluates nothing).
 8. **P-7** (≤ 30 ms over a plain click) was already breached before this story (~51 ms);
    the new version is ~53 ms after folding the handler check and counter snapshot into one
-   round trip. Recorded in `performance.md` for X-S03.
+   round trip. Recorded in `performance.md`; the human accepted the breach until X-S03
+   (2026-12-01).
 
 ## Out of scope
 

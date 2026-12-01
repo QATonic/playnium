@@ -63,4 +63,4 @@ Paste the table into the PR when a story touches `initScript.ts`, `safeClick.ts`
   median of 36–41 ms and `safeClick` 89 ms (old) / 95 ms (new), i.e. ~50 ms of overhead
   against a 30 ms budget. The cost is round trips (one probe, the click, the reaction wait);
   the new version does the handler check and the counter snapshot in one. X-S03's bench
-  should own this number.
+  should own this number. **Accepted by the human on 2026-12-01 until X-S03** (M1-S11 review).
