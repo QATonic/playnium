@@ -36,7 +36,6 @@ lands. This section shrinks as they ship.
 |---|---|---|
 | `gotoReady` waits the full `hydrationTimeout` (10 s) on pages that have `#app`/`#root` but no React/Vue (Vite vanilla, Svelte, Preact, Solid), then falls back silently. | Use the `data-playnium-ready` contract or `readySignal`, or lower `hydrationTimeout`. | M1-S13 |
 | `test.use({ playnium: {...} })` in a file replaces the whole config-level `playnium` object, so `auth` and `appIdle.ignore` from the config disappear for that file. | Repeat every `playnium` setting in the file-level `test.use`, or keep them all in the config. | M1-S14 |
-| Importing `test` from here launches a browser and opens a page for every test, including API-only tests. | Import `test` for API-only specs from `@playwright/test`. | M1-S15 |
 | `playnium.auth` writes live cookies to `.playnium/auth/`, but nothing reads that file. | Keep `.playnium/` gitignored and out of CI caches and artifacts. | M1-S16 |
 | React/Vue detection has no eval against a real React or Vue app yet. | Prefer the `data-playnium-ready` contract where you can. | X-S06 |
 
@@ -170,6 +169,13 @@ view, or a second toast. **When a test fails with that error, Playnium attaches
 `playnium-strict-mode.md`** listing each candidate with: visible?, in viewport?,
 bounding box, nearest scoping ancestor (`data-testid`, `id`, landmark role), and a
 suggested scoped locator. Disable with `test.use({ playnium: { explainStrictMode: false } })`.
+
+It covers every page of the test's context, including ones opened with `context.newPage()`,
+and reports on the first page where a candidate still resolves. When two pages both show
+the candidates, that is the first one opened, even if the violation happened on the other.
+When no page shows them any more (the test navigated after the error), they are listed
+without details. Pages from a context you create yourself with `browser.newContext()` are
+not covered.
 
 Limits: candidates are re-resolved from the `aka` locators Playwright prints; if a
 candidate has no `aka`, it is listed without details.
@@ -392,7 +398,21 @@ there (M1-S14 will merge them).
 
 ## What runs in your page
 
-`@playnium/fixtures` injects one script with `addInitScript`. It runs in the page's main
+`@playnium/fixtures` injects one script with `addInitScript`, on the test's `context`
+when it is created: every page of that context gets it, the `page` fixture's and any from
+`context.newPage()`. A test that uses nothing that needs a browser (no `page`, `context`,
+`browser`, `appIdle` or `gotoReady`; an API-only test that uses `request`) launches none.
+
+- A context you create with `browser.newContext()` is yours: call `installPlaynium(page)`
+  on it.
+- A `context` override of your own that asks for `context` runs after Playnium's, so its
+  init scripts run after ours.
+- A `context` override that builds its own context instead (a persistent context for an
+  extension, say) bypasses Playnium's. The `page` fixture's page is then instrumented
+  when the test starts, and the explainer still runs; other pages of that context need
+  `installPlaynium(page)`.
+
+The script runs in the page's main
 world, next to your app's code, so it is built to stay out of the way:
 
 - It exposes a single frozen object, `window.__playnium`, holding functions and a version

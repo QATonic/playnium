@@ -11,7 +11,8 @@ import { applyAkaChain, parseAkaChain } from './akaParser.js';
  * candidate, and attaches a report: visible?, in viewport?, bounding box, nearest
  * scoping ancestor, and a suggested scoped locator.
  *
- * Runs as an `auto` fixture; it only does work when a strict-mode error is present.
+ * Runs in the teardown of the `context` fixture (or of `page`, when a user's `context`
+ * override bypasses ours); it only does work when a strict-mode error is present.
  */
 
 const STRICT_RE = /strict mode violation: (.+?) resolved to (\d+) elements:([\s\S]*)/;
@@ -43,6 +44,20 @@ function locatorFromAka(page: Page, aka: string): Locator | null {
     return null;
   }
 }
+
+const akasOf = (message: string): string[] =>
+  [...(STRICT_RE.exec(message)?.[3] ?? '').matchAll(AKA_RE)].map((x) => x[1]!).filter(Boolean);
+
+async function resolvesAny(page: Page, message: string): Promise<boolean> {
+  for (const aka of akasOf(message)) {
+    const loc = locatorFromAka(page, aka);
+    if (loc && (await loc.count().catch(() => 0)) > 0) return true;
+  }
+  return false;
+}
+
+const listCandidates = (message: string): StrictCandidate[] =>
+  akasOf(message).map((aka) => ({ aka, visible: null, inViewport: null, box: null, scope: null, suggestion: null }));
 
 export async function explainStrictModeError(page: Page, message: string): Promise<StrictCandidate[] | null> {
   const m = STRICT_RE.exec(message);
@@ -123,12 +138,31 @@ export function renderStrictReport(candidates: StrictCandidate[]): string {
 
 /** Attach the explanation to the test when a strict-mode error occurred. */
 export async function attachStrictModeExplanation(page: Page, testInfo: TestInfo): Promise<void> {
+  await attachStrictModeExplanationFromPages([page], testInfo);
+}
+
+/**
+ * The same, for a test that may have several pages: the error does not say which page the
+ * locator ran on, so the report comes from the first open page where a candidate still
+ * resolves. When none does (the page navigated or re-rendered after the error), the
+ * candidates are listed without details.
+ * Internal: the fixture calls it with every page of the test's context.
+ */
+export async function attachStrictModeExplanationFromPages(pages: Page[], testInfo: TestInfo): Promise<void> {
   const err = testInfo.errors.find((e) => e.message && STRICT_RE.test(e.message));
   if (!err?.message) return;
-  if (page.isClosed()) return;
-  const candidates = await explainStrictModeError(page, err.message).catch(() => null);
+  const open = pages.filter((p) => !p.isClosed());
+  if (open.length === 0) return;
+  // Choose with count(), which does not wait. Explaining on a page where the candidates do
+  // not exist would wait in boundingBox() until the teardown runs out of time.
+  let page: Page | undefined;
+  for (const p of open) {
+    if (await resolvesAny(p, err.message)) { page = p; break; }
+  }
+  const candidates = page ? await explainStrictModeError(page, err.message).catch(() => null) : listCandidates(err.message);
   if (!candidates || candidates.length === 0) return;
-  const body = renderStrictReport(candidates);
+  let body = renderStrictReport(candidates);
+  if (!page) body += '\nNone of the candidates is on the page any more (it navigated or re-rendered after the error), so they are listed without details.\n';
   // Write to the test's output dir so it sits next to trace.zip and error-context.md.
   const file = testInfo.outputPath('playnium-strict-mode.md');
   await writeFile(file, body, 'utf8').catch(() => undefined);
