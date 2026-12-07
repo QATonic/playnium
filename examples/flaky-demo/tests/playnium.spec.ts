@@ -171,7 +171,8 @@ for (const [fw, detector] of [['next', 'react'], ['nuxt', 'vue']] as const) {
     expect(sinceLoad).toBeGreaterThanOrEqual(1500);
     const notes = gotoReadyNotes(testInfo);
     expect(notes).toHaveLength(1);
-    expect(notes[0]!.description).toContain(`${detector}: no hydration within 1500 ms on /fingerprint`);
+    expect(notes[0]!.description).toContain(`${detector}: no hydration within 1500 ms (fingerprint: `);
+    expect(notes[0]!.description).not.toContain('/fingerprint'); // no URL: paths can carry tokens
   });
 
   test(`fingerprint: a ${fw} page that hydrates is reported as ${detector} (M1-S13)`, async ({ gotoReady }, testInfo) => {

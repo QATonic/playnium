@@ -1,4 +1,4 @@
-import { test, type Page } from '@playwright/test';
+import { errors, test, type Page } from '@playwright/test';
 import { appIdle, type AppIdleOptions } from './appIdle.js';
 import { FRAMEWORK_STATE } from './frameworkState.js';
 
@@ -46,7 +46,8 @@ type FrameworkState =
   | { status: 'none' };
 
 // Page-side expressions over the shared rule. Strings, so the rule ships as one source that
-// the unit tests also load; Playwright evaluates them in the page.
+// the unit tests also load; Playwright evaluates them in the page. Both are compile-time
+// constants: nothing known only at runtime (a URL, an option) may ever be interpolated here.
 const STATE = `(${FRAMEWORK_STATE})(document, window)`;
 const SETTLED = `(function () { var s = ${STATE}; return s.status === 'waiting' ? false : s; })()`;
 
@@ -64,44 +65,47 @@ export async function gotoReady(page: Page, url: string, options: GotoReadyOptio
   }
 
   const started = Date.now();
-  // Resolves once hydration is done or there is nothing to wait for. Only this wait is allowed
-  // to time out into the fallback: an appIdle timeout below still fails the call, as before.
-  const settled = (timeout: number): Promise<FrameworkState | 'timeout'> =>
+  // Resolves once hydration is done or there is nothing to wait for. Only this wait falls
+  // into the fallback: an appIdle timeout below still fails the call, as before. Running out
+  // of time is 'timeout'; anything else (the page navigated or closed mid-wait) is 'gone',
+  // which falls back the same way but claims nothing about hydration.
+  const settled = (timeout: number): Promise<FrameworkState | 'timeout' | 'gone'> =>
     page
       .waitForFunction(SETTLED, undefined, { timeout, polling: 50 })
       .then((h) => h.jsonValue() as Promise<FrameworkState>)
-      .catch(() => 'timeout' as const);
+      .catch((error: unknown) => (error instanceof errors.TimeoutError ? 'timeout' as const : 'gone' as const));
 
   let state = await settled(opts.hydrationTimeout);
-  if (state !== 'timeout' && state.status === 'none') {
+  if (typeof state !== 'string' && state.status === 'none') {
     await appIdle(page, opts.appIdle);
     // With waitUntil 'commit' the markup may not have been there at the first look: check
-    // once more now that the page is quiet, and wait out the rest only if a fingerprint showed up.
-    state = (await page.evaluate(STATE)) as FrameworkState;
+    // once more now that the page is quiet, and wait out the rest only if a fingerprint showed
+    // up. A client-side redirect right after load can destroy the context under this read;
+    // that page has nothing to wait for, as before this check existed.
+    state = (await page.evaluate(STATE).catch(() => ({ status: 'none' }))) as FrameworkState;
     if (state.status === 'waiting') state = await settled(Math.max(1, opts.hydrationTimeout - (Date.now() - started)));
-    if (state !== 'timeout' && state.status === 'none') return 'appIdle';
+    if (typeof state !== 'string' && state.status === 'none') return 'appIdle';
   }
-  if (state === 'timeout') {
-    // Waited the whole hydrationTimeout on a framework that never hydrated (or the page went
-    // away). Say so in the test report rather than falling back silently.
-    await annotateFallback(page, opts.hydrationTimeout);
+  if (typeof state === 'string') {
+    // Waited the whole hydrationTimeout on a framework that never hydrated: say so in the test
+    // report rather than falling back silently.
+    if (state === 'timeout') await annotateFallback(page, opts.hydrationTimeout);
     await appIdle(page, opts.appIdle);
     return 'appIdle:after-hydration-timeout';
   }
-  return `hydrated:${(state as { detector: string }).detector}`;
+  return `hydrated:${state.detector}`;
 }
 
 async function annotateFallback(page: Page, hydrationTimeout: number): Promise<void> {
   const state = (await page.evaluate(STATE).catch(() => null)) as FrameworkState | null;
   const detector = state && state.status === 'waiting' ? state.detector : 'hydration';
   const fingerprint = state && state.status === 'waiting' ? ` (fingerprint: ${state.fingerprint})` : '';
-  let where = '';
-  try { where = ` on ${new URL(page.url()).pathname}`; } catch { /* about:blank and friends */ }
   try {
-    // Only the path: query strings carry tokens often enough that we never store them.
+    // No URL: query strings and paths (/reset/<token>, magic links) carry secrets often
+    // enough that annotations, which reports and CI artifacts keep, never get one.
     test.info().annotations.push({
       type: 'playnium:gotoReady',
-      description: `${detector}: no hydration within ${hydrationTimeout} ms${where}${fingerprint}; fell back to appIdle`,
+      description: `${detector}: no hydration within ${hydrationTimeout} ms${fingerprint}; fell back to appIdle`,
     });
   } catch {
     // Called outside a running test (a script, a global setup): nothing to annotate.

@@ -57,37 +57,54 @@ function frameworkState(d, w) {
     return false;
   };
 
-  // 2. React: fiber or container keys on a root or one of its first 200 descendants.
-  var REACT = ['__reactFiber$', '__reactContainer$'];
-  if (hasKey(d, ['__reactContainer$'])) return { status: 'ready', detector: 'react' };
-  for (var r = 0; r < roots.length; r++) {
-    if (hasKey(roots[r], REACT)) return { status: 'ready', detector: 'react' };
-    var all = typeof roots[r].querySelectorAll === 'function' ? roots[r].querySelectorAll('*') : [];
-    for (var n = 0; n < all.length && n < 200; n++) {
-      if (hasKey(all[n], REACT)) return { status: 'ready', detector: 'react' };
-    }
-  }
-
-  // 3. Vue: __vue_app__ on a root, unless nuxt-delay-hydration is still holding it back.
+  // Server-rendered payloads say which framework owns the page before any JS has run. When
+  // one is there, only that framework's own root counts: a React widget in a body child must
+  // not read as "the Next app hydrated", nor stand in for a Nuxt app at all.
+  var nextFp = w.__NEXT_DATA__ || d.getElementById('__NEXT_DATA__') ? '__NEXT_DATA__' : w.__next_f ? 'self.__next_f' : null;
   var delay = w._$delayHydration;
   var delayPending = !!(delay && typeof delay.then === 'function' && !delay.__playniumDone);
   if (delayPending && !delay.__playniumWatched) {
     delay.__playniumWatched = true;
     delay.then(function () { delay.__playniumDone = true; }, function () { delay.__playniumDone = true; });
   }
-  for (var v = 0; v < roots.length; v++) {
-    if (roots[v].__vue_app__) {
-      return delayPending
-        ? { status: 'waiting', detector: 'vue', fingerprint: 'nuxt-delay-hydration' }
-        : { status: 'ready', detector: 'vue' };
+  var nuxtFp = w.__NUXT__ ? '__NUXT__' : d.getElementById('__NUXT_DATA__') ? '__NUXT_DATA__' : delayPending ? 'nuxt-delay-hydration' : null;
+
+  // 2. React: fiber or container keys on a root or one of its first 200 descendants. On a
+  //    Next page: #__next and its subtree, or the document itself (the App Router hydrates
+  //    <html>), never other body children.
+  var REACT = ['__reactFiber$', '__reactContainer$'];
+  if (!nuxtFp) {
+    if (hasKey(d, ['__reactContainer$'])) return { status: 'ready', detector: 'react' };
+    var reactRoots = roots;
+    if (nextFp) {
+      reactRoots = [];
+      var nextRoot = d.getElementById('__next');
+      if (nextRoot) reactRoots.push(nextRoot);
+      if (d.documentElement && hasKey(d.documentElement, REACT)) return { status: 'ready', detector: 'react' };
+      if (d.body && hasKey(d.body, REACT)) return { status: 'ready', detector: 'react' };
+    }
+    for (var r = 0; r < reactRoots.length; r++) {
+      if (hasKey(reactRoots[r], REACT)) return { status: 'ready', detector: 'react' };
+      var all = typeof reactRoots[r].querySelectorAll === 'function' ? reactRoots[r].querySelectorAll('*') : [];
+      for (var n = 0; n < all.length && n < 200; n++) {
+        if (hasKey(all[n], REACT)) return { status: 'ready', detector: 'react' };
+      }
+    }
+  }
+
+  // 3. Vue: __vue_app__ on a root, unless nuxt-delay-hydration is still holding it back.
+  if (!nextFp) {
+    for (var v = 0; v < roots.length; v++) {
+      if (roots[v].__vue_app__) {
+        return delayPending
+          ? { status: 'waiting', detector: 'vue', fingerprint: 'nuxt-delay-hydration' }
+          : { status: 'ready', detector: 'vue' };
+      }
     }
   }
 
   // 4. Fingerprints of a framework that has not hydrated yet.
-  if (w.__NEXT_DATA__ || d.getElementById('__NEXT_DATA__')) return { status: 'waiting', detector: 'react', fingerprint: '__NEXT_DATA__' };
-  if (w.__next_f) return { status: 'waiting', detector: 'react', fingerprint: 'self.__next_f' };
-  if (w.__NUXT__) return { status: 'waiting', detector: 'vue', fingerprint: '__NUXT__' };
-  if (d.getElementById('__NUXT_DATA__')) return { status: 'waiting', detector: 'vue', fingerprint: '__NUXT_DATA__' };
-  if (delayPending) return { status: 'waiting', detector: 'vue', fingerprint: 'nuxt-delay-hydration' };
+  if (nextFp) return { status: 'waiting', detector: 'react', fingerprint: nextFp };
+  if (nuxtFp) return { status: 'waiting', detector: 'vue', fingerprint: nuxtFp };
   return { status: 'none' };
 }`;

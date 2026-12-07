@@ -75,6 +75,51 @@ test('the explicit attribute wins over fingerprints, both ways', () => {
   assert.deepEqual(frameworkState(ready, { __NUXT__: {} }), { status: 'ready', detector: 'data-attribute' });
 });
 
+test('window.__NEXT_DATA__ and a declared-false attribute on <body> mean "wait"', () => {
+  assert.deepEqual(frameworkState(doc(), { __NEXT_DATA__: {} }), { status: 'waiting', detector: 'react', fingerprint: '__NEXT_DATA__' });
+  assert.deepEqual(frameworkState(doc({ body: node({ attrs: { 'data-playnium-ready': 'false' } }) }), {}),
+    { status: 'waiting', detector: 'data-attribute', fingerprint: 'data-playnium-ready="false"' });
+});
+
+test('on a Next page only its own root counts: a React widget elsewhere is not the app', () => {
+  const widget = node({ __reactContainer$w: {} });
+  const next = node({ descendants: [node()] });
+  const page = doc({ ids: { __next: next, __NEXT_DATA__: node() }, body: node({ children: [next, widget] }) });
+  assert.deepEqual(frameworkState(page, {}), { status: 'waiting', detector: 'react', fingerprint: '__NEXT_DATA__' });
+  // The app hydrates: a fiber key appears under #__next.
+  const hydrated = node({ descendants: [node({ __reactFiber$a: {} })] });
+  const after = doc({ ids: { __next: hydrated, __NEXT_DATA__: node() }, body: node({ children: [hydrated, widget] }) });
+  assert.deepEqual(frameworkState(after, {}), { status: 'ready', detector: 'react' });
+  // App Router: no #__next, React hydrates <html> itself.
+  assert.deepEqual(frameworkState(doc({ html: node({ __reactFiber$h: {} }) }), { __next_f: [] }), { status: 'ready', detector: 'react' });
+});
+
+test('on a Nuxt page React keys are ignored until Vue mounts', () => {
+  const widget = node({ __reactContainer$w: {} });
+  const nuxt = node();
+  const page = doc({ ids: { __nuxt: nuxt }, body: node({ children: [nuxt, widget] }) });
+  assert.deepEqual(frameworkState(page, { __NUXT__: {} }), { status: 'waiting', detector: 'vue', fingerprint: '__NUXT__' });
+  nuxt.__vue_app__ = {};
+  assert.deepEqual(frameworkState(page, { __NUXT__: {} }), { status: 'ready', detector: 'vue' });
+});
+
+test('a rejected nuxt-delay-hydration promise releases the app too', async () => {
+  const delay = Promise.reject(new Error('lazy chunk failed'));
+  const w = { _$delayHydration: delay };
+  const d = doc({ ids: { __nuxt: node({ __vue_app__: {} }) } });
+  assert.equal(frameworkState(d, w).status, 'waiting');
+  await delay.catch(() => {});
+  await Promise.resolve();
+  assert.deepEqual(frameworkState(d, w), { status: 'ready', detector: 'vue' });
+});
+
+test('scan caps: 20 body children, 200 descendants per root', () => {
+  const late = Array.from({ length: 20 }, () => node());
+  assert.deepEqual(frameworkState(doc({ body: node({ children: [...late, node({ __reactContainer$x: {} })] }) }), {}), { status: 'none' });
+  const deep = [...Array.from({ length: 200 }, () => node()), node({ __reactFiber$x: {} })];
+  assert.deepEqual(frameworkState(doc({ ids: { root: node({ descendants: deep }) }, body: node({ children: [] }) }), {}), { status: 'none' });
+});
+
 test('odd nodes never throw', () => {
   const hostile = new Proxy({}, { ownKeys: () => { throw new Error('no'); } });
   assert.deepEqual(frameworkState(doc({ ids: { root: hostile as Node } }), {}), { status: 'none' });
