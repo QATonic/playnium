@@ -3,7 +3,7 @@ id: M1-S13
 title: gotoReady — detect frameworks by fingerprint, not by element id; warn on fallback
 module: 1
 epic: readiness
-status: in-progress
+status: review
 size: S
 agent: fixture-author
 blocked-by: []
