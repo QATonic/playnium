@@ -8,7 +8,7 @@
 //  3. .playnium/auth is empty after the run: the auth session never touches disk (M1-S16).
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 
-const MIN_PASSED = 46;
+const MIN_PASSED = 52;
 const MIN_REASON_CHECKS = 6; // one per naive case, plus the api-only guard; raise it when you add one
 
 const summary = JSON.parse(readFileSync(new URL('../playnium-report/summary.json', import.meta.url), 'utf8'));

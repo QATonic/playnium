@@ -34,7 +34,6 @@ lands. This section shrinks as they ship.
 
 | issue | workaround today | story |
 |---|---|---|
-| `gotoReady` waits the full `hydrationTimeout` (10 s) on pages that have `#app`/`#root` but no React/Vue (Vite vanilla, Svelte, Preact, Solid), then falls back silently. | Use the `data-playnium-ready` contract or `readySignal`, or lower `hydrationTimeout`. | M1-S13 |
 | `test.use({ playnium: {...} })` in a file replaces the whole config-level `playnium` object, so `auth` and `appIdle.ignore` from the config disappear for that file. | Repeat every `playnium` setting in the file-level `test.use`, or keep them all in the config. | M1-S14 |
 | React/Vue detection has no eval against a real React or Vue app yet. | Prefer the `data-playnium-ready` contract where you can. | X-S06 |
 
@@ -81,9 +80,185 @@ Detection order:
    `data-playnium-ready="false"`) and flip it to `"true"` from your post-hydration
    hook. If the attribute is declared, `gotoReady` waits for it; if absent, the page
    has not opted in and detection continues.
-3. React / Next.js — a node under `#__next` / `#root` carries a `__reactFiber$` key.
-4. Vue / Nuxt — `#__nuxt` / `#app` has `__vue_app__`; honors `nuxt-delay-hydration`.
+3. React / Next.js — a mount point or one of its first 200 descendants carries a
+   `__reactFiber# @playnium/fixtures
+
+Readiness fixtures for Playwright. They fix the four flakiness traps that Playwright's
+auto-waiting cannot see: application-level pending work, SSR hydration dead-clicks,
+`networkidle` that never settles, and ambiguous locators on SPAs.
+
+Playnium improves Playwright. It never replaces or patches it — everything here is
+built on `test.extend()`, `addInitScript`, and public `Page`/`Locator` APIs.
+
+## Install
+
+```bash
+npm i -D @playnium/fixtures
+```
+
+```ts
+// tests/example.spec.ts
+import { test, expect } from '@playnium/fixtures';
+
+test('product details', async ({ page, gotoReady, safeClick, appIdle }) => {
+  await gotoReady('/products/42');                                   // interactive, not just painted
+  await safeClick(page.getByRole('button', { name: 'Show specs' })); // waits for a handler, clicks once
+  await appIdle();                                                   // the app's own requests are done
+  await expect(page.getByRole('table', { name: 'Specifications' })).toBeVisible();
+});
+```
+
+Already have your own `test.extend()`? Compose with `mergeTests` from `@playwright/test`.
+
+## Known issues (CTO review, 2026-11-30)
+
+Found and reproduced on `main`; each has a story in `docs/backlog/` and a workaround until it
+lands. This section shrinks as they ship.
+
+| issue | workaround today | story |
+|---|---|---|
+| `test.use({ playnium: {...} })` in a file replaces the whole config-level `playnium` object, so `auth` and `appIdle.ignore` from the config disappear for that file. | Repeat every `playnium` setting in the file-level `test.use`, or keep them all in the config. | M1-S14 |
+| React/Vue detection has no eval against a real React or Vue app yet. | Prefer the `data-playnium-ready` contract where you can. | X-S06 |
+
+## Fixtures
+
+### `appIdle(options?)`
+
+**Problem.** `waitForLoadState('networkidle')` requires 500 ms with zero connections.
+Apps with websockets, SSE, polling, or analytics beacons never get there, so it times
+out. **`appIdle` waits for the app's own fetch/XHR to finish and the DOM to go quiet.**
+
+| option | default | meaning |
+|---|---|---|
+| `quietMs` | `250` | no pending requests and no DOM mutations for this long |
+| `timeout` | `15000` | hard limit |
+| `ignore` | `[]` | RegExp sources for URLs to ignore (analytics, heartbeats); matched against the URL without its query string or fragment |
+| `longLivedMs` | `15000` | a request open longer than this is a stream, not pending work |
+| `waitForDom` | `true` | also require DOM mutations to settle |
+
+Limits: only sees `fetch` and `XMLHttpRequest` issued by the page. `EventSource`,
+`WebSocket`, `<img>`/`<script>` loads, and service-worker fetches are not counted —
+by design, since those are the connections that break `networkidle`.
+
+`ignore` patterns reach the page with the `appIdle()` call and apply to requests already
+in flight as well, so a long-poll or stream the page opened during load is dropped at once;
+its end later does not count as activity. Patterns replace the previous ones, but a request
+already dropped is not tracked again if a later call stops ignoring it.
+
+URLs are kept only up to the first `?` or `#` (and without `user:password@`), so tokens in query strings never reach
+`pendingRequests()` or a failure message. An `ignore` pattern that relied on a query
+parameter (`'[?&]poll=1'`) no longer matches; match on the path instead.
+
+### `gotoReady(url, options?)`
+
+**Problem.** SSR renders an enabled button before its listener attaches. Playwright's
+auto-wait sees an actionable element, clicks it, and nothing happens (see the
+"Hydration" section of Playwright's navigation docs). There is no DOM event for
+"listeners attached". **`gotoReady` navigates, then waits for the framework's
+hydration fingerprint or your explicit signal.** Returns which detector fired.
+
+Detection order:
+1. `readySignal` — a selector that must become visible, or a page-side predicate.
+2. The explicit contract: server-render `<html data-hydrated="false">` (or
+   `data-playnium-ready="false"`) and flip it to `"true"` from your post-hydration
+   hook. If the attribute is declared, `gotoReady` waits for it; if absent, the page
+   has not opted in and detection continues.
+ / `__reactContainer# @playnium/fixtures
+
+Readiness fixtures for Playwright. They fix the four flakiness traps that Playwright's
+auto-waiting cannot see: application-level pending work, SSR hydration dead-clicks,
+`networkidle` that never settles, and ambiguous locators on SPAs.
+
+Playnium improves Playwright. It never replaces or patches it — everything here is
+built on `test.extend()`, `addInitScript`, and public `Page`/`Locator` APIs.
+
+## Install
+
+```bash
+npm i -D @playnium/fixtures
+```
+
+```ts
+// tests/example.spec.ts
+import { test, expect } from '@playnium/fixtures';
+
+test('product details', async ({ page, gotoReady, safeClick, appIdle }) => {
+  await gotoReady('/products/42');                                   // interactive, not just painted
+  await safeClick(page.getByRole('button', { name: 'Show specs' })); // waits for a handler, clicks once
+  await appIdle();                                                   // the app's own requests are done
+  await expect(page.getByRole('table', { name: 'Specifications' })).toBeVisible();
+});
+```
+
+Already have your own `test.extend()`? Compose with `mergeTests` from `@playwright/test`.
+
+## Known issues (CTO review, 2026-11-30)
+
+Found and reproduced on `main`; each has a story in `docs/backlog/` and a workaround until it
+lands. This section shrinks as they ship.
+
+| issue | workaround today | story |
+|---|---|---|
+| `test.use({ playnium: {...} })` in a file replaces the whole config-level `playnium` object, so `auth` and `appIdle.ignore` from the config disappear for that file. | Repeat every `playnium` setting in the file-level `test.use`, or keep them all in the config. | M1-S14 |
+| React/Vue detection has no eval against a real React or Vue app yet. | Prefer the `data-playnium-ready` contract where you can. | X-S06 |
+
+## Fixtures
+
+### `appIdle(options?)`
+
+**Problem.** `waitForLoadState('networkidle')` requires 500 ms with zero connections.
+Apps with websockets, SSE, polling, or analytics beacons never get there, so it times
+out. **`appIdle` waits for the app's own fetch/XHR to finish and the DOM to go quiet.**
+
+| option | default | meaning |
+|---|---|---|
+| `quietMs` | `250` | no pending requests and no DOM mutations for this long |
+| `timeout` | `15000` | hard limit |
+| `ignore` | `[]` | RegExp sources for URLs to ignore (analytics, heartbeats); matched against the URL without its query string or fragment |
+| `longLivedMs` | `15000` | a request open longer than this is a stream, not pending work |
+| `waitForDom` | `true` | also require DOM mutations to settle |
+
+Limits: only sees `fetch` and `XMLHttpRequest` issued by the page. `EventSource`,
+`WebSocket`, `<img>`/`<script>` loads, and service-worker fetches are not counted —
+by design, since those are the connections that break `networkidle`.
+
+`ignore` patterns reach the page with the `appIdle()` call and apply to requests already
+in flight as well, so a long-poll or stream the page opened during load is dropped at once;
+its end later does not count as activity. Patterns replace the previous ones, but a request
+already dropped is not tracked again if a later call stops ignoring it.
+
+URLs are kept only up to the first `?` or `#` (and without `user:password@`), so tokens in query strings never reach
+`pendingRequests()` or a failure message. An `ignore` pattern that relied on a query
+parameter (`'[?&]poll=1'`) no longer matches; match on the path instead.
+
+### `gotoReady(url, options?)`
+
+**Problem.** SSR renders an enabled button before its listener attaches. Playwright's
+auto-wait sees an actionable element, clicks it, and nothing happens (see the
+"Hydration" section of Playwright's navigation docs). There is no DOM event for
+"listeners attached". **`gotoReady` navigates, then waits for the framework's
+hydration fingerprint or your explicit signal.** Returns which detector fired.
+
+Detection order:
+1. `readySignal` — a selector that must become visible, or a page-side predicate.
+2. The explicit contract: server-render `<html data-hydrated="false">` (or
+   `data-playnium-ready="false"`) and flip it to `"true"` from your post-hydration
+   hook. If the attribute is declared, `gotoReady` waits for it; if absent, the page
+   has not opted in and detection continues.
+ key.
+4. Vue / Nuxt — a mount point has `__vue_app__`; honors `nuxt-delay-hydration`.
 5. Fallback — `appIdle` quiet window.
+
+A framework counts as present only on a **fingerprint** it leaves: React keys, Next's
+`__NEXT_DATA__` or `self.__next_f`, Vue's `__vue_app__`, Nuxt's `__NUXT__`,
+`__NUXT_DATA__` or delay-hydration promise. Element ids (`#__next`, `#root`, `#__nuxt`,
+`#app`, plus `<html>`, `<body>` and its first 20 children) are only where to look. A page
+with no fingerprint gets `appIdle` and returns `'appIdle'` without waiting for
+`hydrationTimeout`. A page with a fingerprint is waited on; if it has not hydrated within
+`hydrationTimeout`, `gotoReady` falls back to `appIdle`, returns
+`'appIdle:after-hydration-timeout'` and adds a `playnium:gotoReady` annotation to the test,
+e.g. `react: no hydration within 10000 ms on /checkout (fingerprint: __NEXT_DATA__); fell back
+to appIdle` (the path only, never the query string). It shows in Playwright's HTML report.
 
 | option | default | meaning |
 |---|---|---|
@@ -95,9 +270,11 @@ Detection order:
 Limits: Svelte/SvelteKit, Solid, Qwik, and Angular have no reliable fingerprint yet —
 use `readySignal` or the data attribute. The React heuristic scans the first 200 nodes
 under the root; a page whose hydrated subtree starts deeper will fall back to `appIdle`.
-The root ids (`#root`, `#__next`, `#app`, `#__nuxt`) are treated as "framework present", so
-a non-framework page that uses one waits the full `hydrationTimeout` before the fallback,
-with no warning (M1-S13). The React detector fires on `__reactContainer$`, which React sets
+A client-rendered React or Vue app (no SSR) leaves no fingerprint until it mounts; with the
+default `waitUntil: 'load'` its module scripts have run by then, but one that mounts after an
+extra request is covered only by `appIdle`, as a framework-less page would be. A `gotoReady`
+called outside a running test (a script, global setup) cannot annotate and just falls back.
+The React detector fires on `__reactContainer$`, which React sets
 when `hydrateRoot()` is called, not when hydration finishes; React replays early clicks,
 but no eval against a real React app proves it yet (X-S06).
 

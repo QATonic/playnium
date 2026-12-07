@@ -85,7 +85,10 @@ object is the **browser-side contract** every helper polls through `page.waitFor
   `longLivedMs`, i.e. streams) and `quietFor() >= quietMs`.
 - `gotoReady` — detector chain: `readySignal` option → `data-playnium-ready`/`data-hydrated`
   attribute → React fiber keys → Vue `__vue_app__` → fall back to `appIdle`. Returns the
-  name of the detector that fired. New frameworks are new entries in this chain.
+  name of the detector that fired. New frameworks are new entries in this chain. The
+  page-side rule is `frameworkState.ts` (a string, unit-tested in `node:vm`): a framework is
+  present only on a fingerprint, never an element id; no fingerprint → `appIdle` at once; a
+  fingerprint that never hydrates → `hydrationTimeout`, then a `playnium:gotoReady` annotation.
 - `safeClick` — poll `handled(el)` (a click-type listener on the composed path up to
   `document`, or a native action; the rule is `handledRule.ts`) for up to
   `reactionMs × attempts`, click exactly once, then report what `counters()` and requests
