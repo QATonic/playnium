@@ -64,6 +64,10 @@ const server = createServer((req, res) => {
     case '/double-submit': return html(page('double-submit.html'));
     case '/busy-dead': return html(page('busy-dead.html'));
     case '/long-poll': return html(page('long-poll.html'));
+    case '/plain-app': return html(page('plain-app.html').replace('{{id}}', url.searchParams.get('id') === 'root' ? 'root' : 'app'));
+    case '/fingerprint': return html(page('fingerprint.html').replace('{{markup}}', url.searchParams.get('fw') === 'nuxt'
+      ? '<div id="__nuxt"><button>Nuxt app</button></div><script>window.__NUXT__ = {};</script>'
+      : '<div id="__next"><button>Next app</button></div><script id="__NEXT_DATA__" type="application/json">{"page":"/"}</script>'));
     // A long-poll: answered after 30 s, or dropped when the page goes away.
     case '/api/longpoll': {
       const timer = setTimeout(() => json({ events: [] }), 30_000);

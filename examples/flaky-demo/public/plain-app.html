@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Plain app</title>
+<style>body{font:16px system-ui;max-width:640px;margin:40px auto;padding:0 16px}</style></head>
+<body>
+<!-- No framework: a hand-written page that uses the same mount-point id as the Vite, Svelte,
+     Preact and Solid templates (`#app`, or `#root` with ?id=root). gotoReady used to read the
+     id as "Vue/React present" and wait the full hydrationTimeout (M1-S13). -->
+<div id="{{id}}">
+  <h1>Plain app</h1>
+  <button id="go">Nothing to hydrate</button>
+</div>
+</body></html>

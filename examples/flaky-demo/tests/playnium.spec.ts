@@ -146,6 +146,40 @@ test('busy-network: gotoReady falls back to appIdle on a framework-less page', a
   await expect(page.locator('#status')).toHaveText('loaded');
 });
 
+// M1-S13: an id such as #app or #root says where to look, not that a framework is there. Times
+// are measured from the page's own load event, which is where gotoReady's wait starts.
+const msSinceLoad = (page: Page) => page.evaluate(() =>
+  performance.now() - (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).loadEventEnd);
+const gotoReadyNotes = (testInfo: { annotations: { type: string; description?: string }[] }) =>
+  testInfo.annotations.filter((a) => a.type === 'playnium:gotoReady');
+
+for (const id of ['app', 'root']) {
+  test(`plain-app: gotoReady on a framework-less #${id} page returns 'appIdle' without the hydration wait (M1-S13)`, async ({ page, gotoReady }, testInfo) => {
+    const detector = await gotoReady(`/plain-app?id=${id}`);
+    const sinceLoad = await msSinceLoad(page);
+    expect(detector).toBe('appIdle');
+    expect(sinceLoad).toBeLessThan(250 + 1000); // P-9: quietMs + 1 s (was the full 10 s hydrationTimeout)
+    expect(gotoReadyNotes(testInfo)).toEqual([]);
+  });
+}
+
+for (const [fw, detector] of [['next', 'react'], ['nuxt', 'vue']] as const) {
+  test(`fingerprint: a ${fw} page that never hydrates is waited for, then annotated (M1-S13)`, async ({ page, gotoReady }, testInfo) => {
+    const result = await gotoReady(`/fingerprint?fw=${fw}`, { hydrationTimeout: 1500 });
+    const sinceLoad = await msSinceLoad(page);
+    expect(result).toBe('appIdle:after-hydration-timeout');
+    expect(sinceLoad).toBeGreaterThanOrEqual(1500);
+    const notes = gotoReadyNotes(testInfo);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]!.description).toContain(`${detector}: no hydration within 1500 ms on /fingerprint`);
+  });
+
+  test(`fingerprint: a ${fw} page that hydrates is reported as ${detector} (M1-S13)`, async ({ gotoReady }, testInfo) => {
+    expect(await gotoReady(`/fingerprint?fw=${fw}&hydrate=1`)).toBe(`hydrated:${detector}`);
+    expect(gotoReadyNotes(testInfo)).toEqual([]);
+  });
+}
+
 test('duplicates: scoped locator passes', async ({ page, gotoReady }) => {
   await gotoReady('/duplicates');
   // exact: true — otherwise 'Toolbar' substring-matches 'Mobile toolbar' as well.
