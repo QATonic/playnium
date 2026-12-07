@@ -3,7 +3,7 @@ id: M1-S15
 title: Lazy instrumentation — no browser for tests that do not use a page
 module: 1
 epic: performance
-status: review
+status: done
 size: S
 agent: fixture-author
 blocked-by: []
