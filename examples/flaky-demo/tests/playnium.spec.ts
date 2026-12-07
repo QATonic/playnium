@@ -5,8 +5,9 @@ import { test, expect, pendingRequests, appIdle, installPlaynium } from '@playni
 import { test as plainTest, type APIRequestContext, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const hydrated = (page: Page) => page.evaluate(() => document.documentElement.getAttribute('data-hydrated'));
 // Clicks the demo page counted itself (/double-submit, /busy-dead).
@@ -306,6 +307,15 @@ test('foreign-global: a pre-existing window.__playnium gets one warning and no i
 
 // Unique per worker process and per run, so the server's per-user login counter is ours alone.
 const AUTH_USER = `eval-${process.pid}-${Date.now()}`;
+
+// .playnium/auth as this worker found it, before its login (which runs in a test's setup):
+// name -> mtime. Compared as a snapshot, not against the clock, so coarse mtimes cannot hide a write.
+const AUTH_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', '.playnium', 'auth');
+const authDirSnapshot = (): Map<string, number> => {
+  try { return new Map(readdirSync(AUTH_DIR).map((f) => [f, statSync(join(AUTH_DIR, f)).mtimeMs])); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return new Map(); throw error; }
+};
+const AUTH_DIR_AT_START = authDirSnapshot();
 const loginCount = async (request: APIRequestContext, user: string) =>
   ((await (await request.get('/api/_stats')).json()) as { logins: Record<string, number> }).logins[user] ?? 0;
 
@@ -330,15 +340,12 @@ test.describe('auth: one API login serves every test in the worker', () => {
     });
   }
 
-  test('the session file is owner-only and keyed by role and baseURL hash', async ({}, testInfo) => {
-    const dir = join(dirname(testInfo.config.configFile!), '.playnium', 'auth');
-    const files = readdirSync(dir).filter((f) => /^default-[0-9a-f]{12}\.json$/.test(f));
-    expect(files).toHaveLength(1);
-    const file = join(dir, files[0]!);
-    const state = JSON.parse(readFileSync(file, 'utf8')) as { cookies: Array<{ name: string }> };
-    expect(state.cookies.map((c) => c.name)).toEqual(['session']);
-    // Windows has no owner-only mode bits to check.
-    if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600);
+  test('the session stays in memory: nothing is written under .playnium/auth (M1-S16)', async () => {
+    // Nothing reads a session file yet, so writing one would only leave live cookies on
+    // disk. The fast signal; scripts/check-eval.mjs checks the folder again after the whole
+    // run, which also catches writes in teardown or from other workers.
+    const written = [...authDirSnapshot()].filter(([f, mtime]) => AUTH_DIR_AT_START.get(f) !== mtime).map(([f]) => f);
+    expect(written).toEqual([]);
   });
 
   test.describe('opt out', () => {

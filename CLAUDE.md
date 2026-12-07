@@ -111,7 +111,7 @@ so changes to the init script's shape must stay backward-safe with that assumpti
 `auth.ts` is the one fixture with no browser side: `index.ts` overrides Playwright's
 `storageState` option and, when `playnium.auth.login` is set, returns a session that a
 module-level memo creates once per worker process (keyed by login function, then cache
-file). The session file under `.playnium/auth/` is write-only today. A deliberate-failure
+file path, though nothing is written to disk since M1-S16). A deliberate-failure
 eval case for it must be declared as `test.fail(title, body)`: setup fails before a
 `test.fail()` inside the body can run.
 
@@ -158,7 +158,8 @@ post-condition synchronously so a no-op fixture would fail them. Three Playwrigh
 `summary.json`** and fails on any unexpected outcome or if expected outcomes drop below a
 hard-coded floor (`MIN_PASSED`). It also reads Playwright's JSON report
 (`test-results/eval-report.json`): each naive case declares its expected error with
-`failsWith(/…/)`, and a failure for any other reason fails the eval (`MIN_REASON_CHECKS`). Consequences: the reporter is in the eval's critical path; a naive test
+`failsWith(/…/)`, and a failure for any other reason fails the eval (`MIN_REASON_CHECKS`). It also fails if `.playnium/auth/` is not empty after
+the run (M1-S16: the auth session never touches disk). Consequences: the reporter is in the eval's critical path; a naive test
 that starts passing fails the gate (human decision needed); and the floor in
 `check-eval.mjs` should rise when scenarios are added. Retries are 0 by design.
 

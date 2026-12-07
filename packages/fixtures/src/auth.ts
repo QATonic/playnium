@@ -1,6 +1,6 @@
 import type { APIRequest, APIRequestContext } from '@playwright/test';
 import { createHash } from 'node:crypto';
-import { chmodSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 type StorageState = Awaited<ReturnType<APIRequestContext['storageState']>>;
@@ -53,7 +53,10 @@ export interface WorkerSessionArgs {
   auth: AuthOptions;
   /** Playwright's `playwright.request`. */
   request: APIRequest;
-  /** `.playnium/auth` next to the Playwright config. */
+  /**
+   * `.playnium/auth` next to the Playwright config. Nothing is written there today; the
+   * session's future file path is the memo key, so two baseURLs never share a session.
+   */
   dir: string;
   baseURL: string | undefined;
   ignoreHTTPSErrors: boolean | undefined;
@@ -72,11 +75,11 @@ export function workerSession(args: WorkerSessionArgs): Promise<StorageState> {
   let byFile = sessions.get(args.auth.login);
   if (!byFile) sessions.set(args.auth.login, (byFile = new Map()));
   let session = byFile.get(file);
-  if (!session) byFile.set(file, (session = signIn(args, file)));
+  if (!session) byFile.set(file, (session = signIn(args)));
   return session;
 }
 
-async function signIn(args: WorkerSessionArgs, file: string): Promise<StorageState> {
+async function signIn(args: WorkerSessionArgs): Promise<StorageState> {
   const request = await args.request.newContext({
     baseURL: args.baseURL,
     ignoreHTTPSErrors: args.ignoreHTTPSErrors,
@@ -97,14 +100,8 @@ async function signIn(args: WorkerSessionArgs, file: string): Promise<StorageSta
       'If your app keeps its session outside cookies, return a storage state from login().',
     );
   }
-  // Nothing reads the file yet, so a read-only checkout or a rename that loses a race with
-  // another worker must not fail tests that already have a good session in memory.
-  try {
-    mkdirSync(args.dir, { recursive: true, mode: 0o700 });
-    writeSessionFile(file, state);
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code ?? 'unknown error';
-    console.warn(`[playnium] auth: could not write the session file under ${args.dir} (${code}); continuing with the in-memory session.`);
-  }
+  // The session stays in memory only (M1-S16, docs/security.md T-5). Nothing reads a
+  // session file yet, so writing one would leave live cookies on disk for no behavior.
+  // `writeSessionFile` comes back with the story that adds a reader (M1-S02/S03).
   return state;
 }
