@@ -3,7 +3,7 @@ id: X-S07
 title: Supply chain and first publish — audit, pinned actions, provenance, 0.1.x on npm
 module: X
 epic: security
-status: todo
+status: in-progress
 size: S
 agent: human
 blocked-by: [X-S04, M1-S11]
