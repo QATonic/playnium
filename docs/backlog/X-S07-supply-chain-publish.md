@@ -32,7 +32,7 @@ neither exists. Actions are pinned by tag, not commit SHA. Milestone M-A ("packa
 - [x] No `uses:` line without a 40-char SHA — `grep -rnE '^ *-? *uses:' .github/workflows | grep -v -E '@[0-9a-f]{40} # v'` prints nothing (7 `uses:` lines across both workflows, all pinned)
 - [ ] `npm view @playnium/fixtures` shows the version with a provenance attestation
 - [ ] `SECURITY.md` disclosure address is monitored (human confirms)
-- [ ] `pnpm gate` green
+- [x] `pnpm gate` green — on `story/X-S07`: typecheck, build, unit tests, check-internals, backlog OK, `[eval] PASS — 46 expected outcomes, 0 unexpected, 0 flaky; 6 naive failures matched`. `npm publish --dry-run` per package: 7 files each (`LICENSE`, `README.md`, `dist/*` ×4, `package.json`)
 
 ## Notes
 
@@ -48,7 +48,9 @@ neither exists. Actions are pinned by tag, not commit SHA. Milestone M-A ("packa
   tagged commit; `npm publish --provenance --access public` per package, skipping a version
   already on npm so a re-run completes a partial release. Environment `npm-publish`, no cache.
 - Both `package.json`: `repository` (with `directory`), which npm requires to match for
-  provenance; `LICENSE` copied into each package and listed in `files` (Apache-2.0 §4(a)).
+  provenance; the root `LICENSE` copied into each package and listed in `files`. That file
+  is the Apache-2.0 boilerplate notice with a link, not the full license text; replacing it
+  with the full text (Apache-2.0 §4(a) asks for a copy) is a human call.
 - Deviation: the first publish cannot use trusted publishing, because npm configures it per
   package and the packages do not exist yet. It uses a short-lived granular token in the
   `npm-publish` environment, from CI only, so "no npm token on laptops" still holds.
