@@ -14,7 +14,7 @@ from it. Items marked **D-n** are decisions; **T-n** are threats; open items lin
 | Test process | fixtures | `test.extend`, `page.evaluate`, `page.waitForFunction`, attachments |
 | Test process | reporter | reads `TestCase`/`TestResult`, runs `git rev-parse`, reads env vars, writes files |
 | Disk | reporter | `.playnium/history.jsonl`, `playnium-report/`, (planned) `.playnium/quarantine.json` |
-| Disk | fixtures | nothing (M1-S16; the auth session stays in memory, see T-5) |
+| Disk | fixtures | no secrets: `playnium-strict-mode.md` under `testInfo.outputPath()` (strict-mode explainer); the auth session stays in memory (M1-S16, T-5) |
 | Browser main world | fixtures (M1-S11) | wraps `EventTarget.prototype.add/removeEventListener` (Proxies) to record which nodes have click-type listeners: per node, a `WeakSet` per (type, capture). Listeners are held weakly, never called, read or exposed; `window.__playnium.handled(el)` returns a boolean only |
 | Network | none | no package makes outbound requests. Ever. Telemetry, if added, is opt-in and a separate story with its own review. |
 
@@ -53,8 +53,9 @@ M4-S06 ships.**
 **T-5 Auth session at rest.** `authProvider` (M1-S01) holds a `storageState` with live
 session cookies.
 → Response, **today (M1-S16): nothing is on disk.** The session lives in the worker
-process's memory and dies with it; the auth eval fails if a run writes anything under
-`.playnium/auth/`. We never handle credentials (passwords, TOTP secrets): the user's
+process's memory and dies with it. The eval gate (`check-eval.mjs`) fails if anything
+is under `.playnium/auth/` after a full run, teardowns and every worker included.
+We never handle credentials (passwords, TOTP secrets): the user's
 `login` function closes over its own, so they never pass through Playnium. Login errors
 keep only their first line, because Playwright appends the response body. Traces of
 signed-in tests still contain the cookies; that is Playwright's, and the README says so.

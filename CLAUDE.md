@@ -158,7 +158,8 @@ post-condition synchronously so a no-op fixture would fail them. Three Playwrigh
 `summary.json`** and fails on any unexpected outcome or if expected outcomes drop below a
 hard-coded floor (`MIN_PASSED`). It also reads Playwright's JSON report
 (`test-results/eval-report.json`): each naive case declares its expected error with
-`failsWith(/…/)`, and a failure for any other reason fails the eval (`MIN_REASON_CHECKS`). Consequences: the reporter is in the eval's critical path; a naive test
+`failsWith(/…/)`, and a failure for any other reason fails the eval (`MIN_REASON_CHECKS`). It also fails if `.playnium/auth/` is not empty after
+the run (M1-S16: the auth session never touches disk). Consequences: the reporter is in the eval's critical path; a naive test
 that starts passing fails the gate (human decision needed); and the floor in
 `check-eval.mjs` should rise when scenarios are added. Retries are 0 by design.
 

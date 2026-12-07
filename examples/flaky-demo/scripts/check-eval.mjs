@@ -5,7 +5,8 @@
 //     with (annotation `eval:expected-error`, see naive.spec.ts) matches that pattern. A
 //     test.fail() case passes on any failure; this is what tells the pain point apart from a
 //     broken scenario.
-import { readFileSync } from 'node:fs';
+//  3. .playnium/auth is empty after the run: the auth session never touches disk (M1-S16).
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 
 const MIN_PASSED = 46;
 const MIN_REASON_CHECKS = 6; // one per naive case, plus the api-only guard; raise it when you add one
@@ -40,6 +41,15 @@ for (const spec of specs) {
   }
 }
 if (checked < MIN_REASON_CHECKS) problems.push(`expected at least ${MIN_REASON_CHECKS} failure-reason checks, ran ${checked}`);
+
+// 3. The auth session stays in memory (M1-S16, docs/security.md T-5): after the whole run,
+//    teardowns and every worker included, nothing may sit under .playnium/auth.
+const authDir = new URL('../.playnium/auth/', import.meta.url);
+const authFiles = existsSync(authDir) ? readdirSync(authDir) : [];
+if (authFiles.length) {
+  problems.push(`.playnium/auth must stay empty (the auth session is never written to disk), found: ${authFiles.join(', ')}. ` +
+    'If these are left from a build before M1-S16, they hold live cookies: delete the folder.');
+}
 
 if (problems.length) {
   console.error('[eval] FAIL\n - ' + problems.join('\n - '));
