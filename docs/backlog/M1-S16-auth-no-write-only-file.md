@@ -3,7 +3,7 @@ id: M1-S16
 title: authProvider — stop writing the session file until something reads it
 module: 1
 epic: auth
-status: todo
+status: in-progress
 size: S
 agent: fixture-author
 blocked-by: []
