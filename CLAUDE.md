@@ -111,7 +111,7 @@ so changes to the init script's shape must stay backward-safe with that assumpti
 `auth.ts` is the one fixture with no browser side: `index.ts` overrides Playwright's
 `storageState` option and, when `playnium.auth.login` is set, returns a session that a
 module-level memo creates once per worker process (keyed by login function, then cache
-file). The session file under `.playnium/auth/` is write-only today. A deliberate-failure
+file path, though nothing is written to disk since M1-S16). A deliberate-failure
 eval case for it must be declared as `test.fail(title, body)`: setup fails before a
 `test.fail()` inside the body can run.
 

@@ -36,7 +36,6 @@ lands. This section shrinks as they ship.
 |---|---|---|
 | `gotoReady` waits the full `hydrationTimeout` (10 s) on pages that have `#app`/`#root` but no React/Vue (Vite vanilla, Svelte, Preact, Solid), then falls back silently. | Use the `data-playnium-ready` contract or `readySignal`, or lower `hydrationTimeout`. | M1-S13 |
 | `test.use({ playnium: {...} })` in a file replaces the whole config-level `playnium` object, so `auth` and `appIdle.ignore` from the config disappear for that file. | Repeat every `playnium` setting in the file-level `test.use`, or keep them all in the config. | M1-S14 |
-| `playnium.auth` writes live cookies to `.playnium/auth/`, but nothing reads that file. | Keep `.playnium/` gitignored and out of CI caches and artifacts. | M1-S16 |
 | React/Vue detection has no eval against a real React or Vue app yet. | Prefer the `data-playnium-ready` contract where you can. | X-S06 |
 
 ## Fixtures
@@ -244,13 +243,10 @@ How it behaves:
   own `login`. There is no retry: the worker remembers the failure.
 - If `login` succeeds but leaves no cookies and returns nothing, that is an error too,
   rather than a suite that silently runs signed out.
-- The session is also written to `.playnium/auth/default-<hash of baseURL>.json` next to
-  your Playwright config, readable by the owner only (`0600`). It contains live session
-  cookies and never your password. **Add `.playnium/` to `.gitignore` and keep it out of
-  CI caches and uploaded artifacts.** If the file cannot be written (a read-only checkout,
-  for example) you get one warning and the tests carry on with the session in memory.
-  Nothing reads this file yet, so it will stop being written (M1-S16) until a feature that
-  reuses it exists. Traces of signed-in tests (`trace.zip`) also contain the session.
+- The session lives in the worker's memory only; nothing is written to disk. Your
+  password never passes through Playnium: `login` closes over it. Traces of signed-in
+  tests (`trace.zip`) do contain the session cookies, so treat them as secrets. A
+  `.playnium/auth/` folder left by a pre-release build held live cookies: delete it.
 
 Limits:
 
@@ -259,8 +255,8 @@ Limits:
   never carried over.
 - No cross-origin sign-in. `request` talks to your `baseURL`; a login that redirects
   through an identity provider on another origin needs you to drive it and return the state.
-- The session is not reused across workers or across runs, and the file on disk is not
-  read back yet. An expired session is not detected or renewed (planned).
+- The session is not reused across workers or across runs: each worker logs in once.
+  An expired session is not detected or renewed (planned).
 - One role. Suites that need an admin and a customer in the same run are not covered yet
   (planned).
 - The first test of a worker triggers `login` even if that test never opens a page.
