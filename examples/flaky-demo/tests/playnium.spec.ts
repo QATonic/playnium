@@ -305,7 +305,8 @@ test('foreign-global: a pre-existing window.__playnium gets one warning and no i
 // --- authProvider (M1-S01): sign in once per worker through the API, reuse the session.
 
 // Unique per worker process and per run, so the server's per-user login counter is ours alone.
-const AUTH_USER = `eval-${process.pid}-${Date.now()}`;
+const WORKER_STARTED_AT = Date.now(); // before this worker's login, which runs in a test's setup
+const AUTH_USER = `eval-${process.pid}-${WORKER_STARTED_AT}`;
 const loginCount = async (request: APIRequestContext, user: string) =>
   ((await (await request.get('/api/_stats')).json()) as { logins: Record<string, number> }).logins[user] ?? 0;
 
@@ -330,15 +331,14 @@ test.describe('auth: one API login serves every test in the worker', () => {
     });
   }
 
-  test('the session file is owner-only and keyed by role and baseURL hash', async ({}, testInfo) => {
+  test('the session stays in memory: nothing is written under .playnium/auth (M1-S16)', async ({}, testInfo) => {
+    // Nothing reads a session file yet, so writing one would only leave live cookies on
+    // disk. Files from runs of older versions may still be there; only this run counts.
     const dir = join(dirname(testInfo.config.configFile!), '.playnium', 'auth');
-    const files = readdirSync(dir).filter((f) => /^default-[0-9a-f]{12}\.json$/.test(f));
-    expect(files).toHaveLength(1);
-    const file = join(dir, files[0]!);
-    const state = JSON.parse(readFileSync(file, 'utf8')) as { cookies: Array<{ name: string }> };
-    expect(state.cookies.map((c) => c.name)).toEqual(['session']);
-    // Windows has no owner-only mode bits to check.
-    if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600);
+    let entries: string[] = [];
+    try { entries = readdirSync(dir); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+    const writtenByThisRun = entries.filter((f) => statSync(join(dir, f)).mtimeMs >= WORKER_STARTED_AT);
+    expect(writtenByThisRun).toEqual([]);
   });
 
   test.describe('opt out', () => {
