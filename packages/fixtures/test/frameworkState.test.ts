@@ -1,0 +1,81 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { runInNewContext } from 'node:vm';
+import { FRAMEWORK_STATE } from '../src/frameworkState.js';
+
+// The rule ships as page-side source; load that exact string here (test code only — packages'
+// src never evaluates strings) and drive it with a fake document. M1-S13: ids say where to
+// look, fingerprints say a framework is there.
+type Node = Record<string, unknown> & { children?: Node[]; descendants?: Node[]; attrs?: Record<string, string> };
+type State = { status: string; detector?: string; fingerprint?: string };
+const inPage = runInNewContext(`${FRAMEWORK_STATE}; frameworkState`) as (d: unknown, w: unknown) => State;
+// Copied into this realm: objects built inside the vm context carry its Object prototype.
+const frameworkState = (d: unknown, w: unknown): State => ({ ...inPage(d, w) });
+
+const node = (props: Node = {}): Node => ({
+  hasAttribute: (n: string) => Object.prototype.hasOwnProperty.call(props.attrs ?? {}, n),
+  getAttribute: (n: string) => props.attrs?.[n] ?? null,
+  querySelectorAll: () => props.descendants ?? [],
+  ...props,
+});
+const doc = (opts: { ids?: Record<string, Node>; html?: Node; body?: Node; self?: Node } = {}) => {
+  const body = opts.body ?? node({ children: Object.values(opts.ids ?? {}) });
+  return {
+    ...(opts.self ?? {}),
+    documentElement: opts.html ?? node(),
+    body,
+    getElementById: (id: string) => opts.ids?.[id] ?? null,
+  };
+};
+
+test('a bare #app or #root is not a framework', () => {
+  assert.deepEqual(frameworkState(doc({ ids: { app: node() } }), {}), { status: 'none' });
+  assert.deepEqual(frameworkState(doc({ ids: { root: node({ descendants: [node(), node()] }) } }), {}), { status: 'none' });
+  assert.deepEqual(frameworkState(doc(), {}), { status: 'none' });
+});
+
+test('React keys on a mount point or a descendant mean hydrated, wherever the root is', () => {
+  const fiber = node({ __reactFiber$abc: {} });
+  assert.deepEqual(frameworkState(doc({ ids: { root: node({ descendants: [node(), fiber] }) } }), {}), { status: 'ready', detector: 'react' });
+  assert.deepEqual(frameworkState(doc({ ids: { app: node({ __reactContainer$x: {} }) } }), {}), { status: 'ready', detector: 'react' });
+  // No id at all: a body child carries the key (Vite templates mount anywhere).
+  assert.deepEqual(frameworkState(doc({ body: node({ children: [node({ __reactContainer$y: {} })] }) }), {}), { status: 'ready', detector: 'react' });
+  // App Router hydrates the whole document.
+  assert.deepEqual(frameworkState(doc({ self: { __reactContainer$z: {} } as Node }), {}), { status: 'ready', detector: 'react' });
+});
+
+test('Next fingerprints without React keys mean "wait"', () => {
+  assert.deepEqual(frameworkState(doc({ ids: { __next: node(), __NEXT_DATA__: node() } }), {}),
+    { status: 'waiting', detector: 'react', fingerprint: '__NEXT_DATA__' });
+  assert.deepEqual(frameworkState(doc(), { __next_f: [] }), { status: 'waiting', detector: 'react', fingerprint: 'self.__next_f' });
+});
+
+test('Vue: __vue_app__ means hydrated; Nuxt fingerprints alone mean "wait"', () => {
+  assert.deepEqual(frameworkState(doc({ ids: { app: node({ __vue_app__: {} }) } }), {}), { status: 'ready', detector: 'vue' });
+  assert.deepEqual(frameworkState(doc({ ids: { __nuxt: node() } }), { __NUXT__: {} }), { status: 'waiting', detector: 'vue', fingerprint: '__NUXT__' });
+  assert.deepEqual(frameworkState(doc({ ids: { __NUXT_DATA__: node() } }), {}), { status: 'waiting', detector: 'vue', fingerprint: '__NUXT_DATA__' });
+});
+
+test('nuxt-delay-hydration holds a mounted app back until its promise settles', async () => {
+  let release!: () => void;
+  const delay = new Promise<void>((r) => { release = r; });
+  const w = { _$delayHydration: delay };
+  const d = doc({ ids: { __nuxt: node({ __vue_app__: {} }) } });
+  assert.deepEqual(frameworkState(d, w), { status: 'waiting', detector: 'vue', fingerprint: 'nuxt-delay-hydration' });
+  release();
+  await delay;
+  await Promise.resolve();
+  assert.deepEqual(frameworkState(d, w), { status: 'ready', detector: 'vue' });
+});
+
+test('the explicit attribute wins over fingerprints, both ways', () => {
+  const pending = doc({ html: node({ attrs: { 'data-hydrated': 'false' } }), ids: { root: node({ __reactContainer$x: {} }) } });
+  assert.deepEqual(frameworkState(pending, {}), { status: 'waiting', detector: 'data-attribute', fingerprint: 'data-hydrated="false"' });
+  const ready = doc({ body: node({ attrs: { 'data-playnium-ready': '' } }) });
+  assert.deepEqual(frameworkState(ready, { __NUXT__: {} }), { status: 'ready', detector: 'data-attribute' });
+});
+
+test('odd nodes never throw', () => {
+  const hostile = new Proxy({}, { ownKeys: () => { throw new Error('no'); } });
+  assert.deepEqual(frameworkState(doc({ ids: { root: hostile as Node } }), {}), { status: 'none' });
+});
