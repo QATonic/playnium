@@ -33,13 +33,34 @@ after **10,089 ms**.
 
 ## Acceptance criteria
 
-- [ ] Demo page `/plain-app` (`<div id="app">`, no framework): `gotoReady` returns `'appIdle'` in < `quietMs` + 1 s
-- [ ] Existing `/hydration` and `/busy-network` evals unchanged
-- [ ] A page with a fingerprint that never completes still waits and then annotates
-- [ ] Performance budget P-9 added and met (`docs/performance.md`)
-- [ ] README `gotoReady` Limits updated
-- [ ] `pnpm gate` green
+- [x] Demo page `/plain-app` (`<div id="app">`, no framework): `gotoReady` returns `'appIdle'` in < `quietMs` + 1 s — evals `plain-app: … #app …` and `… #root …` assert `'appIdle'`, < 1,250 ms after `load` and no annotation; red on `main` (`Received: "appIdle:after-hydration-timeout"`)
+- [x] Existing `/hydration` and `/busy-network` evals unchanged — no edits to them; `-g "hydration|busy-network|duplicates|M1-S13"` 14 passed, full eval 52/52
+- [x] A page with a fingerprint that never completes still waits and then annotates — `/fingerprint?fw=next|nuxt` with `hydrationTimeout: 1500`: `'appIdle:after-hydration-timeout'`, ≥ 1,500 ms after `load`, one `playnium:gotoReady` annotation `react|vue: no hydration within 1500 ms on /fingerprint (fingerprint: …)`; red on `main` (no annotation). With `hydrate=1`: `hydrated:react` / `hydrated:vue`, no annotation
+- [x] Performance budget P-9 added and met (`docs/performance.md`) — 20 loads of `/plain-app` (`#app`/`#root` alternating): median 295 ms, p90 321 ms after `load` (budget 1,250 ms; was 10,089 ms)
+- [x] README `gotoReady` Limits updated — fingerprint list, the annotation, client-rendered apps, outside-a-test; known-issue row removed
+- [x] `pnpm gate` green — 92 + 49 unit tests (7 new in `frameworkState.test.ts`), `[eval] PASS — 52 expected outcomes, 0 unexpected, 0 flaky; 6 naive failures matched`; `pnpm eval:stress` 156 passed at 8 workers
 
 ## Out of scope
 
 New frameworks (M1-S09); real React/Vue evals (X-S06).
+
+## Notes
+
+**As built.**
+- The page-side rule moved to `frameworkState.ts`, a JS string like `handledRule.ts`, so it is
+  unit-tested in `node:vm` with a fake document. `gotoReady` polls it with string
+  expressions (`waitForFunction`/`evaluate` accept them); `src` still evaluates nothing itself.
+- Where to look: `#__next`, `#root`, `#__nuxt`, `#app`, `<html>`, `<body>` and its first 20
+  children (was: the first of `#__next`/`#root`, or `#__nuxt`/`#app`). React also matches
+  `__reactContainer$` on `document` (Next App Router hydrates the document).
+- Fingerprints beyond the story's list: `#__NEXT_DATA__` and `#__NUXT_DATA__` script elements
+  (the server-rendered payloads, present before any JS runs) and the nuxt-delay-hydration
+  promise. Without the script elements a Next page would look framework-less until its
+  bundle ran.
+- No fingerprint → `appIdle` right away, then one re-check: with `waitUntil: 'commit'` the
+  markup may arrive later, so a fingerprint that appears while the page settles is still
+  waited on, within what is left of `hydrationTimeout`.
+- Only the hydration wait falls into the fallback. An `appIdle` timeout on a framework-less
+  page still fails the call, as before (the old code's catch-all did not cover it either).
+- The annotation goes through `test.info()`, so a standalone `gotoReady(page, …)` inside a
+  test annotates too; outside a test it is skipped. Path only, never the query string.
