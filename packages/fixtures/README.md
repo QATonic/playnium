@@ -34,7 +34,6 @@ lands. This section shrinks as they ship.
 
 | issue | workaround today | story |
 |---|---|---|
-| `gotoReady` waits the full `hydrationTimeout` (10 s) on pages that have `#app`/`#root` but no React/Vue (Vite vanilla, Svelte, Preact, Solid), then falls back silently. | Use the `data-playnium-ready` contract or `readySignal`, or lower `hydrationTimeout`. | M1-S13 |
 | `test.use({ playnium: {...} })` in a file replaces the whole config-level `playnium` object, so `auth` and `appIdle.ignore` from the config disappear for that file. | Repeat every `playnium` setting in the file-level `test.use`, or keep them all in the config. | M1-S14 |
 | React/Vue detection has no eval against a real React or Vue app yet. | Prefer the `data-playnium-ready` contract where you can. | X-S06 |
 
@@ -81,9 +80,25 @@ Detection order:
    `data-playnium-ready="false"`) and flip it to `"true"` from your post-hydration
    hook. If the attribute is declared, `gotoReady` waits for it; if absent, the page
    has not opted in and detection continues.
-3. React / Next.js — a node under `#__next` / `#root` carries a `__reactFiber$` key.
-4. Vue / Nuxt — `#__nuxt` / `#app` has `__vue_app__`; honors `nuxt-delay-hydration`.
+3. React / Next.js — a mount point or one of its first 200 descendants carries a
+   `__reactFiber$` / `__reactContainer$` key. On a Next page only Next's own root counts
+   (`#__next`, or the document for the App Router), so a React widget elsewhere on the page
+   is not mistaken for the app.
+4. Vue / Nuxt — a mount point has `__vue_app__`; honors `nuxt-delay-hydration`. On a Nuxt
+   page React keys are ignored.
 5. Fallback — `appIdle` quiet window.
+
+A framework counts as present only on a **fingerprint** it leaves: React keys, Next's
+`__NEXT_DATA__` or `self.__next_f`, Vue's `__vue_app__`, Nuxt's `__NUXT__`,
+`__NUXT_DATA__` or delay-hydration promise. Element ids (`#__next`, `#root`, `#__nuxt`,
+`#app`, plus `<html>`, `<body>` and its first 20 children) are only where to look. A page
+with no fingerprint gets `appIdle` and returns `'appIdle'` without waiting for
+`hydrationTimeout`. A page with a fingerprint is waited on; if it has not hydrated within
+`hydrationTimeout`, `gotoReady` falls back to `appIdle`, returns
+`'appIdle:after-hydration-timeout'` and adds a `playnium:gotoReady` annotation to the test,
+e.g. `react: no hydration within 10000 ms (fingerprint: __NEXT_DATA__); fell back to
+appIdle`. It shows in Playwright's HTML report (not yet in `@playnium/reporter`). The
+annotation names no URL: paths can carry tokens (`/reset/<token>`).
 
 | option | default | meaning |
 |---|---|---|
@@ -95,9 +110,14 @@ Detection order:
 Limits: Svelte/SvelteKit, Solid, Qwik, and Angular have no reliable fingerprint yet —
 use `readySignal` or the data attribute. The React heuristic scans the first 200 nodes
 under the root; a page whose hydrated subtree starts deeper will fall back to `appIdle`.
-The root ids (`#root`, `#__next`, `#app`, `#__nuxt`) are treated as "framework present", so
-a non-framework page that uses one waits the full `hydrationTimeout` before the fallback,
-with no warning (M1-S13). The React detector fires on `__reactContainer$`, which React sets
+A client-rendered app (no SSR) leaves no fingerprint until it mounts. With the default
+`waitUntil: 'load'` an app mounted by its entry module has mounted by then. One that mounts
+later, after something `appIdle` does not see (a dynamic `import()` such as a Module
+Federation bootstrap, an MSW `worker.start()`, IndexedDB), is not waited for: `gotoReady`
+returns `'appIdle'` before it mounts. Playwright's auto-waiting assertions and actions still
+wait for its elements; for a synchronous read right after `gotoReady`, use `readySignal` or
+the `data-playnium-ready` contract. A `gotoReady` called outside a running test (a script,
+global setup) cannot annotate and just falls back. The React detector fires on `__reactContainer$`, which React sets
 when `hydrateRoot()` is called, not when hydration finishes; React replays early clicks,
 but no eval against a real React app proves it yet (X-S06).
 
