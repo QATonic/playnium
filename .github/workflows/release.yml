@@ -1,0 +1,82 @@
+name: release
+# Publishes @playnium/fixtures and @playnium/reporter when a `vX.Y.Z` tag is pushed. This is the
+# only place packages are published from: never from a laptop (docs/security.md T-6).
+#
+# Auth: the first publish of a new package uses the short-lived NPM_TOKEN secret of the
+# `npm-publish` environment, because npm configures trusted publishing per package and these
+# packages do not exist yet. Once each package has a trusted publisher (owner QATonic, repo
+# playnium, workflow release.yml, environment npm-publish), delete the token and the
+# NODE_AUTH_TOKEN line below: npm then authenticates with this job's OIDC token.
+# Provenance needs a public repository; npm attaches none for a private one.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: npm-publish
+    permissions:
+      contents: read
+      id-token: write # OIDC: provenance now, trusted publishing later
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0 # the main-ancestry check below needs history
+          persist-credentials: false
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+      # No dependency cache: a release must not restore anything another workflow wrote.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - name: Tag is on main and matches both package versions
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
+            || { echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
+          node -e '
+            const tag = process.env.GITHUB_REF_NAME.replace(/^v/, "");
+            const bad = ["fixtures", "reporter"]
+              .map((p) => [p, require(`./packages/${p}/package.json`).version])
+              .filter(([, v]) => v !== tag);
+            if (bad.length) { console.error(`::error::tag ${tag} != ${bad.map(([p, v]) => `${p}@${v}`).join(", ")}`); process.exit(1); }
+          '
+      - name: npm supports trusted publishing (>= 11.5.1)
+        run: |
+          npm --version
+          node -e '
+            const [a, b, c] = require("child_process").execSync("npm --version").toString().trim().split(".").map(Number);
+            if (a < 11 || (a === 11 && (b < 5 || (b === 5 && c < 1)))) { console.error("::error::npm >= 11.5.1 required"); process.exit(1); }
+          '
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm audit --audit-level high
+      - run: pnpm --filter @playnium/example-flaky-demo exec playwright install --with-deps chromium
+      # The full merge bar again on the tagged commit; it also builds dist/ for the publish.
+      - run: pnpm gate
+        env:
+          CI: true
+
+      # npm publish, not pnpm publish: npm documents trusted publishing for its own CLI only.
+      # Neither package has workspace: dependencies, so npm packs them as they are. A version
+      # already on npm is skipped, so a re-run after a partial failure finishes the job.
+      - name: Publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }} # remove once trusted publishing is set up
+        run: |
+          for p in fixtures reporter; do
+            name="@playnium/$p"; version="${GITHUB_REF_NAME#v}"
+            if npm view "$name@$version" version >/dev/null 2>&1; then
+              echo "$name@$version is already on npm; skipping"; continue
+            fi
+            (cd "packages/$p" && npm publish --provenance --access public)
+          done
