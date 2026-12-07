@@ -74,9 +74,15 @@ session.
 `pnpm audit` in CI; npm publish with provenance (`--provenance`) from CI only, never from a
 laptop; 2FA on the npm org; GitHub Actions pinned by commit SHA; a `SECURITY.md` with a
 disclosure address.
-**Status 2026-11-30:** the dependency rules and lockfile hold. `pnpm audit`, SHA pinning and
-provenance publishing do **not** exist yet, and nothing is published. All three are X-S07,
-which must land before the first publish.
+**Status 2026-12-07 (X-S07):** `ci.yml` runs `pnpm audit --audit-level high`; every `uses:`
+in `.github/workflows/` is pinned to a commit SHA, kept current by Dependabot. `release.yml`
+is the only publish path: `v*` tags on `main` whose version matches both packages, the full
+gate on the tagged commit, then `npm publish --provenance` with `id-token: write` in the
+`npm-publish` environment, no dependency cache. The first publish uses a short-lived token
+stored in that environment, because npm sets up trusted publishing per package, after it
+exists; trusted publishing then replaces it and the packages disallow tokens. npm attaches
+provenance only for a public repository. Still open (human): the npm org with 2FA, the
+first publish, and a monitored disclosure address in `SECURITY.md`.
 
 **T-7 Reporter runs shell commands.** `gitInfo()` executes `git rev-parse`.
 → Response: fixed argv, no user input, `stdio` ignored on error, wrapped in try/catch. Env

@@ -17,6 +17,9 @@
 - Strict-mode explainer — attaches `playnium-strict-mode.md` with visibility, viewport, scope, and a suggested locator. Covers pages opened with `context.newPage()` too, and when no page shows the candidates any more it lists them without details instead of waiting out the test timeout (M1-S15).
 - Pay only for what a test uses: the init script is installed through an override of Playwright's `context` fixture and the explainer runs in the `page`/`context` teardown, so a test that uses only `request` launches no browser. The internal `_playniumAuto` fixture is gone, and so is its key in the exported `PlayniumFixtures` type. A `context` override of yours that asks for `context` now runs after Playnium's (its init scripts run after ours); one that builds its own context still gets an instrumented `page` (M1-S15).
 
+### Both packages
+- Published from CI only, with npm provenance (`release.yml`); each tarball ships the Apache-2.0 `LICENSE` and a `repository` field (X-S07).
+
 ### @playnium/reporter 0.1.0
 - Redaction: emails, JWTs, bearer/basic tokens, AWS key ids, secret-looking query parameters and URL credentials in error text are replaced with `[redacted:<kind>]` before anything is stored; `redact.patterns` adds custom rules. Best-effort.
 - Append-only run history, cross-run flake scoring, failure clustering by normalized signature, single-file HTML report, `summary.json` for CI.

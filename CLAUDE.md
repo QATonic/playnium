@@ -198,6 +198,10 @@ with `pnpm backlog set`, not by hand.
 - Keep PRs small: one story per PR. Story status changes in the same PR, and the PR is
   merged only once the file says `done` (`docs/plan.md`, session protocol step 6).
 - Docs live next to code (`packages/*/README.md`). Update them in the same PR.
+- Releases: `/release` prepares the commit and the `vX.Y.Z` tag; a human pushes the tag and
+  `.github/workflows/release.yml` publishes with provenance. Nobody publishes from a laptop.
+- CI also runs `pnpm audit --audit-level high` (not part of `gate`). Every `uses:` is pinned
+  to a full commit SHA with the tag in a comment; a new action must be pinned the same way.
 - Commit messages: `feat(fixtures): add safeClick dead-click guard`.
 - PRDs are human-owned. Propose changes in a PR description; never edit `docs/prd/` in a story branch.
 
