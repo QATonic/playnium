@@ -43,10 +43,14 @@ neither exists. Actions are pinned by tag, not commit SHA. Milestone M-A ("packa
 - Local proof of the audit: `lodash@4.17.20` as a root dev dep makes `pnpm audit --audit-level
   high` exit 1 (2 high: command injection, `_.template` code injection); reverted, it exits 0
   (1 low today). The CI screenshot from a throwaway PR is still needed for the first box.
-- `release.yml`: `v*` tags; refuses a tag not on `main` or not equal to both package
-  versions; Node 24 and an npm >= 11.5.1 check (trusted publishing); audit + full gate on the
-  tagged commit; `npm publish --provenance --access public` per package, skipping a version
-  already on npm so a re-run completes a partial release. Environment `npm-publish`, no cache.
+- `release.yml`: `v*` tags. Job `build` (read-only, no secrets, no cache): stops if the repo is
+  private (the registry rejects `--provenance` from one), refuses a tag not on `main` or not
+  equal to both package versions, Node 24, audit + full gate on the tagged commit, `npm pack`,
+  uploads the tarballs. Job `publish` (environment `npm-publish`, `id-token: write`, the token)
+  installs nothing: npm >= 11.5.1 check, then `npm publish <tarball> --provenance` per
+  package, skipping a version already on npm; a prerelease goes to dist-tag `next`. The split
+  answers the cold review: no dependency code runs where publish credentials are reachable.
+- `dependabot.yml`: minor/patch action updates grouped; majors as separate PRs.
 - Both `package.json`: `repository` (with `directory`), which npm requires to match for
   provenance; the root `LICENSE` copied into each package and listed in `files`. That file
   is the Apache-2.0 boilerplate notice with a link, not the full license text; replacing it
@@ -57,13 +61,16 @@ neither exists. Actions are pinned by tag, not commit SHA. Milestone M-A ("packa
 
 **Human steps, in order.**
 1. npm: 2FA on your account; create org `playnium`; require 2FA for members.
-2. Decide: make `QATonic/playnium` public (npm attaches provenance only for public repos,
-   so box 3 cannot pass on a private one).
+2. Make `QATonic/playnium` public before the first tag. Required: the registry rejects
+   `--provenance` from a private repository, and `release.yml` stops early if it is private.
 3. Decide: publish 0.1.0 with the CHANGELOG "Known issues" listed, or wait for them.
-4. `SECURITY.md`: a disclosure address you monitor (box 4).
-5. GitHub: Settings → Environments → `npm-publish` (deployment tags `v*`, yourself as required
-   reviewer); secret `NPM_TOKEN` = granular npm token, read/write on `@playnium`, expiry ≤ 7 days.
-6. Merge this PR; `/release` prepares `chore(release): v0.1.0`; once on `main`, push tag `v0.1.0`.
+4. `SECURITY.md`: a disclosure address you monitor (box 4). Optionally replace `LICENSE` (root
+   and both packages) with the full Apache-2.0 text.
+5. GitHub, before any tag: a tag ruleset on `v*` (restrict creation, update, deletion to you);
+   Settings → Environments → `npm-publish` with deployment tags `v*` and yourself as required
+   reviewer; secret `NPM_TOKEN` = granular npm token, read/write on `@playnium`, expiry ≤ 7 days.
+6. Merge this PR. `/release` opens the `chore(release): v0.1.0` PR; after it merges, tag the
+   commit on `main`: `git fetch`, `git tag v0.1.0 origin/main`, `git push origin v0.1.0`.
 7. After the publish: per package, Settings → Trusted publishing → GitHub Actions (QATonic /
    playnium / release.yml / npm-publish), then Publishing access → "Require two-factor
    authentication and disallow tokens". Delete the npm token and the secret; a follow-up
