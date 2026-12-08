@@ -138,7 +138,7 @@ test('busy-network: appIdle settles despite SSE and polling', async ({ page, app
   await page.goto('/busy-network');
   await appIdle({ timeout: 5000 });
   // Synchronous reads (X-S05): an auto-waiting assertion here would pass with a no-op appIdle.
-  // The data request takes ~800 ms after load, so nothing but appIdle can make these true.
+  // The data lands ~800 ms after load; a read right after `goto` sees `loading…`.
   expect(await page.locator('#status').textContent()).toBe('loaded');
   expect(await page.locator('#rows li').count()).toBe(3);
 });
@@ -208,8 +208,8 @@ test('duplicates: scoped locator passes', async ({ page, gotoReady }) => {
 // X-S05: an assertion inside a test.fail() case proves nothing, and the explainer only runs
 // after a test has failed. So a nested Playwright run hits the violation, and this test reads
 // the report it attached.
-test('duplicates: the strict-mode explainer names the off-canvas duplicate', async ({ baseURL }, testInfo) => {
-  test.setTimeout(180_000); // one nested browser start-up
+test('duplicates: the strict-mode explainer marks the off-canvas duplicate and recommends the one in view', async ({ baseURL }, testInfo) => {
+  test.setTimeout(300_000); // longer than nestedRun's 240 s child timeout, so its output is never lost
   const { code, output, dir } = await nestedRun(testInfo, baseURL, `
 import { test } from '@playnium/fixtures';
 test('ambiguous Save', async ({ page }) => {
@@ -235,9 +235,13 @@ test('ambiguous Save', async ({ page }) => {
     expect(inView).toHaveLength(1);
     expect(offCanvas[0]).toContain('Mobile toolbar');
     expect(inView[0]).not.toContain('Mobile toolbar');
-    // The verdict says the other one is off-canvas and recommends the one in view.
+    // The verdict says the other one is off-canvas and recommends the one in view, by the
+    // locator its own section names.
+    const inViewAka = /^Candidate \d+: `([^`]+)`/.exec(inView[0]!)?.[1];
+    expect(inViewAka).toContain("name: 'Toolbar', exact: true");
     const verdict = md.slice(md.indexOf('## Verdict'));
     expect(verdict).toContain('only one is in the viewport — the other is off-canvas');
+    expect(verdict).toContain(['```ts', `page.${inViewAka}`, '```'].join('\n'));
     expect(verdict).not.toContain('Mobile toolbar');
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -543,11 +547,16 @@ test.describe('isolation: one id per worker', () => {
 async function nestedRun(testInfo: { config: { configFile?: string } }, baseURL: string | undefined, spec: string, env: NodeJS.ProcessEnv = {}) {
   const demo = dirname(testInfo.config.configFile!);
   const dir = mkdtempSync(join(demo, '.tmp-nested-'));
-  writeFileSync(join(dir, 'playwright.config.ts'), `
+  try {
+    writeFileSync(join(dir, 'playwright.config.ts'), `
 import { defineConfig } from '@playwright/test';
 export default defineConfig({ testDir: '.', outputDir: 'nested-results', workers: 1, timeout: 120000, reporter: [['line'], ['json', { outputFile: 'report.json' }]], use: { baseURL: ${JSON.stringify(baseURL)} } });
 `);
-  writeFileSync(join(dir, 'nested.spec.ts'), spec);
+    writeFileSync(join(dir, 'nested.spec.ts'), spec);
+  } catch (error) {
+    rmSync(dir, { recursive: true, force: true });
+    throw error;
+  }
   const childEnv: NodeJS.ProcessEnv = { ...process.env, ...env };
   // Set by the outer runner for this worker, or debug switches that would make the
   // nested run wait for a human.
