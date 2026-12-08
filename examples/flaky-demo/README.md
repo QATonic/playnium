@@ -18,7 +18,7 @@ must keep the keys they do not set, or switch one off explicitly (story M1-S14).
 |---|---|---|
 | `/hydration` | SSR hydration gap | the button is enabled before its handler attaches. With `?key=…` the server holds the hydration "bundle" until the test releases it (`POST /api/hydration/release?key=…`) and sends it 300 ms later, so a click before the release lands in limbo. Without a key the page hydrates 2 s after `load`, for the `gotoReady` case, which never interacts first |
 | `/busy-network` | `networkidle` never settles | an SSE stream stays open and a heartbeat polls every 300 ms |
-| `/duplicates` | strict-mode violation | an off-canvas mobile drawer duplicates the desktop "Save" button (note: `display:none` would *not* reproduce it — role locators skip hidden elements) |
+| `/duplicates` | strict-mode violation | an off-canvas mobile drawer duplicates the desktop "Save" button (note: `display:none` would *not* reproduce it — role locators skip hidden elements). The explainer eval triggers it in a nested Playwright run and checks the attached `playnium-strict-mode.md` |
 | `/login`, `/dashboard` | per-test UI login | `/api/login` takes a fixed 700 ms; three tests that sign in through the form pay for it three times. `/api/_stats` counts login calls per user |
 | `/api/items`, `/api/tenants` | shared backend state | rows live per tenant (`X-Tenant` header); without the header every worker writes to one shared tenant and sees the others' rows. `/api/_stats` counts tenant creation and cleanup |
 
