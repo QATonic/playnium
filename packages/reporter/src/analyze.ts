@@ -28,17 +28,21 @@ export function flakeScores(runs: RunRecord[], window = 20): FlakeScore[] {
     let prev: { t: TestRecord; run: RunRecord } | undefined;
     for (const cur of history) {
       const retriedToPass = cur.t.outcome === 'flaky';
-      const flipped = !!prev && prev.t.outcome !== 'skipped' && cur.t.outcome !== 'skipped'
-        && (prev.t.outcome === 'expected') !== (cur.t.outcome === 'expected')
+      // A retry-to-pass ended green: comparing it as a failure would count one retry twice
+      // (✓~✓). A skipped run says nothing either way, so it does not break the chain (✓·✗).
+      const flipped = !!prev && cur.t.outcome !== 'skipped'
+        && passed(prev.t) !== passed(cur.t)
         && sameCleanCommit(prev.run, cur.run);
       if (retriedToPass || flipped) flakyEvents++;
-      prev = cur;
+      if (cur.t.outcome !== 'skipped') prev = cur;
     }
     const trend = history.map(({ t }) => (t.outcome === 'expected' ? '✓' : t.outcome === 'flaky' ? '~' : t.outcome === 'skipped' ? '·' : '✗')).join('');
     scores.push({ id, title: meta.title, file: meta.file, project: meta.project, score: history.length ? flakyEvents / history.length : 0, trend, runsSeen: history.length });
   }
   return scores.sort((a, b) => b.score - a.score || b.runsSeen - a.runsSeen);
 }
+
+const passed = (t: TestRecord) => t.outcome === 'expected' || t.outcome === 'flaky';
 
 /** Both runs built from the same known commit, with no uncommitted changes in either. */
 function sameCleanCommit(a: RunRecord, b: RunRecord): boolean {

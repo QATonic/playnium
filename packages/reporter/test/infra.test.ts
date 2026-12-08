@@ -13,10 +13,18 @@ test('browser launch failures are infra', () => {
   assert.equal(isInfraFailure('Error: locator.click: Target page, context or browser has been closed'), false);
 });
 
+test('an unreachable remote browser is infra', () => {
+  assert.equal(isInfraFailure('Error: browserType.connect: WebSocket error: connect ECONNREFUSED 127.0.0.1:3000'), true);
+  assert.equal(isInfraFailure('Error: browserType.connectOverCDP: Timeout 30000ms exceeded.'), true);
+  // The page under test refusing a connection is the app's failure.
+  assert.equal(isInfraFailure('Error: page.goto: net::ERR_CONNECTION_REFUSED at http://localhost:3000/'), false);
+});
+
 test('a missing executable is infra', () => {
   assert.equal(isInfraFailure("Executable doesn't exist at /ms-playwright/chromium-1234/chrome-linux/chrome"), true);
   // An app message that merely mentions a missing file is not.
   assert.equal(isInfraFailure("Error: expect(received).toBe(expected) // file doesn't exist at /tmp/report.pdf"), false);
+  assert.equal(isInfraFailure("Error: ENOENT: no such file or directory, open '/tmp/executable.json'"), false);
 });
 
 test('webServer start failures are infra', () => {
@@ -25,6 +33,9 @@ test('webServer start failures are infra', () => {
   assert.equal(isInfraFailure('Process from config.webServer exited early.'), true);
   // The app's own server timing out a request is a test failure.
   assert.equal(isInfraFailure('Error: apiRequestContext.get: Timed out waiting 30000ms from server'), false);
+  // The app's server going away mid-run is not the runner failing to start it.
+  assert.equal(isInfraFailure('Error: page.goto: net::ERR_CONNECTION_REFUSED at http://localhost:3000/'), false);
+  assert.equal(isInfraFailure('Error: expect(received).toContain(expected) // "Process from config was not able to start"'), false);
 });
 
 test('a crashed worker process is infra', () => {

@@ -50,6 +50,19 @@ test('a retry-to-pass counts regardless of commit or cleanliness', () => {
   assert.equal(only([run(undefined, rec('expected')), run(clean('def'), rec('flaky'))]).score, 1 / 2);
 });
 
+test('a retry-to-pass is one event, not also a flip on either side', () => {
+  const s = only([run(clean('abc'), rec('expected')), run(clean('abc'), rec('flaky')), run(clean('abc'), rec('expected'))]);
+  assert.equal(s.score, 1 / 3);
+  // From a failure to a retry-to-pass: the run is one event, however it is reached.
+  assert.equal(only([run(clean('abc'), rec('unexpected')), run(clean('abc'), rec('flaky'))]).score, 1 / 2);
+});
+
+test('a skipped run in between does not hide a flip', () => {
+  const s = only([run(clean('abc'), rec('expected')), run(clean('abc'), rec('skipped')), run(clean('abc'), rec('unexpected'))]);
+  assert.equal(s.score, 1 / 3);
+  assert.equal(s.trend, '✓·✗');
+});
+
 test('infra failures are skipped: they are neither flips nor runs seen', () => {
   const s = only([run(clean('abc'), rec('expected')), run(clean('abc'), rec('unexpected', { category: 'infra' })), run(clean('abc'), rec('expected'))]);
   assert.equal(s.score, 0);

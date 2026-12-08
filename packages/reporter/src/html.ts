@@ -59,6 +59,7 @@ ${clusters.length === 0 ? '<p class="muted">No failures.</p>' : `<table><tr><th>
   .join('')}</table>`}
 
 <h2>Flaky tests (last ${Math.min(20, runs.length)} runs)</h2>
+${latest.git?.sha && latest.git.dirty === false ? '' : `<p class="muted">Outcome flips are not counted for this run: ${latest.git?.dirty ? 'it had uncommitted changes' : 'its commit or working-tree state is unknown'}. Only retries-to-pass count.</p>`}
 ${flaky.length === 0 ? '<p class="muted">No flaky tests detected. Scores need at least 2 runs of history.</p>' : `<table><tr><th>score</th><th>test</th><th>trend</th></tr>${flaky
   .map((s) => `<tr><td class="warn">${Math.round(s.score * 100)}%</td><td>${esc(s.title)}<br><span class="muted">${esc(s.file)} · ${esc(s.project)}</span></td><td class="trend">${s.trend}</td></tr>`)
   .join('')}</table>`}

@@ -29,6 +29,14 @@ export default defineConfig({
 import { test, expect } from '@playwright/test';
 test('needs a browser', async ({ page }) => { await page.goto('about:blank'); });
 test('app assertion fails', () => { expect(1).toBe(2); });
+test.describe(() => {
+  test.describe.configure({ retries: 1 });
+  // App failure first, then something that reads as infra: the app failure is the real one.
+  test('app failure then infra on retry', () => {
+    if (test.info().retry === 0) expect('first').toBe('app failure');
+    throw new Error('browserType.launch: simulated launch failure on the retry');
+  });
+});
 test('passes', () => {});
 `);
     const env = { ...process.env };
@@ -44,11 +52,14 @@ test('passes', () => {});
     assert.equal(byTitle['needs a browser']?.category, 'infra', byTitle['needs a browser']?.errorHead ?? '');
     assert.equal(byTitle['app assertion fails']?.category, undefined);
     assert.equal(byTitle['passes']?.category, undefined);
-    // The temp project sits inside this repository, so git can tell.
-    assert.equal(typeof run.git?.dirty, 'boolean');
+    assert.equal(byTitle['app failure then infra on retry']?.category, undefined);
+    assert.match(byTitle['app failure then infra on retry']?.errorHead ?? '', /toBe/);
+    // The temp project sits inside this repository: wherever git can read it, it can tell.
+    if (spawnSync('git', ['rev-parse', 'HEAD'], { cwd: dir }).status === 0) assert.equal(typeof run.git?.dirty, 'boolean');
 
     const summary = JSON.parse(readFileSync(join(dir, 'playnium-report', 'summary.json'), 'utf8')) as { infra: number; clusters: Array<{ head: string }> };
     assert.equal(summary.infra, 1);
+    // Both app failures share the toBe() signature; the launch failure is not a cluster.
     assert.equal(summary.clusters.length, 1);
     assert.match(summary.clusters[0]!.head, /toBe/);
 

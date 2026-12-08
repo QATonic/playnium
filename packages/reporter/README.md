@@ -118,15 +118,24 @@ share it. What it does not do:
 - Sharded CI runs produce one history line per shard; merging across shards is planned
   (M4-S01, which will first try `playwright merge-reports --reporter=@playnium/reporter`).
 - **Flips need git.** Without a known commit and a clean working tree on both runs, a flip
-  never counts; only retries-to-pass do. So on a laptop with uncommitted changes, or where
-  `git` is not available, the score only reflects retries. History written before this
-  version has no `dirty` field, so its flips no longer count either.
-- **A flip compares a test with its previous appearance only.** If the run in between built
-  another commit, the flip is not counted, even if the commit before that was the same.
-- **Infra classification is by message.** Only the listed launch, executable, `webServer` and
-  worker-crash messages count; anything else (a dead app server, `ERR_CONNECTION_REFUSED`)
-  is a normal failure. A `webServer` that never starts means Playwright runs no tests, so that
-  run adds no test records at all.
+  never counts; only retries-to-pass do (the report says so for the run). That covers a
+  laptop with uncommitted changes, a machine without `git`, and a CI container job where git
+  refuses the workspace as "dubious ownership" (add it with
+  `git config --global --add safe.directory "$GITHUB_WORKSPACE"`). `git` runs in the
+  directory of your Playwright config. History written before this version has no `dirty`
+  field, so its flips no longer count either.
+- **A flip compares a test with the previous run it took part in** (skipped and infra runs
+  aside). If that run built another commit, the flip is not counted, even if an older run
+  built the same commit.
+- A retry-to-pass counts once; the green runs on either side of it are not flips.
+- **Infra classification is by message.** Only the listed launch, remote-browser connect,
+  executable, `webServer` and worker-crash messages count; anything else (a dead app server,
+  `ERR_CONNECTION_REFUSED`) is a normal failure. A test is infra only when every failing
+  attempt was. A test that crashes its own worker (`process.exit`, out of memory) reads as
+  infra every time and drops out of scores and clusters.
+- **A `webServer` that never starts** means Playwright runs no tests: that run has no test
+  records, `infra` is 0 and its pass rate shows as 100%. Infra failures that do reach a test
+  count in `totals.failed` and in the pass-rate chart.
 - **A retry-to-pass caused by infrastructure still counts as flaky.** Only an unexpected
   final outcome is set aside as infra.
 - **Clusters use the first line of the error only.** Current Playwright prints the locator

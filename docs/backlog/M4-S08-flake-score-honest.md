@@ -46,8 +46,9 @@ Both additive.
 - [x] HTML report has an "Infrastructure failures" section; `summary.json` gains `infra` count
   — asserted end to end in `test/infra.e2e.test.ts` (the launch failure is in that section, not in "Failed tests", and is not clustered).
 - [x] README Limits rewritten to match the new formula; PRD 04 open question answered in the PR description (PRD edit is a human PR)
+  — reporter README "What it computes" and Limits; the PRD answer is in the PR body ("PRD 04 open question").
 - [x] `pnpm gate` green
-  — 107 + 64 unit tests; `[eval] PASS — 59 expected outcomes, 0 unexpected, 0 flaky`. The demo's own history went from "1 flaky in history" to 0.
+  — 107 + 67 unit tests; `[eval] PASS — 59 expected outcomes, 0 unexpected, 0 flaky`. The demo's own history went from "1 flaky in history" to 0.
 
 ## Notes
 
@@ -65,3 +66,9 @@ Both additive.
   stays a retry-to-pass (flaky), as the story says retries always count.
 - **`webServer` failures** are run-level errors: Playwright runs no test, so no test record
   exists to classify. The rule is there for completeness and documented as such.
+- **Cold-review fixes:** a retry-to-pass now compares as a pass, so ✓~✓ is one event, not
+  three; a skipped run no longer breaks the flip chain (✓·✗ counts); `git` runs in the
+  config's directory, without a shell, with `--no-optional-locks`; remote-browser
+  `browserType.connect`/`connectOverCDP` failures are infra; a test is infra only when every
+  failing attempt was (an app failure on attempt 1 keeps its signature); the report says when
+  flips were not counted for the run.
