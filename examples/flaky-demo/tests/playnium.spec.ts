@@ -140,6 +140,19 @@ test('busy-network: appIdle settles despite SSE and polling', async ({ page, app
   await expect(page.locator('#rows li')).toHaveCount(3);
 });
 
+// M1-S14: `playnium` is one object option, and Playwright replaces option objects instead of
+// merging them. A describe that sets one unrelated key must keep the config's ignore pattern.
+test.describe('options: a file-level playnium override', () => {
+  test.use({ playnium: { explainStrictMode: false } });
+
+  test('keeps the config appIdle.ignore', async ({ page, appIdle }) => {
+    await page.goto('/busy-network');
+    // The heartbeat polls every 300 ms, so 400 ms of quiet exists only if it is ignored.
+    await appIdle({ timeout: 3000, quietMs: 400 });
+    expect(await page.locator('#rows li').count()).toBe(3);
+  });
+});
+
 test('busy-network: gotoReady falls back to appIdle on a framework-less page', async ({ page, gotoReady }) => {
   const detector = await gotoReady('/busy-network', { appIdle: { timeout: 5000 } });
   expect(detector).toBe('appIdle');
