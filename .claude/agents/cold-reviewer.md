@@ -13,7 +13,9 @@ Run `git diff main...HEAD` (or the diff you are given) and check, in this order:
    passing case in `playnium.spec.ts` → otherwise BLOCK.
    **Eval proves the fixture** — the post-condition after the fixture is asserted
    synchronously (no auto-waiting `expect` that would pass on its own), and the PR shows the
-   eval going red with the fixture made a no-op → otherwise BLOCK. A scenario whose failure
+   eval going red with the fixture made a no-op → otherwise BLOCK. An assertion inside a
+   `test.fail()` case, or about output that only exists after teardown, proves nothing:
+   such output is checked from a child run (`nestedRun`) → otherwise BLOCK. A scenario whose failure
    window opens on a timer started at page load → BLOCK (`docs/testing.md`, Layer 2).
 3. **Sleeps** — `waitForTimeout`, `setTimeout` used as a wait in tests → BLOCK.
 4. **API drift** — new or changed exports not mentioned in the PR description → FLAG.

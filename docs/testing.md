@@ -38,8 +38,9 @@ clear job; nothing ships without the layer that applies.
 - **The eval must prove the fixture.** The post-condition after a readiness fixture is
   asserted **synchronously** (`textContent()`, `count()`), never with an auto-waiting
   `expect(...).toHaveText()` that would pass on its own. A feature whose output only exists
-  after teardown (the strict-mode explainer) is checked from a child Playwright run, as the
-  isolation teardown eval does; a `test.fail()` case proves nothing about our output. Each
+  after teardown (the strict-mode explainer) is checked from a child Playwright run
+  (`nestedRun` in `playnium.spec.ts`, used by the explainer and isolation-teardown evals),
+  which reads the child's JSON report and attachments; a `test.fail()` case proves nothing about our output. Each
   story PR shows that making the fixture a no-op turns its eval red.
 - **Run:** `pnpm eval`; `pnpm eval:stress` (`--repeat-each=3 --workers=8`, exit code only)
   runs in CI after the gate.

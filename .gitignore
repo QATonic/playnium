@@ -15,8 +15,8 @@ blob-report/
 # temp Playwright project of the reporter redaction test
 packages/reporter/test/.tmp-redact-*/
 
-# temp Playwright project of the isolation teardown eval case
-examples/flaky-demo/.tmp-isolation-*/
+# temp Playwright projects of the nested-run eval cases (isolation teardown, strict-mode explainer)
+examples/flaky-demo/.tmp-nested-*/
 
 # output of `pnpm eval:stress`, kept apart so it does not wipe the gate's traces
 examples/flaky-demo/test-results-stress/
