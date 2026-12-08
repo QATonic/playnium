@@ -435,8 +435,8 @@ Limits, all from how Playwright passes options:
   it set `playnium`, the inner value replaces the outer one, as with any Playwright option.
 - The `playnium` fixture itself still holds the value this test set, unmerged. Read
   settings through the Playnium fixtures, not from `playnium` directly.
-- `test.use({ playnium: undefined })` resets to the default `{}`, which then merges to the
-  project value unchanged: it cannot clear everything. Set the keys you want off instead.
+- `test.use({ playnium: undefined })` falls back to the project value, as `undefined` does
+  for any Playwright option: it cannot clear everything. Set the keys you want off instead.
 
 ## What runs in your page
 

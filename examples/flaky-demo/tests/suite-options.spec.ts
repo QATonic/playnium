@@ -10,15 +10,17 @@ import type { Page } from '@playwright/test';
 // The user the project's login signs in as (playwright.config.ts).
 const SUITE_USER = 'suite-options';
 
-// The heartbeat polls every 300 ms, so 400 ms of quiet exists only while it is ignored.
+// The heartbeat polls every 300 ms, so 700 ms of quiet exists only while it is ignored: a
+// stalled page would have to skip more than one beat to fake it.
 const settleBusyNetwork = async (page: Page, appIdle: (o?: { timeout?: number; quietMs?: number }) => Promise<void>) => {
   await page.goto('/busy-network');
-  await appIdle({ timeout: 3000, quietMs: 400 });
+  await appIdle({ timeout: 5000, quietMs: 700 });
   return page.locator('#rows li').count();
 };
 
 test('with no file override the suite session applies', async ({ page }) => {
-  await page.goto('/dashboard');
+  const response = await page.goto('/dashboard');
+  expect(response?.status()).toBe(200);
   await expect(page.locator('#user')).toHaveText(SUITE_USER);
 });
 
@@ -58,6 +60,6 @@ test.describe('a file that sets an array', () => {
 
   test('replaces the suite array instead of adding to it', async ({ page, appIdle }) => {
     await page.goto('/busy-network');
-    await expect(appIdle({ timeout: 1500, quietMs: 400 })).rejects.toThrow(/Timeout 1500ms exceeded/);
+    await expect(appIdle({ timeout: 2000, quietMs: 700 })).rejects.toThrow(/Timeout 2000ms exceeded/);
   });
 });

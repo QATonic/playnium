@@ -147,8 +147,8 @@ test.describe('options: a file-level playnium override', () => {
 
   test('keeps the config appIdle.ignore', async ({ page, appIdle }) => {
     await page.goto('/busy-network');
-    // The heartbeat polls every 300 ms, so 400 ms of quiet exists only if it is ignored.
-    await appIdle({ timeout: 3000, quietMs: 400 });
+    // The heartbeat polls every 300 ms, so 700 ms of quiet exists only if it is ignored.
+    await appIdle({ timeout: 5000, quietMs: 700 });
     expect(await page.locator('#rows li').count()).toBe(3);
   });
 });

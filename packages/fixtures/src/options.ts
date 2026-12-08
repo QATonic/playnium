@@ -26,7 +26,8 @@ export function mergeOptions<T>(base: T, override: T): T {
 
 export function resolvePlayniumOptions<T extends object>(value: T | undefined, testInfo: TestInfo): T {
   const suite = (testInfo.project.use as { playnium?: T }).playnium;
-  // No file override: Playwright hands the fixture the project's own object.
+  // No file override: Playwright hands the fixture the project's own object. Returned as is,
+  // not copied: callers only read it and must never mutate the result.
   if (value === suite || !suite) return value ?? ({} as T);
   return mergeOptions(suite, value ?? ({} as T));
 }

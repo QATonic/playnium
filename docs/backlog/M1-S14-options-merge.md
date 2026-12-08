@@ -35,7 +35,7 @@ the human decision below.
 ## Acceptance criteria
 
 - [x] Eval: config sets `appIdle.ignore`; a `describe` with `test.use({ playnium: { explainStrictMode: false } })` still ignores `/api/heartbeat` (assert via `appIdle` on `/busy-network` with a short timeout)
-  — `playnium.spec.ts` "options: a file-level playnium override › keeps the config appIdle.ignore" (`appIdle({ timeout: 3000, quietMs: 400 })`, sync row count 3). Red before the fix: `page.waitForFunction: Timeout 3000ms exceeded`.
+  — `playnium.spec.ts` "options: a file-level playnium override › keeps the config appIdle.ignore" (`appIdle({ timeout: 5000, quietMs: 700 })`, sync row count 3). Red before the fix: `page.waitForFunction: Timeout 3000ms exceeded`.
 - [x] Eval: a file can still switch a suite setting off explicitly (`auth: undefined` → signed out)
   — new project `suite-options` (project-level `auth` + `ignore`), `suite-options.spec.ts`: `auth: undefined` → `/dashboard` 401; `ignore: []` replaces the suite list (appIdle times out). Also red before the fix: another key keeps the sign-in (got 401) and the ignore pattern; one nested key keeps the keys beside it.
 - [x] Unit tests for the merge (nested objects, arrays replace not concatenate, explicit `undefined`)
