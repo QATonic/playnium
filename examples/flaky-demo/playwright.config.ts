@@ -36,6 +36,24 @@ export default defineConfig<{ playnium: PlayniumOptions }>({
     { name: 'naive', testMatch: /naive\.spec\.ts/, use: { ...devices['Desktop Chrome'] } },
     // Same scenarios with Playnium fixtures. Every test here must pass.
     { name: 'playnium', testMatch: /playnium\.spec\.ts/, use: { ...devices['Desktop Chrome'] } },
+    // Suite-level Playnium settings that file-level `test.use({ playnium })` overrides must
+    // keep, or switch off explicitly (M1-S14). A project-level `playnium` replaces the one
+    // above: Playwright merges `use` one key deep, so `ignore` is repeated here.
+    {
+      name: 'suite-options',
+      testMatch: /suite-options\.spec\.ts/,
+      use: {
+        ...devices['Desktop Chrome'],
+        playnium: {
+          appIdle: { ignore: ['/api/heartbeat'] },
+          auth: {
+            login: async ({ request }) => {
+              await request.post('/api/login', { data: { user: 'suite-options', password: 'demo-password' }, failOnStatusCode: true });
+            },
+          },
+        },
+      },
+    },
     // API-only tests with Playnium's `test` and no usable browser (M1-S15): the executable
     // path does not exist, so any browser launch fails the test that caused it.
     {

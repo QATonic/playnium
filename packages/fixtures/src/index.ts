@@ -7,6 +7,7 @@ import { workerSession, type AuthOptions } from './auth.js';
 import { createIsolation, runId, type Isolation, type IsolationOptions } from './isolation.js';
 import { dirname, join } from 'node:path';
 import { attachStrictModeExplanationFromPages } from './strictMode.js';
+import { resolvePlayniumOptions } from './options.js';
 
 export { PLAYNIUM_INIT_SCRIPT } from './initScript.js';
 export { appIdle, pendingRequests, APP_IDLE_DEFAULTS, type AppIdleOptions } from './appIdle.js';
@@ -16,7 +17,10 @@ export type { AuthOptions } from './auth.js';
 export type { Isolation, IsolationOptions } from './isolation.js';
 export { explainStrictModeError, renderStrictReport, attachStrictModeExplanation, type StrictCandidate } from './strictMode.js';
 
-/** Options settable via `test.use({ playnium: {...} })`. */
+/**
+ * Options settable via `test.use({ playnium: {...} })`. A file-level value is deep-merged
+ * over the project's (M1-S14): keys it does not set keep the suite's value.
+ */
 export interface PlayniumOptions {
   appIdle?: AppIdleOptions;
   gotoReady?: GotoReadyOptions;
@@ -100,7 +104,8 @@ export const test = base.extend<PlayniumFixtures, PlayniumWorkerFixtures>({
   // Playwright's documented way to hand a signed-in state to the built-in `context`:
   // override the `storageState` option. A `storageState` set in the config is replaced
   // while `playnium.auth` is set; one set with `test.use()` in a file still wins.
-  storageState: async ({ storageState, playnium, playwright, baseURL, ignoreHTTPSErrors }, use, testInfo) => {
+  storageState: async ({ storageState, playnium: raw, playwright, baseURL, ignoreHTTPSErrors }, use, testInfo) => {
+    const playnium = resolvePlayniumOptions(raw, testInfo);
     if (!playnium.auth?.login) { await use(storageState); return; }
     const { configFile, rootDir } = testInfo.config;
     await use(await workerSession({
@@ -116,7 +121,8 @@ export const test = base.extend<PlayniumFixtures, PlayniumWorkerFixtures>({
   // so a test that never asks for a page (API-only) never launches a browser (M1-S15).
   // Playwright's `page` comes from this context, as do pages from `context.newPage()`.
   // The pages are still open in this teardown: Playwright closes them with the context.
-  context: async ({ context, playnium }, use, testInfo) => {
+  context: async ({ context, playnium: raw }, use, testInfo) => {
+    const playnium = resolvePlayniumOptions(raw, testInfo);
     await context.addInitScript(PLAYNIUM_INIT_SCRIPT);
     ours.add(context);
     await use(context);
@@ -126,7 +132,8 @@ export const test = base.extend<PlayniumFixtures, PlayniumWorkerFixtures>({
   // A user's `context` override that builds its own context and never asks for the
   // previous one (a persistent context for an extension, say) bypasses the override above.
   // The `page` fixture's context is then not ours: instrument it and explain here instead.
-  page: async ({ page, playnium }, use, testInfo) => {
+  page: async ({ page, playnium: raw }, use, testInfo) => {
+    const playnium = resolvePlayniumOptions(raw, testInfo);
     const context = page.context();
     if (ours.has(context)) { await use(page); return; }
     // The page exists already; like any init script, ours applies from its next navigation.
@@ -137,11 +144,13 @@ export const test = base.extend<PlayniumFixtures, PlayniumWorkerFixtures>({
     }
   },
 
-  appIdle: async ({ page, playnium }, use) => {
+  appIdle: async ({ page, playnium: raw }, use, testInfo) => {
+    const playnium = resolvePlayniumOptions(raw, testInfo);
     await use((options) => appIdle(page, { ...playnium.appIdle, ...options }));
   },
 
-  gotoReady: async ({ page, playnium }, use) => {
+  gotoReady: async ({ page, playnium: raw }, use, testInfo) => {
+    const playnium = resolvePlayniumOptions(raw, testInfo);
     // The appIdle fallback must honor the suite's `playnium.appIdle` defaults (e.g. `ignore`
     // patterns), exactly as the `appIdle` fixture does; a per-call `appIdle` only overrides
     // the keys it sets. A shallow merge here would silently drop them.
@@ -154,7 +163,8 @@ export const test = base.extend<PlayniumFixtures, PlayniumWorkerFixtures>({
     );
   },
 
-  safeClick: async ({ playnium }, use) => {
+  safeClick: async ({ playnium: raw }, use, testInfo) => {
+    const playnium = resolvePlayniumOptions(raw, testInfo);
     await use((locator, options) => safeClick(locator, { ...playnium.safeClick, ...options }));
   },
 });

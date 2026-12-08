@@ -3,7 +3,6 @@
 ## Unreleased
 
 ### Known issues (CTO review, 2026-11-30) — to be fixed before the first publish
-- A file-level `test.use({ playnium })` replaces the config-level object (M1-S14).
 - Reporter: flake score counts regressions and infrastructure failures (M4-S08); clusters use the first error line only (M4-S03); no history schema version (M4-S09).
 
 ### @playnium/fixtures 0.1.0
@@ -12,6 +11,7 @@
 - `safeClick` — dead-click guard: waits until something can receive the click (a click-type listener up to `document`, or a native action), then clicks exactly once and never again. Reports what it saw as `reaction`, including the new `'handled'`; with `strict` (default) a control with no handler is refused with `no handler attached` and not clicked. The `attempts` option now only scales the wait (M1-S11).
 - Init-script hardening — `window.__playnium` is frozen with state in a closure; stored URLs drop query strings and fragments (`ignore` patterns now match the stripped URL); calls through a `window.fetch` assigned after load are still tracked; a foreign `window.__playnium` is left alone and the helpers no longer wait on it.
 - `playnium.auth` — sign in once per worker through your login API and start every test signed in; the session is applied through Playwright's `storageState` option and kept in the worker's memory only; nothing is written to disk (M1-S16). New exported type `AuthOptions`.
+- Options — a file-level `test.use({ playnium })` is deep-merged over the project's `playnium` instead of replacing it, so a file that sets one key keeps the suite's `auth` and `appIdle.ignore`. Plain objects merge key by key; arrays and other values replace; a key set to `undefined` wins, so `auth: undefined` still signs a file out. No exported type changes (M1-S14).
 - `isolation` — worker-scoped fixture with a per-worker `id`, `tag` and `prefix(name)` for keeping backend data apart, plus `setup`/`teardown` hooks under the new worker-scoped option `playniumWorker.isolation`. `PLAYNIUM_RUN_ID` sets the run part of the id. New exported types `Isolation`, `IsolationOptions`, `PlayniumWorkerOptions`.
 - Strict-mode explainer — attaches `playnium-strict-mode.md` with visibility, viewport, scope, and a suggested locator. Covers pages opened with `context.newPage()` too, and when no page shows the candidates any more it lists them without details instead of waiting out the test timeout (M1-S15).
 - Pay only for what a test uses: the init script is installed through an override of Playwright's `context` fixture and the explainer runs in the `page`/`context` teardown, so a test that uses only `request` launches no browser. The internal `_playniumAuto` fixture is gone, and so is its key in the exported `PlayniumFixtures` type. A `context` override of yours that asks for `context` now runs after Playnium's (its init scripts run after ours); one that builds its own context still gets an instrumented `page` (M1-S15).
