@@ -32,8 +32,16 @@ Open `playnium-report/index.html` after a run. History accumulates in
 ## What it computes
 
 **Flake score** per test over the last `window` runs:
-`(runs where the test retried-to-pass OR flipped outcome vs. the previous run) / runs seen`.
-A test that fails every time is broken, not flaky — it scores 0 and shows in failures.
+`(runs where the test retried-to-pass, OR flipped outcome vs. its previous run) / runs seen`,
+where a flip counts only when both runs built the **same commit** (`git.sha`) and **neither
+had uncommitted changes** (`git.dirty` is `false`, tracked files only). A flip across commits
+is a regression or its fix; one next to local edits is an edit loop. A retry-to-pass always
+counts. A test that fails every time is broken, not flaky — it scores 0 and shows in failures.
+
+**Infrastructure failures** — the browser could not launch, its executable is missing, or
+the worker process crashed — are recorded with `category: 'infra'` and set aside: they are
+not runs seen, not flips, not in the trend, and not clustered. The report lists them in their
+own "Infrastructure failures" section. The rules are in `src/infra.ts`, each with a pair test.
 
 **Failure clusters**: failures in the latest run grouped by a normalized error
 signature (first line, with durations, pixels, hex ids, long numbers, paths, element
@@ -53,7 +61,8 @@ flagged separately as flaky).
 | `stdout` | `true` | one-line summary at the end |
 | `redact` | `{ builtins: true }` | scrub secrets and personal data from error text, see below |
 
-`summary.json` is for CI: `{ run, totals, flakyInHistory, clusters }`.
+`summary.json` is for CI: `{ run, totals, flakyInHistory, infra, clusters }`. `infra` is
+the number of infrastructure failures in this run; they are also counted in `totals.failed`.
 
 ## Redaction
 
@@ -108,11 +117,18 @@ share it. What it does not do:
   and save `.playnium/history.jsonl` with your CI cache (a ready recipe ships with M4-S09).
 - Sharded CI runs produce one history line per shard; merging across shards is planned
   (M4-S01, which will first try `playwright merge-reports --reporter=@playnium/reporter`).
-- **The flake score counts any outcome flip between consecutive runs.** A real regression,
-  its fix, edits between local runs, and a run where the browser could not start all count
-  as flaky events (one broken-environment run made 22 tests "flaky" in the 2026-11-30
-  review). M4-S08 limits flips to runs of the same commit and excludes infrastructure
-  failures.
+- **Flips need git.** Without a known commit and a clean working tree on both runs, a flip
+  never counts; only retries-to-pass do. So on a laptop with uncommitted changes, or where
+  `git` is not available, the score only reflects retries. History written before this
+  version has no `dirty` field, so its flips no longer count either.
+- **A flip compares a test with its previous appearance only.** If the run in between built
+  another commit, the flip is not counted, even if the commit before that was the same.
+- **Infra classification is by message.** Only the listed launch, executable, `webServer` and
+  worker-crash messages count; anything else (a dead app server, `ERR_CONNECTION_REFUSED`)
+  is a normal failure. A `webServer` that never starts means Playwright runs no tests, so that
+  run adds no test records at all.
+- **A retry-to-pass caused by infrastructure still counts as flaky.** Only an unexpected
+  final outcome is set aside as infra.
 - **Clusters use the first line of the error only.** Current Playwright prints the locator
   on a later line, so, for example, every `toBeVisible()` failure in a run lands in one
   cluster. M4-S03 adds the `Locator:` line to the signature.

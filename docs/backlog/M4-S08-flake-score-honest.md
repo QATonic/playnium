@@ -37,9 +37,31 @@ Both additive.
 
 ## Acceptance criteria
 
-- [ ] Pair tests: same-sha flip counts / different-sha flip does not / dirty run does not / retry-to-pass counts regardless of sha
-- [ ] Pair tests for infra classification: launch error, missing executable, webServer timeout → infra; an app `TimeoutError` → not infra
-- [ ] Scenario test: history = [all-infra run, green run] → 0 flaky
-- [ ] HTML report has an "Infrastructure failures" section; `summary.json` gains `infra` count
-- [ ] README Limits rewritten to match the new formula; PRD 04 open question answered in the PR description (PRD edit is a human PR)
-- [ ] `pnpm gate` green
+- [x] Pair tests: same-sha flip counts / different-sha flip does not / dirty run does not / retry-to-pass counts regardless of sha
+  — `packages/reporter/test/analyze.test.ts` (also: unknown sha or missing `dirty` is not clean). Red before the change: 8 of 10 failed.
+- [x] Pair tests for infra classification: launch error, missing executable, webServer timeout → infra; an app `TimeoutError` → not infra
+  — `test/infra.test.ts`, one pair per rule (plus worker crash); `test/infra.e2e.test.ts` checks a real `browserType.launch` failure under the Playwright runner.
+- [x] Scenario test: history = [all-infra run, green run] → 0 flaky
+  — `analyze.test.ts` "scenario: [all-infra run, green run]" with 22 tests on the same clean commit, so only the infra rule keeps it at 0.
+- [x] HTML report has an "Infrastructure failures" section; `summary.json` gains `infra` count
+  — asserted end to end in `test/infra.e2e.test.ts` (the launch failure is in that section, not in "Failed tests", and is not clustered).
+- [x] README Limits rewritten to match the new formula; PRD 04 open question answered in the PR description (PRD edit is a human PR)
+- [x] `pnpm gate` green
+  — 107 + 64 unit tests; `[eval] PASS — 59 expected outcomes, 0 unexpected, 0 flaky`. The demo's own history went from "1 flaky in history" to 0.
+
+## Notes
+
+- **Decision (human, 2026-12-08):** add both optional fields, `TestRecord.category?: 'infra'`
+  and `RunRecord.git.dirty?: boolean`. Nothing else exported changed; `isInfraFailure` and
+  `infraFailures` are internal.
+- **Unknown means not clean.** A run without a sha, or without `dirty` (no git, or history
+  written before this change), never makes a flip count. Only retries-to-pass do.
+- **`dirty` looks at tracked files only** (`git status --porcelain --untracked-files=no`):
+  untracked output a project forgot to ignore would otherwise mark every run dirty.
+- **Infra records are skipped entirely** in scoring: not a flip, not a run seen, not in the
+  trend. That covers "runs whose tests are all infra do not count toward runsSeen", and also
+  an infra test inside an otherwise normal run.
+- **Only an unexpected final outcome is infra.** A launch failure followed by a pass on retry
+  stays a retry-to-pass (flaky), as the story says retries always count.
+- **`webServer` failures** are run-level errors: Playwright runs no test, so no test record
+  exists to classify. The rule is there for completeness and documented as such.
