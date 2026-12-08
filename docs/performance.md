@@ -52,8 +52,11 @@ Paste the table into the PR when a story touches `initScript.ts`, `safeClick.ts`
 
 - `gotoReady`'s React detector scans up to 200 nodes once per navigation (~0.3 ms).
 - The strict-mode explainer re-resolves each candidate locator on failure only.
-- `gitInfo()` shells out once per run when CI env vars are absent (~10 ms); M4-S08 adds one
-  `git status --porcelain` for the dirty flag.
+- `gitInfo()` runs `git` once per run, in `onEnd`: `rev-parse` for branch and sha when CI env
+  vars are absent, and always `status --porcelain --untracked-files=no` for the dirty flag
+  (M4-S08; no shell, no optional locks, 10 s timeout). Measured on this repository, Windows 11,
+  20 runs: all three calls median 123 ms (p90 152 ms), `status` alone 49 ms (p90 54 ms); once
+  per run, after the tests. `isInfraFailure` costs ~1 µs per failing attempt in `onTestEnd`.
 - `HistoryStore.read` loads the whole file today; P-4 will fail at 50 MB until M4-S07 tails it.
 - M1-S11's `addEventListener` hook (manual bench, Windows 11, Chromium headless, `/busy-network`,
   40 interleaved loads per variant, two runs): init script ≤ 0.1 ms (timer resolution) for

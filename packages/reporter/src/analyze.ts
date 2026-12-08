@@ -1,18 +1,22 @@
 import type { FailureCluster, FlakeScore, RunRecord, TestRecord } from './types.js';
 
 /**
- * Flake score = (runs where the test retried-to-pass OR flipped outcome vs. the
- * previous run) / runsSeen, over the last `window` runs. A test that fails every
+ * Flake score = (runs where the test retried-to-pass, or flipped outcome against its previous
+ * run of the same commit with both runs clean) / runs seen, over the last `window` runs.
+ * A flip across commits is a regression or a fix; one next to uncommitted changes is an edit
+ * loop; neither says the test is flaky (M4-S08). Infrastructure failures (`category: 'infra'`)
+ * are skipped entirely: not a flip, not a run seen, not in the trend. A test that fails every
  * time is broken, not flaky; a test that passes every time is healthy. Both score 0.
  */
 export function flakeScores(runs: RunRecord[], window = 20): FlakeScore[] {
   const recent = runs.slice(-window);
-  const byId = new Map<string, { meta: TestRecord; history: TestRecord[] }>();
+  const byId = new Map<string, { meta: TestRecord; history: Array<{ t: TestRecord; run: RunRecord }> }>();
 
   for (const run of recent) {
     for (const t of run.tests) {
+      if (t.category === 'infra') continue;
       const e = byId.get(t.id) ?? { meta: t, history: [] };
-      e.history.push(t);
+      e.history.push({ t, run });
       e.meta = t;
       byId.set(t.id, e);
     }
@@ -21,17 +25,33 @@ export function flakeScores(runs: RunRecord[], window = 20): FlakeScore[] {
   const scores: FlakeScore[] = [];
   for (const [id, { meta, history }] of byId) {
     let flakyEvents = 0;
-    let prev: TestRecord | undefined;
-    for (const t of history) {
-      const retriedToPass = t.outcome === 'flaky';
-      const flipped = prev && prev.outcome !== 'skipped' && t.outcome !== 'skipped' && (prev.outcome === 'expected') !== (t.outcome === 'expected');
+    let prev: { t: TestRecord; run: RunRecord } | undefined;
+    for (const cur of history) {
+      const retriedToPass = cur.t.outcome === 'flaky';
+      // A retry-to-pass ended green: comparing it as a failure would count one retry twice
+      // (✓~✓). A skipped run says nothing either way, so it does not break the chain (✓·✗).
+      const flipped = !!prev && cur.t.outcome !== 'skipped'
+        && passed(prev.t) !== passed(cur.t)
+        && sameCleanCommit(prev.run, cur.run);
       if (retriedToPass || flipped) flakyEvents++;
-      prev = t;
+      if (cur.t.outcome !== 'skipped') prev = cur;
     }
-    const trend = history.map((t) => (t.outcome === 'expected' ? '✓' : t.outcome === 'flaky' ? '~' : t.outcome === 'skipped' ? '·' : '✗')).join('');
+    const trend = history.map(({ t }) => (t.outcome === 'expected' ? '✓' : t.outcome === 'flaky' ? '~' : t.outcome === 'skipped' ? '·' : '✗')).join('');
     scores.push({ id, title: meta.title, file: meta.file, project: meta.project, score: history.length ? flakyEvents / history.length : 0, trend, runsSeen: history.length });
   }
   return scores.sort((a, b) => b.score - a.score || b.runsSeen - a.runsSeen);
+}
+
+const passed = (t: TestRecord) => t.outcome === 'expected' || t.outcome === 'flaky';
+
+/** Both runs built from the same known commit, with no uncommitted changes in either. */
+function sameCleanCommit(a: RunRecord, b: RunRecord): boolean {
+  return !!a.git?.sha && a.git.sha === b.git?.sha && a.git.dirty === false && b.git.dirty === false;
+}
+
+/** The latest run's infrastructure failures: shown in their own report section, never clustered. */
+export function infraFailures(run: RunRecord | undefined): TestRecord[] {
+  return run ? run.tests.filter((t) => t.category === 'infra') : [];
 }
 
 /** Group failures in the latest run by normalized signature, enriched with history. */
@@ -42,14 +62,14 @@ export function failureClusters(runs: RunRecord[], window = 20): FailureCluster[
   const clusters = new Map<string, FailureCluster>();
 
   for (const t of latest.tests) {
-    if (!t.errorSignature || t.outcome !== 'unexpected') continue;
+    if (!t.errorSignature || t.outcome !== 'unexpected' || t.category === 'infra') continue;
     const c = clusters.get(t.errorSignature) ?? { signature: t.errorSignature, head: t.errorHead ?? t.errorSignature, count: 0, tests: [], runs: [] };
     c.count++;
     c.tests.push({ id: t.id, title: t.title, file: t.file });
     clusters.set(t.errorSignature, c);
   }
   for (const c of clusters.values()) {
-    c.runs = recent.filter((r) => r.tests.some((t) => t.outcome === 'unexpected' && t.errorSignature === c.signature)).map((r) => r.runId).reverse();
+    c.runs = recent.filter((r) => r.tests.some((t) => t.outcome === 'unexpected' && t.category !== 'infra' && t.errorSignature === c.signature)).map((r) => r.runId).reverse();
   }
   return [...clusters.values()].sort((a, b) => b.count - a.count);
 }

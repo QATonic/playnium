@@ -138,8 +138,9 @@ the last `window` runs, and passes them through pure functions:
 
 - `signature.ts` — ordered regex `RULES` that strip volatile detail from the first error
   line; the result is the clustering key. Every rule needs a pair unit test (see `docs/testing.md`).
-- `analyze.ts` — flake score = (retried-to-pass or flipped vs. previous run) / runs seen;
-  always-failing is *broken*, not flaky. Clusters group the latest run's unexpected
+- `analyze.ts` — flake score = (retried-to-pass, or flipped vs. the test's previous run of
+  the same commit with both runs clean) / runs seen; `category: 'infra'` records (`infra.ts`,
+  matched by message) are skipped everywhere; always-failing is *broken*, not flaky. Clusters group the latest run's unexpected
   failures by signature.
 - `html.ts` — single-file report; also writes `summary.json`.
 

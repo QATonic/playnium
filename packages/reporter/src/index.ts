@@ -1,11 +1,12 @@
 import type { FullConfig, FullResult, Reporter, Suite, TestCase, TestResult } from '@playwright/test/reporter';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { execSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { dirname, join, relative, resolve } from 'node:path';
 import { HistoryStore } from './store.js';
 import { errorHead, errorSignature } from './signature.js';
 import { createRedactor, type RedactOptions } from './redact.js';
-import { failureClusters, flakeScores, summary } from './analyze.js';
+import { failureClusters, flakeScores, infraFailures, summary } from './analyze.js';
+import { isInfraFailure } from './infra.js';
 import { renderHtml } from './html.js';
 import type { RunRecord, Status, TestRecord } from './types.js';
 
@@ -49,9 +50,21 @@ const TOKEN_CHAR = /[A-Za-z0-9._~+\/=%@:-]/;
 // directly against the values they wrap, which hides those values from the redaction rules.
 const ANSI = /\u001b\[[0-9;]*[A-Za-z]/g;
 
-function gitInfo(): RunRecord['git'] {
-  const q = (cmd: string) => { try { return execSync(cmd, { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch { return undefined; } };
-  return { branch: process.env.GITHUB_REF_NAME ?? process.env.CI_COMMIT_REF_NAME ?? q('git rev-parse --abbrev-ref HEAD'), sha: process.env.GITHUB_SHA ?? process.env.CI_COMMIT_SHA ?? q('git rev-parse HEAD') };
+function gitInfo(cwd: string): RunRecord['git'] {
+  // No shell (a timeout then kills git itself, not a cmd.exe that leaves it holding the pipe),
+  // in the config's directory (the repository the tests belong to, not wherever the runner
+  // was started), and without optional locks (`status` would otherwise take .git/index.lock
+  // and could make a git command you run at the same moment fail).
+  const q = (...args: string[]) => { try { return execFileSync('git', ['--no-optional-locks', ...args], { cwd, stdio: ['ignore', 'pipe', 'ignore'], timeout: 10_000 }).toString().trim(); } catch { return undefined; } };
+  // Tracked files only: untracked output (reports, traces) that a project forgot to ignore
+  // would otherwise mark every run dirty. Unknown (no git) stays undefined, which the flake
+  // score treats as "not clean" (M4-S08).
+  const status = q('status', '--porcelain', '--untracked-files=no');
+  return {
+    branch: process.env.GITHUB_REF_NAME ?? process.env.CI_COMMIT_REF_NAME ?? q('rev-parse', '--abbrev-ref', 'HEAD'),
+    sha: process.env.GITHUB_SHA ?? process.env.CI_COMMIT_SHA ?? q('rev-parse', 'HEAD'),
+    dirty: status === undefined ? undefined : status.length > 0,
+  };
 }
 
 function ciInfo(): RunRecord['ci'] {
@@ -70,6 +83,9 @@ export default class PlayniumReporter implements Reporter {
   private rootDir = process.cwd();
   private startedAt = new Date();
   private tests = new Map<string, TestRecord>();
+  // Tests with at least one failing attempt that was not infrastructure: that failure is the
+  // real one, whatever a later attempt hit.
+  private appFailed = new Set<string>();
   private readonly opts: Required<Omit<PlayniumReporterOptions, 'redact'>>;
   private readonly redact: (text: string) => string;
 
@@ -100,11 +116,20 @@ export default class PlayniumReporter implements Reporter {
       // Redact before anything is derived or truncated: the signature and the headline are
       // what reach history.jsonl, summary.json and the HTML report.
       const line = this.redact(firstLine(msg));
-      rec.errorSignature = errorSignature(line);
-      rec.errorHead = errorHead(line);
+      const infra = isInfraFailure(line);
+      // Infra only when every failing attempt was: an app failure on attempt 1 followed by a
+      // crashed worker on attempt 2 keeps the app failure, its signature and its cluster.
+      if (!(infra && this.appFailed.has(id))) {
+        rec.errorSignature = errorSignature(line);
+        rec.errorHead = errorHead(line);
+        if (infra) rec.category = 'infra';
+        else { delete rec.category; this.appFailed.add(id); }
+      }
     }
     // An expected outcome (including test.fail() cases) is not a failure to cluster.
     if (rec.outcome === 'expected') { rec.errorSignature = null; rec.errorHead = null; }
+    // Only an unexpected failure is set aside as infra; a retry-to-pass stays a flaky event.
+    if (rec.outcome !== 'unexpected') delete rec.category;
     // A test.fail() case that passed is unexpected but carries no error object.
     if (rec.outcome === 'unexpected' && !rec.errorSignature && result.status === 'passed') {
       rec.errorHead = 'Expected to fail, but passed';
@@ -126,7 +151,7 @@ export default class PlayniumReporter implements Reporter {
       runId: `${this.startedAt.toISOString().replace(/[:.]/g, '-')}-${Math.random().toString(36).slice(2, 7)}`,
       startedAt: this.startedAt.toISOString(),
       durationMs: result.duration,
-      git: gitInfo(),
+      git: gitInfo(this.rootDir),
       ci: ciInfo(),
       totals,
       tests,
@@ -138,15 +163,16 @@ export default class PlayniumReporter implements Reporter {
     const scores = flakeScores(runs, this.opts.window);
     const clusters = failureClusters(runs, this.opts.window);
     const { passRates } = summary(runs);
+    const infra = infraFailures(run);
 
     const outDir = resolve(this.rootDir, this.opts.outputDir);
     mkdirSync(outDir, { recursive: true });
-    writeFileSync(join(outDir, 'index.html'), renderHtml({ latest: run, runs, scores, clusters, passRates }), 'utf8');
-    writeFileSync(join(outDir, 'summary.json'), JSON.stringify({ run: run.runId, totals, flakyInHistory: scores.filter((s) => s.score > 0).length, clusters: clusters.map((c) => ({ head: c.head, count: c.count })) }, null, 2));
+    writeFileSync(join(outDir, 'index.html'), renderHtml({ latest: run, runs, scores, clusters, passRates, infra }), 'utf8');
+    writeFileSync(join(outDir, 'summary.json'), JSON.stringify({ run: run.runId, totals, flakyInHistory: scores.filter((s) => s.score > 0).length, infra: infra.length, clusters: clusters.map((c) => ({ head: c.head, count: c.count })) }, null, 2));
 
     if (this.opts.stdout) {
       const flakyN = scores.filter((s) => s.score > 0).length;
-      console.log(`\n[playnium] ${totals.passed} passed, ${totals.failed} failed, ${totals.flaky} flaky, ${totals.skipped} skipped · ${flakyN} flaky in history · ${clusters.length} failure cluster${clusters.length === 1 ? '' : 's'}`);
+      console.log(`\n[playnium] ${totals.passed} passed, ${totals.failed} failed, ${totals.flaky} flaky, ${totals.skipped} skipped · ${flakyN} flaky in history · ${clusters.length} failure cluster${clusters.length === 1 ? '' : 's'}${infra.length ? ` · ${infra.length} infrastructure failure${infra.length === 1 ? '' : 's'}` : ''}`);
       console.log(`[playnium] report: ${join(outDir, 'index.html')}`);
     }
   }
