@@ -16,7 +16,7 @@ benchmark. `scripts/bench` (X-S03) will parse the table below, so this file is t
 | P-6 | `appIdle` resolution latency after last request | ≤ `quietMs` + 60 ms | `/busy-network` |
 | P-7 | `safeClick` overhead on a live click | ≤ 30 ms beyond `locator.click` | `/hydration` after hydration |
 | P-8 | history file growth | ≤ 10 KB per 100 tests per run | measured from `history.jsonl` |
-| P-9 | `gotoReady` on a page with no framework fingerprint | ≤ `quietMs` + 1,000 ms (today: 10,089 ms when the page has `#app`/`#root`; M1-S13) | `/plain-app` |
+| P-9 | `gotoReady` on a page with no framework fingerprint | ≤ `quietMs` + 1,000 ms after `load` (met by M1-S13: median 295 ms, p90 321 ms over 20 loads of `/plain-app` with `#app`/`#root`; was 10,089 ms); asserted per eval run | `/plain-app` |
 | P-10 | browser launches for a test that uses only `request` | 0 (met by M1-S15: the `api-only` project runs with a browser path that does not exist; was 1 per worker plus a page per test) | API-only eval project |
 | P-11 | eval suite at `--workers=8` | 0 unexpected outcomes over `--repeat-each=10` (met by X-S04: 3 × 330/330 on 2026-11-30; was 3/15 red on `-g hydration`) | `pnpm eval:stress` |
 <!-- /bench:table -->

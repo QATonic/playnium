@@ -27,14 +27,16 @@ cannot break Playnium's own instrumentation (story X-S02):
 | `/foreign-global` | owns `window.__playnium` itself (`?clobber=1` assigns it from page code) | `appIdle` returns at once instead of throwing or waiting on the page's never-ending request |
 
 These pages reproduce Playnium's own bugs from the 2026-11-30 review (stories M1-S11,
-M1-S12). Plain Playwright doesn't have them (it clicks once and has no `ignore` list), so they
-have no naive case either:
+M1-S12, M1-S13). Plain Playwright doesn't have them (it clicks once, has no `ignore` list and
+no hydration detection), so they have no naive case either:
 
 | page | what the app does | what must still hold |
 |---|---|---|
 | `/double-submit?key=…` | the Pay handler sends an order beacon 2 s after the click and changes no DOM; `/api/orders?key=…` counts orders | `safeClick` clicks once (`reaction: 'handled'`) and exactly one order arrives |
 | `/busy-dead` | a button with no handler next to a clock that ticks every 100 ms | `safeClick` throws `no handler attached` instead of reading the clock as a reaction |
 | `/long-poll` | opens a long-poll during load (`/api/longpoll`, held 30 s) before the data request (~800 ms) | `appIdle({ ignore: ['/api/longpoll'] })` returns once the data is in; without the pattern it times out (story M1-S12) |
+| `/plain-app?id=app|root` | a hand-written page that mounts into `#app` (or `#root`), no framework | `gotoReady` returns `'appIdle'` within `quietMs` + 1 s of `load` (P-9); it used to wait the 10 s `hydrationTimeout` (M1-S13) |
+| `/fingerprint?fw=next|nuxt[&hydrate=1]` | server-rendered Next or Nuxt markup with its fingerprint (`#__NEXT_DATA__`, `window.__NUXT__`); hydrates only with `hydrate=1`, once its data request answers | without `hydrate`, `gotoReady` waits `hydrationTimeout` and annotates the test; with it, returns `hydrated:react` / `hydrated:vue` (M1-S13) |
 
 ```bash
 pnpm install
@@ -57,6 +59,8 @@ passes. That happened to `/hydration` until X-S04: 3 of 15 runs red at `--worker
 | `/double-submit` | the handler's beacon timer starts on the click | 2 s is far past `safeClick`'s 750 ms reaction window, so the old retrying `safeClick` always clicked again (three times) |
 | `/busy-dead` | a clock that ticks from page load | nothing is waited for: the button has no handler at any time |
 | `/long-poll` | the server holds `/api/longpoll` for 30 s | the eval's `appIdle` timeout is 2 s, so the long-poll is still open whatever the load; the data request is answered after a fixed 800 ms |
+| `/plain-app` | nothing: the page never hydrates and has no fingerprint | the budget is measured from the page's own `load` event, and `appIdle` needs only 250 ms of quiet on a static page |
+| `/fingerprint` | nothing without `hydrate=1`: the client never hydrates | the eval waits a 1.5 s `hydrationTimeout` it sets itself; with `hydrate=1` `gotoReady` waits for the fingerprint, so when the data request answers does not matter |
 | `/busy-network` | an SSE stream that never closes | `networkidle` needs 500 ms with no connections; slower machines don't close the stream |
 | `/login` | each login waits 700 ms on the server | three logins cost ≥ 2,100 ms however fast the client is |
 | `/api/items` (shared tenant) | the naive test writes in a fixed order to the shared tenant | other tests only ever add rows to it, never remove them |
@@ -80,6 +84,6 @@ must open on an event the test causes, never on a timer started at page load, an
 fail 10/10 at `--workers=8` (see `docs/testing.md`, Layer 2).
 
 `--repeat-each` and `-g` change the number of expected outcomes, so `scripts/check-eval.mjs`
-(which requires at least 46) only gives a meaningful verdict on a full, unfiltered run.
+(which requires at least 52) only gives a meaningful verdict on a full, unfiltered run.
 `eval:stress` therefore uses Playwright's exit code and `--reporter=dot`; the Playnium
 reporter merges repetitions into one record today (M4-S10).

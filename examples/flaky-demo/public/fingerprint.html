@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Framework fingerprint</title>
+<style>body{font:16px system-ui;max-width:640px;margin:40px auto;padding:0 16px}</style></head>
+<body>
+<!-- Server-rendered markup of a framework app, with the fingerprint the framework leaves in its
+     HTML (?fw=next: #__NEXT_DATA__; ?fw=nuxt: window.__NUXT__). Without ?hydrate=1 the client
+     never hydrates, like a bundle that failed to load. With it, "hydration" happens once the
+     page's data request answers: the property React or Vue sets is added to the DOM. -->
+{{markup}}
+<script>
+  const params = new URLSearchParams(location.search);
+  if (params.get('hydrate') === '1') {
+    fetch('/api/data').then(() => {
+      if (params.get('fw') === 'nuxt') document.getElementById('__nuxt').__vue_app__ = {};
+      else document.querySelector('#__next button')['__reactFiber$demo'] = {};
+    });
+  }
+</script>
+</body></html>

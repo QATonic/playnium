@@ -1,5 +1,6 @@
-import type { Page } from '@playwright/test';
+import { errors, test, type Page } from '@playwright/test';
 import { appIdle, type AppIdleOptions } from './appIdle.js';
+import { FRAMEWORK_STATE } from './frameworkState.js';
 
 /**
  * `gotoReady` — `page.goto` that returns when the page is *interactive*, not
@@ -14,9 +15,14 @@ import { appIdle, type AppIdleOptions } from './appIdle.js';
  * Detection order:
  *   1. `readySignal` option (selector or page function) — the explicit contract
  *   2. `[data-playnium-ready]` / `[data-hydrated="true"]` on <html> or <body>
- *   3. React / Next: a DOM node under the root carries a `__reactFiber$*` key
- *   4. Vue / Nuxt: root element has `__vue_app__`; nuxt-delay-hydration promise resolved
+ *   3. React / Next: a DOM node under a mount point carries a `__reactFiber$*` key
+ *   4. Vue / Nuxt: a mount point has `__vue_app__`; nuxt-delay-hydration promise resolved
  *   5. Fallback: `appIdle` quiet window
+ *
+ * A framework counts as present only on a fingerprint (`frameworkState.ts`), never on an
+ * element id. With no fingerprint the page gets `appIdle` right away; only a page that shows
+ * one is waited on for up to `hydrationTimeout`, and running out of it adds a
+ * `playnium:gotoReady` annotation to the test (M1-S13).
  */
 export interface GotoReadyOptions {
   /** Explicit readiness: a selector that must be visible, or a page-side predicate. */
@@ -34,7 +40,16 @@ export const GOTO_READY_DEFAULTS = {
   waitUntil: 'load' as const,
 };
 
-type Detector = { name: string; test: () => boolean };
+type FrameworkState =
+  | { status: 'ready'; detector: string }
+  | { status: 'waiting'; detector: string; fingerprint: string }
+  | { status: 'none' };
+
+// Page-side expressions over the shared rule. Strings, so the rule ships as one source that
+// the unit tests also load; Playwright evaluates them in the page. Both are compile-time
+// constants: nothing known only at runtime (a URL, an option) may ever be interpolated here.
+const STATE = `(${FRAMEWORK_STATE})(document, window)`;
+const SETTLED = `(function () { var s = ${STATE}; return s.status === 'waiting' ? false : s; })()`;
 
 export async function gotoReady(page: Page, url: string, options: GotoReadyOptions = {}): Promise<string> {
   const opts = { ...GOTO_READY_DEFAULTS, ...options };
@@ -49,73 +64,50 @@ export async function gotoReady(page: Page, url: string, options: GotoReadyOptio
     return 'readySignal:function';
   }
 
-  // Framework-aware detection runs in the page. Returns the detector that fired, or null.
-  const detected = await page
-    .waitForFunction(
-      () => {
-        // Explicit contract: the server-rendered HTML declares `data-hydrated="false"`
-        // (or `data-playnium-ready="false"`) on <html>/<body>; the client flips it to
-        // "true" after hydration. If the attribute is declared, we wait for it. If it is
-        // absent, the page has not opted in and we use framework fingerprints instead.
-        const attrState = (): 'ready' | 'pending' | 'absent' => {
-          for (const el of [document.documentElement, document.body]) {
-            if (!el) continue;
-            for (const name of ['data-playnium-ready', 'data-hydrated']) {
-              if (!el.hasAttribute(name)) continue;
-              const v = el.getAttribute(name);
-              return v === 'false' ? 'pending' : 'ready';
-            }
-          }
-          return 'absent';
-        };
-        const attr = attrState();
-        if (attr === 'ready') return 'data-attribute';
-        if (attr === 'pending') return null;
+  const started = Date.now();
+  // Resolves once hydration is done or there is nothing to wait for. Only this wait falls
+  // into the fallback: an appIdle timeout below still fails the call, as before. Running out
+  // of time is 'timeout'; anything else (the page navigated or closed mid-wait) is 'gone',
+  // which falls back the same way but claims nothing about hydration.
+  const settled = (timeout: number): Promise<FrameworkState | 'timeout' | 'gone'> =>
+    page
+      .waitForFunction(SETTLED, undefined, { timeout, polling: 50 })
+      .then((h) => h.jsonValue() as Promise<FrameworkState>)
+      .catch((error: unknown) => (error instanceof errors.TimeoutError ? 'timeout' as const : 'gone' as const));
 
-        const detectors: Detector[] = [
-          {
-            name: 'react',
-            test: () => {
-              const root = document.getElementById('__next') || document.getElementById('root') || document.body;
-              if (!root) return false;
-              const nodes = [root, ...Array.from(root.querySelectorAll('*')).slice(0, 200)];
-              return nodes.some((n) => Object.keys(n).some((k) => k.startsWith('__reactFiber$') || k.startsWith('__reactContainer$')));
-            },
-          },
-          {
-            name: 'vue',
-            test: () => {
-              const w = window as unknown as { __NUXT__?: unknown; _$delayHydration?: Promise<unknown> & { __done?: boolean } };
-              const root = (document.getElementById('__nuxt') || document.getElementById('app')) as (HTMLElement & { __vue_app__?: unknown }) | null;
-              if (!root) return false;
-              if (w._$delayHydration && !(w._$delayHydration as { __done?: boolean }).__done) {
-                void w._$delayHydration.then(() => { (w._$delayHydration as { __done?: boolean }).__done = true; });
-                return false;
-              }
-              return !!root.__vue_app__;
-            },
-          },
-        ];
-        // Only claim a framework if its root exists; otherwise fall through to appIdle.
-        const hasReactRoot = !!(document.getElementById('__next') || document.getElementById('root'));
-        const hasVueRoot = !!(document.getElementById('__nuxt') || document.getElementById('app'));
-        for (const d of detectors) {
-          if (d.name === 'react' && !hasReactRoot) continue;
-          if (d.name === 'vue' && !hasVueRoot) continue;
-          if (d.test()) return d.name;
-        }
-        if (!hasReactRoot && !hasVueRoot) return 'no-framework';
-        return null;
-      },
-      undefined,
-      { timeout: opts.hydrationTimeout, polling: 50 },
-    )
-    .then((h) => h.jsonValue())
-    .catch(() => 'timeout');
-
-  if (detected === 'no-framework' || detected === 'timeout') {
+  let state = await settled(opts.hydrationTimeout);
+  if (typeof state !== 'string' && state.status === 'none') {
     await appIdle(page, opts.appIdle);
-    return detected === 'timeout' ? 'appIdle:after-hydration-timeout' : 'appIdle';
+    // With waitUntil 'commit' the markup may not have been there at the first look: check
+    // once more now that the page is quiet, and wait out the rest only if a fingerprint showed
+    // up. A client-side redirect right after load can destroy the context under this read;
+    // that page has nothing to wait for, as before this check existed.
+    state = (await page.evaluate(STATE).catch(() => ({ status: 'none' }))) as FrameworkState;
+    if (state.status === 'waiting') state = await settled(Math.max(1, opts.hydrationTimeout - (Date.now() - started)));
+    if (typeof state !== 'string' && state.status === 'none') return 'appIdle';
   }
-  return `hydrated:${detected}`;
+  if (typeof state === 'string') {
+    // Waited the whole hydrationTimeout on a framework that never hydrated: say so in the test
+    // report rather than falling back silently.
+    if (state === 'timeout') await annotateFallback(page, opts.hydrationTimeout);
+    await appIdle(page, opts.appIdle);
+    return 'appIdle:after-hydration-timeout';
+  }
+  return `hydrated:${state.detector}`;
+}
+
+async function annotateFallback(page: Page, hydrationTimeout: number): Promise<void> {
+  const state = (await page.evaluate(STATE).catch(() => null)) as FrameworkState | null;
+  const detector = state && state.status === 'waiting' ? state.detector : 'hydration';
+  const fingerprint = state && state.status === 'waiting' ? ` (fingerprint: ${state.fingerprint})` : '';
+  try {
+    // No URL: query strings and paths (/reset/<token>, magic links) carry secrets often
+    // enough that annotations, which reports and CI artifacts keep, never get one.
+    test.info().annotations.push({
+      type: 'playnium:gotoReady',
+      description: `${detector}: no hydration within ${hydrationTimeout} ms${fingerprint}; fell back to appIdle`,
+    });
+  } catch {
+    // Called outside a running test (a script, a global setup): nothing to annotate.
+  }
 }
