@@ -10,6 +10,10 @@ fixtures, so they must pass without launching a browser (story M1-S15, budget P-
 expected-failure case asks for `page` and must fail to launch, which proves the path really
 is broken.
 
+A fourth project, `suite-options` (`tests/suite-options.spec.ts`), sets `playnium.auth`
+and `appIdle.ignore` at project level. Its files override `playnium` with `test.use()` and
+must keep the keys they do not set, or switch one off explicitly (story M1-S14).
+
 | page | pain point | why plain Playwright breaks |
 |---|---|---|
 | `/hydration` | SSR hydration gap | the button is enabled before its handler attaches. With `?key=…` the server holds the hydration "bundle" until the test releases it (`POST /api/hydration/release?key=…`) and sends it 300 ms later, so a click before the release lands in limbo. Without a key the page hydrates 2 s after `load`, for the `gotoReady` case, which never interacts first |
@@ -84,6 +88,6 @@ must open on an event the test causes, never on a timer started at page load, an
 fail 10/10 at `--workers=8` (see `docs/testing.md`, Layer 2).
 
 `--repeat-each` and `-g` change the number of expected outcomes, so `scripts/check-eval.mjs`
-(which requires at least 52) only gives a meaningful verdict on a full, unfiltered run.
+(which requires at least 59) only gives a meaningful verdict on a full, unfiltered run.
 `eval:stress` therefore uses Playwright's exit code and `--reporter=dot`; the Playnium
 reporter merges repetitions into one record today (M4-S10).

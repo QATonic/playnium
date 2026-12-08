@@ -34,7 +34,6 @@ lands. This section shrinks as they ship.
 
 | issue | workaround today | story |
 |---|---|---|
-| `test.use({ playnium: {...} })` in a file replaces the whole config-level `playnium` object, so `auth` and `appIdle.ignore` from the config disappear for that file. | Repeat every `playnium` setting in the file-level `test.use`, or keep them all in the config. | M1-S14 |
 | React/Vue detection has no eval against a real React or Vue app yet. | Prefer the `data-playnium-ready` contract where you can. | X-S06 |
 
 ## Fixtures
@@ -408,9 +407,36 @@ export default defineConfig<{ playnium: PlayniumOptions }>({
 pattern set once covers both. A per-call `gotoReady(url, { appIdle })` overrides only
 the keys it sets.
 
-A `test.use({ playnium: { ... } })` in a file or `describe` **replaces** the config's
-`playnium` object; Playwright does not merge option objects. Repeat the settings you need
-there (M1-S14 will merge them).
+### Overriding in a file: the merge rule
+
+A `test.use({ playnium: { ... } })` in a file or `describe` is **deep-merged** over the
+project's `playnium` (M1-S14). Every Playnium fixture reads the merged value:
+
+- Plain objects merge key by key, at any depth: `{ appIdle: { quietMs: 400 } }` keeps the
+  config's `appIdle.ignore`.
+- Anything else the file sets replaces the suite's value whole. That includes arrays:
+  `{ appIdle: { ignore: [] } }` clears the list, it does not add to it. It also includes
+  functions, RegExps and class instances.
+- A key set to `undefined` still wins, so a file can switch a suite setting off:
+
+```ts
+test.describe('signed out', () => {
+  test.use({ playnium: { auth: undefined } }); // keeps appIdle.ignore, drops the sign-in
+  test('login page', async ({ page }) => { /* ... */ });
+});
+```
+
+Limits, all from how Playwright passes options:
+
+- "The project's `playnium`" is the config's `use.playnium`, or the project's own
+  `use.playnium` when it has one. Playwright merges `use` only one key deep, so a
+  project-level `playnium` replaces the config-level one: repeat shared settings there.
+- Only the project value is merged in. When both a file's top level and a `describe` inside
+  it set `playnium`, the inner value replaces the outer one, as with any Playwright option.
+- The `playnium` fixture itself still holds the value this test set, unmerged. Read
+  settings through the Playnium fixtures, not from `playnium` directly.
+- `test.use({ playnium: undefined })` resets to the default `{}`, which then merges to the
+  project value unchanged: it cannot clear everything. Set the keys you want off instead.
 
 ## What runs in your page
 

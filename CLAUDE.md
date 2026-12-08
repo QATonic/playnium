@@ -49,7 +49,7 @@ Single tests:
 # unit tests (node:test via tsx; same form for @playnium/fixtures); narrow with --test-name-pattern
 pnpm --filter @playnium/reporter exec node --test --import tsx test/signature.test.ts
 
-# one eval scenario (projects: naive | playnium)
+# one eval scenario (projects: naive | playnium | suite-options | api-only)
 pnpm --filter @playnium/example-flaky-demo exec playwright test --project=playnium -g "hydration"
 ```
 
@@ -98,7 +98,8 @@ object is the **browser-side contract** every helper polls through `page.waitFor
 
 Each helper is a standalone function taking `page`/`locator` (usable without the fixture
 via `installPlaynium(page)`). `index.ts` wraps them with `test.extend()`, merges per-call
-options over the `playnium` option fixture (`test.use({ playnium: {...} })`), and installs
+options over the `playnium` option fixture, read through `resolvePlayniumOptions` (`options.ts`:
+the project's `use.playnium` deep-merged with a file-level `test.use`, M1-S14), and installs
 the init script by overriding Playwright's `context` fixture. There is no auto fixture: a
 test that uses only `request` launches no browser (P-10, the `api-only` eval project). A
 `page` override instruments the page's context too when a user's `context` override
@@ -150,14 +151,16 @@ Outcomes use Playwright's `test.outcome()`: an expected failure (`test.fail()`) 
 `examples/flaky-demo` is a zero-dependency `node:http` server; each page reproduces one
 pain point. Scenarios must be **event-gated**: the failure window opens on something the test
 causes, never on a timer started at page load (`docs/testing.md`, Layer 2). Evals assert the
-post-condition synchronously so a no-op fixture would fail them. Three Playwright projects:
+post-condition synchronously so a no-op fixture would fail them. Four Playwright projects:
 
 - `naive` (`naive.spec.ts`, plain `@playwright/test`) — every test is `test.fail()`.
 - `playnium` (`playnium.spec.ts`, `@playnium/fixtures`) — every test must pass.
 - `api-only` (`api-only.spec.ts`) — the browser executable path does not exist, so any
   test that launches a browser fails; proves page-free tests stay page-free (M1-S15).
+- `suite-options` (`suite-options.spec.ts`) — project-level `playnium` (auth + ignore);
+  file-level `test.use({ playnium })` must keep the keys it does not set (M1-S14).
 
-`pnpm eval` runs all three, then `scripts/check-eval.mjs` reads the **Playnium reporter's own
+`pnpm eval` runs all four, then `scripts/check-eval.mjs` reads the **Playnium reporter's own
 `summary.json`** and fails on any unexpected outcome or if expected outcomes drop below a
 hard-coded floor (`MIN_PASSED`). It also reads Playwright's JSON report
 (`test-results/eval-report.json`): each naive case declares its expected error with
