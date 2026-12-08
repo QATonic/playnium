@@ -15,13 +15,20 @@ export interface TestRecord {
   errorSignature: string | null;
   /** First line of the error after redaction, for display. */
   errorHead: string | null;
+  /**
+   * `'infra'`: the test failed because the environment did (browser launch, missing
+   * executable, crashed worker). Skipped by flake scoring and clustering. Set only on an
+   * unexpected outcome.
+   */
+  category?: 'infra';
 }
 
 export interface RunRecord {
   runId: string;
   startedAt: string; // ISO
   durationMs: number;
-  git?: { branch?: string; sha?: string };
+  /** `dirty`: tracked files had uncommitted changes. Absent when git could not tell. */
+  git?: { branch?: string; sha?: string; dirty?: boolean };
   ci?: { provider?: string; buildId?: string };
   totals: { passed: number; failed: number; flaky: number; skipped: number };
   tests: TestRecord[];
@@ -32,7 +39,10 @@ export interface FlakeScore {
   title: string;
   file: string;
   project: string;
-  /** 0..1: share of recent runs where the test needed a retry or flipped outcome. */
+  /**
+   * 0..1: share of the runs seen where the test needed a retry to pass, or flipped outcome
+   * against its previous run of the same commit, both clean. Infra failures are not runs seen.
+   */
   score: number;
   /** Last N outcomes, oldest → newest, as a compact string: ✓ ✗ ~ (flaky) · (skipped). */
   trend: string;

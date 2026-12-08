@@ -1,4 +1,4 @@
-import type { FailureCluster, FlakeScore, RunRecord } from './types.js';
+import type { FailureCluster, FlakeScore, RunRecord, TestRecord } from './types.js';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
@@ -8,11 +8,14 @@ export function renderHtml(args: {
   scores: FlakeScore[];
   clusters: FailureCluster[];
   passRates: number[];
+  /** The latest run's infrastructure failures (M4-S08). */
+  infra?: TestRecord[];
 }): string {
   const { latest, runs, scores, clusters, passRates } = args;
+  const infra = args.infra ?? [];
   const t = latest.totals;
   const flaky = scores.filter((s) => s.score > 0).slice(0, 50);
-  const failed = latest.tests.filter((x) => x.outcome === 'unexpected');
+  const failed = latest.tests.filter((x) => x.outcome === 'unexpected' && x.category !== 'infra');
 
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -58,6 +61,11 @@ ${clusters.length === 0 ? '<p class="muted">No failures.</p>' : `<table><tr><th>
 <h2>Flaky tests (last ${Math.min(20, runs.length)} runs)</h2>
 ${flaky.length === 0 ? '<p class="muted">No flaky tests detected. Scores need at least 2 runs of history.</p>' : `<table><tr><th>score</th><th>test</th><th>trend</th></tr>${flaky
   .map((s) => `<tr><td class="warn">${Math.round(s.score * 100)}%</td><td>${esc(s.title)}<br><span class="muted">${esc(s.file)} · ${esc(s.project)}</span></td><td class="trend">${s.trend}</td></tr>`)
+  .join('')}</table>`}
+
+<h2>Infrastructure failures</h2>
+${infra.length === 0 ? '<p class="muted">None.</p>' : `<p class="muted">The environment failed, not the test: these are left out of flake scores and failure clusters.</p><table><tr><th>test</th><th>error</th></tr>${infra
+  .map((x) => `<tr><td>${esc(x.title)}<br><span class="muted">${esc(x.file)} · ${esc(x.project)}</span></td><td><code>${esc(x.errorHead ?? '')}</code></td></tr>`)
   .join('')}</table>`}
 
 <h2>Failed tests</h2>
