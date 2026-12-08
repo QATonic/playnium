@@ -5,7 +5,7 @@ import { test, expect, pendingRequests, appIdle, installPlaynium } from '@playni
 import { test as plainTest, type APIRequestContext, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -17,6 +17,7 @@ test('hydration: gotoReady waits for the hydration signal', async ({ page, gotoR
   // No key: this flow never releases the bundle, so the page hydrates 2 s after load by itself.
   const detector = await gotoReady('/hydration');
   expect(detector).toBe('hydrated:data-attribute');
+  expect(await hydrated(page)).toBe('true');
   await page.getByRole('button', { name: 'Add item' }).click();
   await expect(page.locator('#items li')).toHaveCount(1);
 });
@@ -136,8 +137,10 @@ test('listener hook: Playwright\'s own listeners do not make a dead button look 
 test('busy-network: appIdle settles despite SSE and polling', async ({ page, appIdle }) => {
   await page.goto('/busy-network');
   await appIdle({ timeout: 5000 });
-  await expect(page.locator('#status')).toHaveText('loaded');
-  await expect(page.locator('#rows li')).toHaveCount(3);
+  // Synchronous reads (X-S05): an auto-waiting assertion here would pass with a no-op appIdle.
+  // The data request takes ~800 ms after load, so nothing but appIdle can make these true.
+  expect(await page.locator('#status').textContent()).toBe('loaded');
+  expect(await page.locator('#rows li').count()).toBe(3);
 });
 
 // M1-S14: `playnium` is one object option, and Playwright replaces option objects instead of
@@ -156,7 +159,8 @@ test.describe('options: a file-level playnium override', () => {
 test('busy-network: gotoReady falls back to appIdle on a framework-less page', async ({ page, gotoReady }) => {
   const detector = await gotoReady('/busy-network', { appIdle: { timeout: 5000 } });
   expect(detector).toBe('appIdle');
-  await expect(page.locator('#status')).toHaveText('loaded');
+  expect(await page.locator('#status').textContent()).toBe('loaded');
+  expect(await page.locator('#rows li').count()).toBe(3);
 });
 
 // M1-S13: an id such as #app or #root says where to look, not that a framework is there. Times
@@ -201,11 +205,43 @@ test('duplicates: scoped locator passes', async ({ page, gotoReady }) => {
   await expect(page.locator('#saved')).toBeVisible();
 });
 
-test('duplicates: strict-mode explainer attaches a report', async ({ page, gotoReady }, testInfo) => {
-  test.fail(true, 'Deliberate strict-mode violation to exercise the explainer; see the playnium-strict-mode.md attachment.');
-  await gotoReady('/duplicates');
+// X-S05: an assertion inside a test.fail() case proves nothing, and the explainer only runs
+// after a test has failed. So a nested Playwright run hits the violation, and this test reads
+// the report it attached.
+test('duplicates: the strict-mode explainer names the off-canvas duplicate', async ({ baseURL }, testInfo) => {
+  test.setTimeout(180_000); // one nested browser start-up
+  const { code, output, dir } = await nestedRun(testInfo, baseURL, `
+import { test } from '@playnium/fixtures';
+test('ambiguous Save', async ({ page }) => {
+  await page.goto('/duplicates');
   await page.getByRole('button', { name: 'Save' }).click({ timeout: 1000 });
-  void testInfo;
+});
+`);
+  try {
+    expect(code, output).toBe(1);
+    type Result = { errors: Array<{ message?: string }>; attachments: Array<{ name: string; path?: string; body?: string }> };
+    const report = JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8')) as { suites: Array<{ specs: Array<{ tests: Array<{ results: Result[] }> }> }> };
+    const result = report.suites[0]!.specs[0]!.tests[0]!.results[0]!;
+    expect(result.errors[0]?.message).toContain('strict mode violation');
+    const attachment = result.attachments.find((a) => a.name === 'playnium-strict-mode.md');
+    expect(attachment, 'playnium-strict-mode.md attached').toBeDefined();
+    const md = attachment!.path ? readFileSync(attachment!.path, 'utf8') : Buffer.from(attachment!.body ?? '', 'base64').toString('utf8');
+    // Both candidates, each with its own section: the toolbar one in view, the drawer one not.
+    const sections = md.split(/^## /m).filter((x) => x.startsWith('Candidate '));
+    expect(sections).toHaveLength(2);
+    const offCanvas = sections.filter((x) => x.includes('- in viewport: false'));
+    const inView = sections.filter((x) => x.includes('- in viewport: true'));
+    expect(offCanvas).toHaveLength(1);
+    expect(inView).toHaveLength(1);
+    expect(offCanvas[0]).toContain('Mobile toolbar');
+    expect(inView[0]).not.toContain('Mobile toolbar');
+    // The verdict says the other one is off-canvas and recommends the one in view.
+    const verdict = md.slice(md.indexOf('## Verdict'));
+    expect(verdict).toContain('only one is in the viewport — the other is off-canvas');
+    expect(verdict).not.toContain('Mobile toolbar');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 // --- Init-script hardening (X-S02). No naive counterpart: these guard Playnium's own
@@ -327,7 +363,8 @@ test('foreign-global: page code that overwrites window.__playnium cannot hang ap
   await page.goto('/foreign-global?clobber=1');
   expect(await page.evaluate(() => (window as unknown as { __pendingOf: () => string[] }).__pendingOf())).toEqual(['/api/never']);
   await appIdle({ timeout: 2000 });
-  await expect(page.locator('#status')).toHaveText('ready');
+  // Returning at all is the point (the request never ends); the page is unchanged.
+  expect(await page.locator('#status').textContent()).toBe('ready');
 });
 
 // A `__playnium` that exists *before* our init script can only come from an earlier init
@@ -501,20 +538,34 @@ test.describe('isolation: one id per worker', () => {
   });
 });
 
+// A one-off Playwright run in a fresh folder inside the demo (so imports resolve), against
+// this run's server. Returns its exit code and output; the caller removes `dir`.
+async function nestedRun(testInfo: { config: { configFile?: string } }, baseURL: string | undefined, spec: string, env: NodeJS.ProcessEnv = {}) {
+  const demo = dirname(testInfo.config.configFile!);
+  const dir = mkdtempSync(join(demo, '.tmp-nested-'));
+  writeFileSync(join(dir, 'playwright.config.ts'), `
+import { defineConfig } from '@playwright/test';
+export default defineConfig({ testDir: '.', outputDir: 'nested-results', workers: 1, timeout: 120000, reporter: [['line'], ['json', { outputFile: 'report.json' }]], use: { baseURL: ${JSON.stringify(baseURL)} } });
+`);
+  writeFileSync(join(dir, 'nested.spec.ts'), spec);
+  const childEnv: NodeJS.ProcessEnv = { ...process.env, ...env };
+  // Set by the outer runner for this worker, or debug switches that would make the
+  // nested run wait for a human.
+  for (const key of ['TEST_WORKER_INDEX', 'TEST_PARALLEL_INDEX', 'PLAYWRIGHT_TEST_BASE_URL', 'PWDEBUG']) delete childEnv[key];
+  const cli = join(demo, 'node_modules', '@playwright', 'test', 'cli.js');
+  const result = await new Promise<{ code: number | null; output: string }>((resolve) => {
+    const child = execFile(process.execPath, [cli, 'test', '--config', join(dir, 'playwright.config.ts')], { cwd: dir, env: childEnv, timeout: 240_000, killSignal: 'SIGKILL' }, (_error, stdout, stderr) => resolve({ code: child.exitCode, output: stdout + stderr }));
+  });
+  return { ...result, dir };
+}
+
 test('isolation: teardown runs when a test in the worker fails', async ({ request, baseURL }, testInfo) => {
   // An expected failure does not end a worker, so this needs a real one: a nested
   // Playwright run whose first test fails. Playwright then discards that worker (teardown)
   // and starts another for the second test (its own setup and teardown).
   test.setTimeout(300_000); // two nested browser start-ups; seconds on CI, minutes on a slow machine
-  const demo = dirname(testInfo.config.configFile!);
   const run = `nested-${process.pid}-${Date.now()}`;
-  const dir = mkdtempSync(join(demo, '.tmp-isolation-')); // inside the demo so imports resolve
-  try {
-    writeFileSync(join(dir, 'playwright.config.ts'), `
-import { defineConfig } from '@playwright/test';
-export default defineConfig({ testDir: '.', outputDir: 'nested-results', workers: 1, timeout: 120000, reporter: 'line', use: { baseURL: ${JSON.stringify(baseURL)} } });
-`);
-    writeFileSync(join(dir, 'nested.spec.ts'), `
+  const { code, output, dir } = await nestedRun(testInfo, baseURL, `
 import { test, expect } from '@playnium/fixtures';
 test.use({
   playniumWorker: {
@@ -526,18 +577,11 @@ test.use({
 });
 test('fails after its worker created a tenant', async ({ isolation }) => { expect(isolation.tag).toBe('deliberately wrong'); });
 test('runs in the replacement worker', async ({ isolation }) => { expect(isolation.id).toBe('1-${run}'); });
-`);
-    const env: NodeJS.ProcessEnv = { ...process.env, PLAYNIUM_RUN_ID: run };
-    // Set by the outer runner for this worker, or debug switches that would make the
-    // nested run wait for a human.
-    for (const key of ['TEST_WORKER_INDEX', 'TEST_PARALLEL_INDEX', 'PLAYWRIGHT_TEST_BASE_URL', 'PWDEBUG']) delete env[key];
-    const cli = join(demo, 'node_modules', '@playwright', 'test', 'cli.js');
-    const result = await new Promise<{ code: number | null; output: string }>((resolve) => {
-      const child = execFile(process.execPath, [cli, 'test', '--config', join(dir, 'playwright.config.ts')], { cwd: dir, env, timeout: 240_000, killSignal: 'SIGKILL' }, (_error, stdout, stderr) => resolve({ code: child.exitCode, output: stdout + stderr }));
-    });
-    expect(result.code, result.output).toBe(1);
-    expect(result.output).toContain('1 failed');
-    expect(result.output).toContain('1 passed');
+`, { PLAYNIUM_RUN_ID: run });
+  try {
+    expect(code, output).toBe(1);
+    expect(output).toContain('1 failed');
+    expect(output).toContain('1 passed');
     const { created, cleaned } = await stats(request);
     for (const tag of [`pw-0-${run}`, `pw-1-${run}`]) {
       expect(created[tag], `setup for ${tag}`).toBe(1);
