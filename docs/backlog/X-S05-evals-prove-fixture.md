@@ -3,7 +3,7 @@ id: X-S05
 title: Evals that prove the fixture — explainer output check, synchronous post-conditions
 module: X
 epic: quality
-status: todo
+status: in-progress
 size: S
 agent: fixture-author
 blocked-by: [X-S04]
