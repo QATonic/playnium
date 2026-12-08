@@ -3,7 +3,7 @@ id: M1-S14
 title: Options — a file-level test.use({ playnium }) must not drop suite settings
 module: 1
 epic: api
-status: in-progress
+status: review
 size: S
 agent: fixture-author
 blocked-by: []
