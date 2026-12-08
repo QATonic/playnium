@@ -74,9 +74,20 @@ session.
 `pnpm audit` in CI; npm publish with provenance (`--provenance`) from CI only, never from a
 laptop; 2FA on the npm org; GitHub Actions pinned by commit SHA; a `SECURITY.md` with a
 disclosure address.
-**Status 2026-11-30:** the dependency rules and lockfile hold. `pnpm audit`, SHA pinning and
-provenance publishing do **not** exist yet, and nothing is published. All three are X-S07,
-which must land before the first publish.
+**Status 2026-12-07 (X-S07):** `ci.yml` runs `pnpm audit --audit-level high`; every `uses:`
+in `.github/workflows/` is pinned to a commit SHA, kept current by Dependabot. `release.yml`
+is the only publish path. It refuses a tag whose commit is not on `main` or whose version
+differs from either package. A `build` job (read-only, no secrets, no dependency cache)
+audits, runs the full gate and packs; a separate `publish` job in the `npm-publish`
+environment holds `id-token: write` and the token, installs nothing, and runs
+`npm publish <tarball> --provenance`. The first publish uses a short-lived token stored in
+that environment, because npm sets up trusted publishing per package, after it exists;
+trusted publishing then replaces it and the packages disallow tokens. The registry rejects
+`--provenance` from a private repository, so `build` stops first if the repo is private.
+Who may push a `v*` tag is not enforced by the workflow: that is a tag ruleset plus the
+environment's required reviewer (human). Still open (human): the npm org with 2FA, the
+public repo, the tag ruleset and environment, the first publish, and a monitored disclosure
+address in `SECURITY.md`.
 
 **T-7 Reporter runs shell commands.** `gitInfo()` executes `git rev-parse`.
 → Response: fixed argv, no user input, `stdio` ignored on error, wrapped in try/catch. Env

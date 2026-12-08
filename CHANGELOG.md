@@ -20,3 +20,6 @@
 ### @playnium/reporter 0.1.0
 - Redaction: emails, JWTs, bearer/basic tokens, AWS key ids, secret-looking query parameters and URL credentials in error text are replaced with `[redacted:<kind>]` before anything is stored; `redact.patterns` adds custom rules. Best-effort.
 - Append-only run history, cross-run flake scoring, failure clustering by normalized signature, single-file HTML report, `summary.json` for CI.
+
+### Both packages
+- Published from CI only, with npm provenance (`release.yml`); each tarball ships the repository's Apache-2.0 license notice (`LICENSE`) and a `repository` field (X-S07).

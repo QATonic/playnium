@@ -1,0 +1,125 @@
+name: release
+# Publishes @playnium/fixtures and @playnium/reporter when a `vX.Y.Z` tag is pushed. This is the
+# only place packages are published from: never from a laptop (docs/security.md T-6).
+#
+# Two jobs, so publish credentials never meet a dependency: `build` installs, audits, runs the
+# full gate and packs the tarballs with read-only permissions and no secrets. `publish` holds
+# the credentials and only runs npm against those tarballs; nothing is installed there.
+#
+# Auth: the first publish of a new package uses the short-lived NPM_TOKEN secret of the
+# `npm-publish` environment, because npm configures trusted publishing per package and these
+# packages do not exist yet. Once each package has a trusted publisher (owner QATonic, repo
+# playnium, workflow release.yml, environment npm-publish), delete the token and the
+# NODE_AUTH_TOKEN line below: npm then authenticates with the publish job's OIDC token.
+# The repository must be public: the registry rejects --provenance from a private one, so
+# `build` stops early instead.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Repository is public (npm provenance requires it)
+        env:
+          PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          if [ "$PRIVATE" = "true" ]; then
+            echo "::error::the repository is private; npm rejects --provenance from a private repository"; exit 1
+          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0 # the main-ancestry check below needs history
+          persist-credentials: false
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+      # No dependency cache: a release must not restore anything another workflow wrote.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+
+      - name: Tag is on main and matches both package versions
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
+            || { echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
+          node -e '
+            const tag = process.env.GITHUB_REF_NAME.replace(/^v/, "");
+            const bad = ["fixtures", "reporter"]
+              .map((p) => [p, require(`./packages/${p}/package.json`).version])
+              .filter(([, v]) => v !== tag);
+            if (bad.length) { console.error(`::error::tag ${tag} != ${bad.map(([p, v]) => `${p}@${v}`).join(", ")}`); process.exit(1); }
+          '
+
+      - run: pnpm install --frozen-lockfile
+      # Registry-dependent on purpose: a new high advisory blocks the release until it is handled.
+      - run: pnpm audit --audit-level high
+      - run: pnpm --filter @playnium/example-flaky-demo exec playwright install --with-deps chromium
+      # The full merge bar again on the tagged commit; it also builds dist/ for the tarballs.
+      - run: pnpm gate
+        env:
+          CI: true
+      # npm pack, not pnpm pack: the tarball npm publishes is exactly the one npm packed. Neither
+      # package has workspace: dependencies, so nothing needs rewriting.
+      - name: Pack
+        run: |
+          mkdir -p tarballs
+          for p in fixtures reporter; do (cd "packages/$p" && npm pack --pack-destination ../../tarballs); done
+          ls -l tarballs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: tarballs
+          path: tarballs/*.tgz
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm-publish
+    permissions:
+      contents: read
+      id-token: write # OIDC: provenance now, trusted publishing later
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: tarballs
+          path: tarballs
+      - name: npm supports trusted publishing (>= 11.5.1)
+        run: |
+          npm --version
+          node -e '
+            const v = require("child_process").execSync("npm --version").toString().trim();
+            const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(v);
+            const ok = m && (+m[1] > 11 || (+m[1] === 11 && (+m[2] > 5 || (+m[2] === 5 && +m[3] >= 1))));
+            if (!ok) { console.error(`::error::npm ${v}: a release version >= 11.5.1 is required`); process.exit(1); }
+          '
+      # A version already on npm is skipped, so a re-run after a partial failure finishes the job.
+      # A prerelease (1.2.0-rc.1) goes to the `next` dist-tag, never `latest`.
+      - name: Publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }} # remove once trusted publishing is set up
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          case "$version" in *-*) dist_tag=next ;; *) dist_tag=latest ;; esac
+          for p in fixtures reporter; do
+            name="@playnium/$p"
+            if npm view "$name@$version" version >/dev/null 2>&1; then
+              echo "$name@$version is already on npm; skipping"; continue
+            fi
+            npm publish "tarballs/playnium-$p-$version.tgz" --provenance --access public --tag "$dist_tag"
+          done

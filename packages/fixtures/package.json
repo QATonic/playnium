@@ -3,6 +3,11 @@
   "version": "0.1.0",
   "description": "Readiness fixtures for Playwright: appIdle, hydration-aware goto, dead-click guard, strict-mode explainer. Improves Playwright; never replaces it.",
   "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/QATonic/playnium.git",
+    "directory": "packages/fixtures"
+  },
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.js",
@@ -14,7 +19,7 @@
       "require": "./dist/index.cjs"
     }
   },
-  "files": ["dist", "README.md"],
+  "files": ["dist", "README.md", "LICENSE"],
   "scripts": {
     "build": "tsup src/index.ts --format esm,cjs --dts --clean",
     "typecheck": "tsc --noEmit -p tsconfig.json",

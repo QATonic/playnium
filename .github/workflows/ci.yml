@@ -1,22 +1,30 @@
 name: ci
+# Every `uses:` is pinned to a full commit SHA with its tag in a comment (docs/security.md
+# T-6). Dependabot (.github/dependabot.yml) opens the update PRs.
 on:
   push:
     branches: [main]
   pull_request:
+
+permissions:
+  contents: read
 
 jobs:
   build-and-eval:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       # Version comes from `packageManager` in package.json; specifying it here too is an error.
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # Fails on a high or critical advisory in any dependency, dev deps included: they run in CI,
+      # where secrets live (T-6).
+      - run: pnpm audit --audit-level high
       - run: pnpm --filter @playnium/example-flaky-demo exec playwright install --with-deps chromium
       - run: pnpm gate
         env:
@@ -27,7 +35,7 @@ jobs:
       - run: pnpm eval:stress
         env:
           CI: true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: playnium-report

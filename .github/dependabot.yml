@@ -1,0 +1,12 @@
+# Keeps the SHA-pinned actions in .github/workflows current (docs/security.md T-6).
+# Dependabot rewrites both the SHA and the `# vX.Y.Z` comment. Minor and patch updates come as
+# one grouped PR; a major version comes on its own, so its changes get their own review.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions-minor-patch:
+        update-types: [minor, patch]
