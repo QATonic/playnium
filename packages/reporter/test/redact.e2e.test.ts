@@ -42,6 +42,10 @@ test('value wrapped in colour codes, as Playwright matchers print it', () => {
 test('one unbroken oversized blob', () => {
   throw new Error('A'.repeat(6000));
 });
+// M4-S03: Playwright's expect shape, with the email only on the Locator: line.
+test('email in the locator only', () => {
+  throw new Error("expect(locator).toBeVisible() failed\\n\\nLocator: getByText('${EMAIL}')\\nExpected: visible\\nTimeout: 300ms\\n");
+});
 `);
     const env = { ...process.env };
     delete env.NODE_TEST_CONTEXT; // set by `node --test`; must not reach the nested runner
@@ -67,8 +71,8 @@ test('history, summary and report never contain a redacted value', () => {
     assert.ok(text.includes('[redacted:jwt]'), `${name} shows no jwt placeholder`);
   }
   // Both failures differ only in redacted values, so they land in one cluster.
-  const { clusters } = JSON.parse(out.summary) as { clusters: Array<{ head: string; count: number }> };
-  assert.equal(clusters.length, 3);
+  const { clusters } = JSON.parse(out.summary) as { clusters: Array<{ signature: string; head: string; count: number }> };
+  assert.equal(clusters.length, 4);
   assert.equal(clusters[0]!.count, 2);
   assert.match(clusters[0]!.head, /^Error: 401 from \/api\/me for \[redacted:email\] order \[redacted:custom\] with session \[redacted:jwt\]/);
   const heads = clusters.map((c) => c.head);
@@ -76,6 +80,8 @@ test('history, summary and report never contain a redacted value', () => {
   assert.ok(heads.includes('Error: Received: [redacted:jwt]'), heads.join(' | '));
   // An oversized blob keeps its cluster instead of vanishing with an empty signature.
   assert.ok(heads.includes('Error: [truncated]'), heads.join(' | '));
+  // The Locator: line is part of the signature (M4-S03), redacted before it is stored.
+  assert.ok(clusters.some((c) => c.signature.includes("getByText('[redacted:email]')")), clusters.map((c) => c.signature).join(' | '));
   assert.ok(!out.history.includes('\u001b'), 'history contains colour codes');
 });
 

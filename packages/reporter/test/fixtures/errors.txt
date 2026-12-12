@@ -1,0 +1,208 @@
+# Error corpus for errorSignature (M4-S03).
+#
+# Message shapes are Playwright 1.63's, captured from a throwaway project of deliberate
+# failures (page.setContent pages, no real application); the volatile values (timeouts,
+# ids, uuids, timestamps, hosts) are varied by hand. Only the lines the signature can read
+# are kept: the first line, a Locator: line, the expected/received lines and the Call log.
+#
+# Each entry starts with "== <kind>". Entries of one kind are the same failure and must
+# share one signature; different kinds must not. The signatures are frozen in
+# errors.snapshot.txt (run the test with UPDATE_SNAPSHOT=1 to rewrite it, then review).
+
+== visible-checkout
+Error: expect(locator).toBeVisible() failed
+
+Locator: getByRole('button', { name: 'Checkout' })
+Expected: visible
+Timeout: 300ms
+Error: element(s) not found
+
+== visible-checkout
+Error: expect(locator).toBeVisible() failed
+
+Locator: getByRole('button', { name: 'Checkout' })
+Expected: visible
+Timeout: 700ms
+Error: element(s) not found
+
+== visible-checkout
+Error: expect(locator).toBeVisible() failed
+
+Locator:  getByRole('button', { name: 'Checkout' })
+Expected: visible
+Received: hidden
+Timeout:  5000ms
+
+== visible-checkout
+Error: expect(locator).toBeVisible() failed
+
+Locator: getByRole('button', { name: 'Checkout' })
+Expected: visible
+Timeout: 10000ms
+Error: element(s) not found
+
+Call log:
+  - Expect "toBeVisible" with timeout 10000ms
+  - waiting for getByRole('button', { name: 'Checkout' })
+
+== visible-order
+Error: expect(locator).toBeVisible() failed
+
+Locator: locator('[data-order="3f2b8c1e-9d4a-4b7e-8f21-6a5c0d9e7b13"]')
+Expected: visible
+Timeout: 300ms
+Error: element(s) not found
+
+== visible-order
+Error: expect(locator).toBeVisible() failed
+
+Locator: locator('[data-order="a81bc81b-dead-4e5d-abff-90865d1e13b1"]')
+Expected: visible
+Timeout: 300ms
+Error: element(s) not found
+
+== visible-order
+Error: expect(locator).toBeVisible() failed
+
+Locator: locator('[data-order="0e1d2c3b-4a59-4687-9a1b-2c3d4e5f6a7b"]')
+Expected: visible
+Timeout: 5000ms
+Error: element(s) not found
+
+== visible-order
+Error: expect(locator).toBeVisible() failed
+
+Locator: locator('[data-order="7c9e6679-7425-40de-944b-e07fc1f90ae7"]')
+Expected: visible
+Timeout: 5000ms
+Error: element(s) not found
+
+== click-row
+TimeoutError: locator.click: Timeout 300ms exceeded.
+Call log:
+  - waiting for locator('#row-48214')
+
+== click-row
+TimeoutError: locator.click: Timeout 5000ms exceeded.
+Call log:
+  - waiting for locator('#row-7')
+
+== click-row
+TimeoutError: locator.click: Timeout 30000ms exceeded.
+Call log:
+  - waiting for locator('#row-99120')
+
+== click-row
+TimeoutError: locator.click: Timeout 15000ms exceeded.
+Call log:
+  - waiting for locator('#row-512')
+    - locator resolved to <div id="row-512" class="row">Row</div>
+  - attempting click action
+
+== text-total
+Error: expect(locator).toHaveText(expected) failed
+
+Locator:  getByTestId('total')
+Expected: "Total: 41"
+Received: "Total: 42"
+Timeout:  300ms
+
+== text-total
+Error: expect(locator).toHaveText(expected) failed
+
+Locator:  getByTestId('total')
+Expected: "Total: 17"
+Received: "Total: 42"
+Timeout:  300ms
+
+== text-total
+Error: expect(locator).toHaveText(expected) failed
+
+Locator: getByTestId('total')
+Expected: "Total: 0"
+Received: "Total: 1,204"
+Timeout: 5000ms
+
+== text-total
+Error: expect(locator).toHaveText(expected) failed
+
+Locator:  getByTestId('total')
+Expected: "Total: 99"
+Received: ""
+Timeout:  300ms
+
+== strict-save
+Error: locator.click: Error: strict mode violation: getByRole('button', { name: 'Save' }) resolved to 2 elements:
+    1) <button id="save">Save</button> aka locator('#save')
+    2) <button>Save</button> aka getByRole('button', { name: 'Save' }).nth(1)
+
+Call log:
+  - waiting for getByRole('button', { name: 'Save' })
+
+== strict-save
+Error: locator.click: Error: strict mode violation: getByRole('button', { name: 'Save' }) resolved to 3 elements:
+    1) <button id="save">Save</button> aka locator('#save')
+    2) <button>Save</button> aka getByRole('button', { name: 'Save' }).nth(1)
+    3) <button class="ghost">Save</button> aka getByRole('button', { name: 'Save' }).nth(2)
+
+Call log:
+  - waiting for getByRole('button', { name: 'Save' })
+
+== strict-save
+Error: locator.click: Error: strict mode violation: getByRole('button', { name: 'Save' }) resolved to 2 elements:
+    1) <button id="save-48213">Save</button> aka locator('#save-48213')
+    2) <button>Save</button> aka getByRole('button', { name: 'Save' }).nth(1)
+
+Call log:
+  - waiting for getByRole('button', { name: 'Save' })
+
+== strict-save
+Error: locator.click: Error: strict mode violation: getByRole('button', { name: 'Save' }) resolved to 4 elements:
+    1) <button id="save">Save</button> aka locator('#save')
+
+Call log:
+  - waiting for getByRole('button', { name: 'Save' })
+
+== goto-refused
+Error: page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:2/login
+Call log:
+  - navigating to "http://127.0.0.1:2/login", waiting until "load"
+
+== goto-refused
+Error: page.goto: net::ERR_CONNECTION_REFUSED at http://localhost:4310/checkout
+Call log:
+  - navigating to "http://localhost:4310/checkout", waiting until "load"
+
+== goto-refused
+Error: page.goto: net::ERR_CONNECTION_REFUSED at https://staging.example.com/orders/48213?tab=items
+Call log:
+  - navigating to "https://staging.example.com/orders/48213?tab=items", waiting until "load"
+
+== goto-refused
+Error: page.goto: net::ERR_CONNECTION_REFUSED at http://10.0.12.5:3000/
+Call log:
+  - navigating to "http://10.0.12.5:3000/", waiting until "load"
+
+== order-not-found
+Error: Order 3f2b8c1e-9d4a-4b7e-8f21-6a5c0d9e7b13 not found
+
+== order-not-found
+Error: Order 0e1d2c3b-4a59-4687-9a1b-2c3d4e5f6a7b not found
+
+== order-not-found
+Error: Order a81bc81b-dead-4e5d-abff-90865d1e13b1 not found
+
+== order-not-found
+Error: Order 7C9E6679-7425-40DE-944B-E07FC1F90AE7 not found
+
+== session-expired
+Error: Session expired at 2026-12-12T18:19:48.484Z
+
+== session-expired
+Error: Session expired at 2026-01-02T03:04:05.678Z
+
+== session-expired
+Error: Session expired at 2026-03-30T23:59:59+02:00
+
+== session-expired
+Error: Session expired at 2025-07-30 09:15

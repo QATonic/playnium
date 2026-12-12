@@ -25,3 +25,95 @@ test('keeps distinct errors distinct', () => {
   const b = errorSignature('expect(locator).toHaveText() failed');
   assert.notEqual(a, b);
 });
+
+// M4-S03. Every rule below has a pair: variants that must cluster, and a near miss that must
+// not. Message shapes are Playwright 1.63's, captured from a run of deliberate failures.
+
+const visible = (locator: string, timeout = '300ms') =>
+  `Error: expect(locator).toBeVisible() failed\n\nLocator: ${locator}\nExpected: visible\nTimeout: ${timeout}\nError: element(s) not found\n\nCall log:\n  - Expect "toBeVisible" with timeout ${timeout}\n  - waiting for ${locator}\n`;
+const clickTimeout = (locator: string, timeout = '300ms') =>
+  `TimeoutError: locator.click: Timeout ${timeout} exceeded.\nCall log:\n  - waiting for ${locator}\n\n\n  29 |   await page.getByRole('button').click();\n`;
+
+test('locator-aware: toBeVisible on different locators stays distinct', () => {
+  assert.notEqual(errorSignature(visible("getByText('Save')")), errorSignature(visible("getByText('Cancel')")));
+});
+
+test('locator-aware: the same locator with different timeouts clusters', () => {
+  assert.equal(errorSignature(visible("getByRole('button', { name: 'Checkout' })", '300ms')), errorSignature(visible("getByRole('button', { name: 'Checkout' })", '700ms')));
+});
+
+test('locator-aware: the signature names the locator', () => {
+  assert.match(errorSignature(visible("getByText('Save')")), /getByText\('Save'\)/);
+});
+
+test('Locator: lines are padded inconsistently by Playwright; the padding does not matter', () => {
+  assert.equal(errorSignature(visible("locator('#title')")), errorSignature(visible("locator('#title')").replace('Locator: ', 'Locator:  ')));
+});
+
+test('a "Locator:" in a source snippet is not the target', () => {
+  const msg = "Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n\n  12 |   // Locator: getByText('x')\n> 13 |   expect(1 + 1).toBe(3);\n";
+  assert.equal(errorSignature(msg), errorSignature('Error: expect(received).toBe(expected) // Object.is equality'));
+});
+
+test('Call log: an action timeout takes its target from the first "waiting for" entry', () => {
+  assert.notEqual(errorSignature(clickTimeout("getByRole('button', { name: 'Pay now' })")), errorSignature(clickTimeout("getByRole('button', { name: 'Refund' })")));
+  assert.equal(errorSignature(clickTimeout("getByRole('button', { name: 'Refund' })", '300ms')), errorSignature(clickTimeout("getByRole('button', { name: 'Refund' })", '30000ms')));
+});
+
+test('Call log: "to be visible" after the locator is not part of the target', () => {
+  const a = "Error: page.waitForSelector: Test timeout of 1000ms exceeded.\nCall log:\n  - waiting for locator('#never') to be visible\n";
+  const b = "Error: page.waitForSelector: Test timeout of 5000ms exceeded.\nCall log:\n  - waiting for locator('#never')\n";
+  assert.equal(errorSignature(a), errorSignature(b));
+  assert.notEqual(errorSignature(a), errorSignature(a.replace('#never', '#later')));
+});
+
+test('Call log: entries that are not a locator (navigation, requests) are not a target', () => {
+  const a = 'Error: page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:2/login\nCall log:\n  - navigating to "http://127.0.0.1:2/login", waiting until "load"\n';
+  assert.equal(errorSignature(a), errorSignature('Error: page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:2/login'));
+});
+
+test('expect values: the matcher is kept, the expected and received values are dropped', () => {
+  const text = (expected: string, received: string) =>
+    `Error: expect(locator).toHaveText(expected) failed\n\nLocator:  getByTestId('total')\nExpected: "${expected}"\nReceived: "${received}"\nTimeout:  300ms\n`;
+  assert.equal(errorSignature(text('Total: 41', 'Total: 42')), errorSignature(text('Total: 17', 'Total: 9')));
+  assert.notEqual(errorSignature(text('a', 'b')), errorSignature(text('a', 'b').replace('toHaveText', 'toContainText')));
+});
+
+test('uuid: ids in the message cluster; a different message around them does not', () => {
+  assert.equal(errorSignature('Error: Order 3f2b8c1e-9d4a-4b7e-8f21-6a5c0d9e7b13 not found'), errorSignature('Error: Order 0e1d2c3b-4a59-4687-9a1b-2c3d4e5f6a7b not found'));
+  assert.notEqual(errorSignature('Error: Order 3f2b8c1e-9d4a-4b7e-8f21-6a5c0d9e7b13 not found'), errorSignature('Error: Invoice 3f2b8c1e-9d4a-4b7e-8f21-6a5c0d9e7b13 not found'));
+});
+
+test('uuid: ids inside a locator cluster', () => {
+  assert.equal(errorSignature(visible(`locator('[data-order="3f2b8c1e-9d4a-4b7e-8f21-6a5c0d9e7b13"]')`)), errorSignature(visible(`locator('[data-order="a81bc81b-dead-4e5d-abff-90865d1e13b1"]')`)));
+  assert.notEqual(errorSignature(visible(`locator('[data-order="3f2b8c1e-9d4a-4b7e-8f21-6a5c0d9e7b13"]')`)), errorSignature(visible(`locator('[data-invoice="3f2b8c1e-9d4a-4b7e-8f21-6a5c0d9e7b13"]')`)));
+});
+
+test('iso timestamp: times cluster, with or without milliseconds or offset', () => {
+  assert.equal(errorSignature('Error: Session expired at 2026-12-12T18:19:48.484Z'), errorSignature('Error: Session expired at 2026-01-02T03:04:05+02:00'));
+  assert.equal(errorSignature('Error: Session expired at 2026-12-12T18:19:48.484Z'), errorSignature('Error: Session expired at 2025-07-30 09:15'));
+  assert.notEqual(errorSignature('Error: Session expired at 2026-12-12T18:19:48.484Z'), errorSignature('Error: Session created at 2026-12-12T18:19:48.484Z'));
+});
+
+test('url: the same network error on different URLs clusters; a different error does not', () => {
+  assert.equal(errorSignature('Error: page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:2/login'), errorSignature('Error: page.goto: net::ERR_CONNECTION_REFUSED at https://staging.example.com/checkout?step=3'));
+  assert.notEqual(errorSignature('Error: page.goto: net::ERR_CONNECTION_REFUSED at http://127.0.0.1:2/login'), errorSignature('Error: page.goto: net::ERR_NAME_NOT_RESOLVED at http://127.0.0.1:2/login'));
+});
+
+test('host:port: addresses cluster; a different socket error does not', () => {
+  assert.equal(errorSignature('Error: apiRequestContext.get: connect ECONNREFUSED 127.0.0.1:1'), errorSignature('Error: apiRequestContext.get: connect ECONNREFUSED 10.0.12.5:3000'));
+  assert.equal(errorSignature('Error: apiRequestContext.get: connect ECONNREFUSED 127.0.0.1:1'), errorSignature('Error: apiRequestContext.get: connect ECONNREFUSED localhost:4310'));
+  assert.notEqual(errorSignature('Error: apiRequestContext.get: connect ECONNREFUSED 127.0.0.1:1'), errorSignature('Error: apiRequestContext.get: connect ETIMEDOUT 127.0.0.1:1'));
+});
+
+test('nth: the index clusters, in both spellings; a different base locator does not', () => {
+  assert.equal(errorSignature(visible("locator('li').nth(7)")), errorSignature(visible("locator('li').nth(9)")));
+  assert.equal(errorSignature(visible("locator('li >> nth=7')")), errorSignature(visible("locator('li >> nth=0')")));
+  assert.notEqual(errorSignature(visible("locator('li').nth(1)")), errorSignature(visible("locator('tr').nth(1)")));
+});
+
+test('#id-<digits>: generated ids cluster, short or long; a different id stem does not', () => {
+  assert.equal(errorSignature(visible("locator('#row-7')")), errorSignature(visible("locator('#row-48214')")));
+  assert.equal(errorSignature(visible("locator('#item_3 .price')")), errorSignature(visible("locator('#item_12 .price')")));
+  assert.notEqual(errorSignature(visible("locator('#row-7')")), errorSignature(visible("locator('#col-7')")));
+});
