@@ -3,7 +3,7 @@ id: M4-S03
 title: Error-signature rules — expand normalization with tests
 module: 4
 epic: clustering
-status: review
+status: done
 size: S
 agent: reporter-dev
 blocked-by: []
@@ -36,7 +36,8 @@ that line too.
   (`test/redact.e2e.test.ts`: a real Playwright run; history stores `getByText('[redacted:email]')`, and no output file contains the address)
 - [x] ≥ 6 new rules, each with a pair test (UUID, ISO timestamp, URL, `host:port`, `nth`, `#id-<digits>`;
   plus the structural target rules: `Locator:` line, Call log `waiting for`, expect values dropped)
-- [ ] A corpus test: `test/fixtures/errors.txt` (≥ 30 real error first-lines, anonymized) clusters into ≤ 8 signatures and no two semantically different errors share one — reviewed by a human once, then frozen as a snapshot
+- [x] A corpus test: `test/fixtures/errors.txt` (≥ 30 real error first-lines, anonymized) clusters into ≤ 8 signatures and no two semantically different errors share one — reviewed by a human once, then frozen as a snapshot
+  (`test/corpus.test.ts`: 32 entries, 8 signatures; snapshot approved by the human on PR #33, 2026-12-13)
 - [x] `errorSignature` runtime ≤ 50 µs per call (bench in `performance.md`): corpus 1.7–2.9 µs; 4,000-char
   lines 9–47 µs (first line, every rule firing, or a `Locator:` line), all medians under 50 µs
 - [x] `pnpm gate` green (107 + 103 unit tests, eval 59/59; `eval:stress` 177/177)
@@ -46,8 +47,8 @@ that line too.
 - The corpus (`test/fixtures/errors.txt`) is semi-synthetic: six kinds are Playwright 1.63
   message shapes captured from a throwaway project of deliberate failures, with the volatile
   values varied by hand; two kinds are hand-written application errors. Its 32 entries make
-  8 signatures, frozen in `errors.snapshot.txt`. The corpus criterion stays unticked until a
-  human has reviewed that snapshot once.
+  8 signatures, frozen in `errors.snapshot.txt`; the human approved the snapshot on PR #33
+  (2026-12-13). A rule change that moves any of them fails the test and needs a new review.
 - Action timeouts (`locator.click: Timeout …`) have no `Locator:` line; their target comes
   from the Call log's first `waiting for` entry. Same bug as `toBeVisible()`, same fix: the
   story's "Call log" rule.
@@ -58,4 +59,4 @@ that line too.
   apart; a long chained locator keeps both ends; `errorTarget` cuts each line to 4,000 chars
   and uses only linear-time patterns (a 100,000-space line took 3 s before).
 - `summary.json` clusters stay `{ head, count }`; adding the locator there widens a public
-  output and is left to the human (PR).
+  output. Raised in PR #33; the human approved the PR without asking for it, so it stays out.
