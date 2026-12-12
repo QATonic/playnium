@@ -53,11 +53,13 @@ Paste the table into the PR when a story touches `initScript.ts`, `safeClick.ts`
 - `gotoReady`'s React detector scans up to 200 nodes once per navigation (~0.3 ms).
 - The strict-mode explainer re-resolves each candidate locator on failure only.
 - `errorSignature` runs once per failing attempt, in `onTestEnd` (M4-S03 budget: 50 µs per
-  call). Manual bench, Windows 11, median of 15 × 20,000 calls: 45 real Playwright 1.63
-  messages (full text, with snippets and stacks) 6–8 µs (was 2–3 µs), the 32-entry corpus
-  8–10 µs, a 4,000-character first line (the reporter's cap) 16–23 µs (was 20–23 µs). Each
-  rule is skipped when the line lacks a substring it needs. Over budget only on a 4,000-char
-  line where every rule fires (85 URLs, ids and paths): 111 µs, was 76 µs.
+  call). Manual bench, Windows 11, median of 15 × 20,000 calls, three runs (`main` in brackets):
+  the 32-entry corpus 1.7–2.9 µs (1.7); a 4,000-character first line, the reporter's cap,
+  9–12 µs (22); a 4,000-char line where every rule fires (85 URLs, ids, paths) 41–47 µs (99);
+  a 4,000-char `Locator:` line 26–34 µs (4, as `main` never read it). Each rule is skipped
+  when the line lacks a substring it needs, a long locator is cut to its two ends before it
+  is normalized, and `errorTarget` cuts each line to 4,000 chars and uses only linear-time
+  patterns (a line of 100,000 spaces took 3 s in the first draft; a unit test holds it).
 - `gitInfo()` runs `git` once per run, in `onEnd`: `rev-parse` for branch and sha when CI env
   vars are absent, and always `status --porcelain --untracked-files=no` for the dirty flag
   (M4-S08; no shell, no optional locks, 10 s timeout). Measured on this repository, Windows 11,

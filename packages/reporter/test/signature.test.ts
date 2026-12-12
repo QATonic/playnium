@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { errorSignature } from '../src/signature.js';
+import { errorSignature, signatureTarget } from '../src/signature.js';
 
 test('strips element counts so strict-mode errors cluster', () => {
   const a = errorSignature("Error: strict mode violation: getByRole('button') resolved to 2 elements:\n 1) <button>…");
@@ -112,10 +112,56 @@ test('nth: the index clusters, in both spellings; a different base locator does 
   assert.notEqual(errorSignature(visible("locator('li').nth(1)")), errorSignature(visible("locator('tr').nth(1)")));
 });
 
-test('#id-<digits>: generated ids cluster, short or long; a different id stem does not', () => {
-  assert.equal(errorSignature(visible("locator('#row-7')")), errorSignature(visible("locator('#row-48214')")));
-  assert.equal(errorSignature(visible("locator('#item_3 .price')")), errorSignature(visible("locator('#item_12 .price')")));
-  assert.notEqual(errorSignature(visible("locator('#row-7')")), errorSignature(visible("locator('#col-7')")));
+test('#id-<digits>: generated ids (3+ digits) cluster; a different id stem does not', () => {
+  assert.equal(errorSignature(visible("locator('#row-512')")), errorSignature(visible("locator('#row-48214')")));
+  assert.equal(errorSignature(visible("locator('#item_123 .price')")), errorSignature(visible("locator('#item_4567 .price')")));
+  assert.notEqual(errorSignature(visible("locator('#row-512')")), errorSignature(visible("locator('#col-512')")));
+});
+
+test('#id-<digits>: hand-written ids with one or two digits name different elements', () => {
+  assert.notEqual(errorSignature(visible("locator('#tab-1')")), errorSignature(visible("locator('#tab-2')")));
+  assert.notEqual(errorSignature(visible("locator('#step_1')")), errorSignature(visible("locator('#step_2')")));
+  assert.notEqual(errorSignature(visible("locator('#col-1-header')")), errorSignature(visible("locator('#col-2-header')")));
+});
+
+test('a locator keeps the text, numbers and URLs the author wrote', () => {
+  assert.notEqual(errorSignature(visible("getByText('Error 404')")), errorSignature(visible("getByText('Error 500')")));
+  assert.notEqual(errorSignature(visible("getByText('Copyright 2025')")), errorSignature(visible("getByText('Copyright 2026')")));
+  assert.notEqual(errorSignature(visible(`locator('a[href="https://x.test/login"]')`)), errorSignature(visible(`locator('a[href="https://x.test/logout"]')`)));
+});
+
+test('a long chained locator keeps its leaf: chains that differ only at the end stay distinct', () => {
+  const chain = (leaf: string) => `getByRole('table', { name: 'Orders placed in the last thirty days' }).filter({ hasText: 'Pending review by the finance team' }).getByRole('row').getByRole('button', { name: '${leaf}' })`;
+  assert.notEqual(errorSignature(visible(chain('Edit'))), errorSignature(visible(chain('Delete'))));
+  assert.ok(errorSignature(visible(chain('Edit'))).length < 240 + 160 + 20);
+});
+
+test('host:port: an IPv6 loopback clusters with IPv4; a version number is not a host', () => {
+  assert.equal(errorSignature('Error: apiRequestContext.get: connect ECONNREFUSED ::1:4310'), errorSignature('Error: apiRequestContext.get: connect ECONNREFUSED 127.0.0.1:4310'));
+  assert.notEqual(errorSignature('Error: needs driver 1.2.3.4'), errorSignature('Error: needs driver 1.2.3.5'));
+});
+
+test('the locator separator in a first line does not read as a locator', () => {
+  assert.equal(signatureTarget(errorSignature('Error: foo · locator: bar')), null);
+});
+
+test('a custom expect message line starting with "at" does not hide the Locator: line', () => {
+  const msg = "Error: checkout button\nat checkout step\n\nexpect(locator).toBeVisible() failed\n\nLocator: getByRole('button', { name: 'Pay' })\n";
+  assert.match(errorSignature(msg), /locator: getByRole\('button', \{ name: 'Pay' \}\)$/);
+});
+
+test('reading the target is linear: a line of 100,000 spaces costs milliseconds, not seconds', () => {
+  const spaces = ' '.repeat(100_000);
+  for (const msg of [
+    `Error: expect(locator).toBeVisible() failed\n\nLocator: getByText('a${spaces}b')\n`,
+    `TimeoutError: locator.click: Timeout 300ms exceeded.\nCall log:\n  - waiting for getByText('a${spaces}b')\n`,
+    `Error: x\n${spaces}x\n`,
+    `Error: x\n${spaces}Locator: y${spaces}\n`,
+  ]) {
+    const t = performance.now();
+    errorSignature(msg);
+    assert.ok(performance.now() - t < 200, `took ${Math.round(performance.now() - t)} ms`);
+  }
 });
 
 test('a bare "Error:" prefix is dropped; an error class name like TimeoutError is kept whole', () => {

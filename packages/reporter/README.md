@@ -47,9 +47,11 @@ own "Infrastructure failures" section. The rules are in `src/infra.ts`, each wit
 signature: the first line of the error plus the locator it is about. An expect failure
 names the locator on its `Locator:` line, an action (click, fill, …) in the first
 `waiting for …` entry of its Call log; both go through redaction before they are stored.
-Volatile detail is stripped from both: durations, pixels, UUIDs, ISO timestamps, URLs,
-`host:port`, hex ids, long numbers, paths, element counts, attempt numbers, `nth` indexes and
-the digits of generated ids like `#row-48214`. Expected and received values never enter the
+From the first line the reporter strips durations, pixels, URLs, UUIDs, ISO timestamps,
+`host:port`, hex ids, long numbers, paths, element counts and attempt numbers. A locator is
+written by the test author, so only what is generated at run time goes: UUIDs, timestamps,
+hex ids, `nth` indexes, and the digits of generated ids with three or more (`#row-48214`,
+not `#tab-1`). A long chained locator keeps both ends. Expected and received values never enter the
 signature, so `toHaveText` on one locator with different values is one cluster, and
 `toBeVisible` on two locators is two. Each cluster shows which tests hit it, the locator,
 and how many past runs contained it.
@@ -72,9 +74,12 @@ the number of infrastructure failures in this run; they are also counted in `tot
 
 ## Redaction
 
-Error messages can carry tokens, emails and URLs with keys, and the first line of each
-error is written to `history.jsonl`, `summary.json` and the HTML report. Before storing
-it, the reporter replaces anything matching the rules below with `[redacted:<kind>]`.
+Error messages can carry tokens, emails and URLs with keys. The first line of each error
+is written to `history.jsonl`, `summary.json` and the HTML report; the locator the error
+names (see Failure clusters) is written to `history.jsonl` and the HTML report, not to
+`summary.json`. Before storing either, the reporter replaces anything matching the rules
+below with `[redacted:<kind>]`. A locator is test code, so it can carry text a pattern does
+not catch, such as a person's name in `getByText('Jane Doe')`: add a pattern for it.
 Failures that differ only in a redacted value still fall into one cluster.
 
 On by default:
@@ -113,8 +118,8 @@ share it. What it does not do:
   Add a custom pattern for the ones your app uses.
 - It can over-redact: `logo@2x.example.png` looks like an email, `?monkey=1` ends in `key`,
   and any `key=value` text in a message is treated like a query parameter.
-- Only the first 4,000 characters of an error's first line are considered; a longer line
-  ends in `[truncated]`.
+- Only the first 4,000 characters of an error's first line, and of the locator line, are
+  considered; a longer line ends in `[truncated]`.
 
 ## History in CI
 
