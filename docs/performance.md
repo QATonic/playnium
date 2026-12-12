@@ -58,6 +58,11 @@ Paste the table into the PR when a story touches `initScript.ts`, `safeClick.ts`
   20 runs: all three calls median 123 ms (p90 152 ms), `status` alone 49 ms (p90 54 ms); once
   per run, after the tests. `isInfraFailure` costs ~1 µs per failing attempt in `onTestEnd`.
 - `HistoryStore.read` loads the whole file today; P-4 will fail at 50 MB until M4-S07 tails it.
+  M4-S09's schema check scans newest-first and skips newer-schema lines without using up the
+  window, so each skipped line costs one more parse. Manual bench (Windows 11, 200 tests per
+  run, `window` 20, median of 15): 100 runs 10.9 → 10.8 ms, 1,000 runs 66.8 → 62.0 ms; with the
+  last 20 lines from a newer schema 11.2 → 14.9 ms and 63.6 → 73.9 ms. Since CI now keeps
+  history, the file grows by one line per CI run until M4-S07 caps it.
 - M1-S11's `addEventListener` hook (manual bench, Windows 11, Chromium headless, `/busy-network`,
   40 interleaved loads per variant, two runs): init script ≤ 0.1 ms (timer resolution) for
   both versions; `load` median 10.7–10.8 ms vs 10.4–10.6 ms before the hook (no script:

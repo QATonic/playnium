@@ -84,8 +84,9 @@ clear job; nothing ships without the layer that applies.
 
 If any Playnium test is flaky, that is a P0: we cannot sell flake reduction with a flaky
 suite. The reporter runs on our own CI; a non-zero "flaky in history" on `main` blocks
-releases. (Until M4-S09 persists history in CI, "flaky in history" there only covers the
-current run; `eval:stress` is the real check.)
+releases. CI restores and saves `.playnium/history.jsonl` with `actions/cache` (M4-S09), so
+"flaky in history" there covers earlier CI runs too; `eval:stress` is still the check that
+runs every scenario several times in one go.
 
 A gate that passes in CI but fails on a developer machine is a flaky gate. Run
 `pnpm eval:stress` locally before setting a story to `review`.

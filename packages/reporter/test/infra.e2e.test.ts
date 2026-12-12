@@ -21,7 +21,7 @@ test('a launch failure is recorded as infra, reported on its own, and never clus
 import { defineConfig } from '@playwright/test';
 export default defineConfig({
   testDir: 'tests',
-  reporter: [[${JSON.stringify(reporter)}, { stdout: false }]],
+  reporter: [[${JSON.stringify(reporter)}, { stdout: true }]],
   use: { launchOptions: { executablePath: ${JSON.stringify(join(dir, 'no-browser', 'chrome.exe'))} } },
 });
 `);
@@ -50,6 +50,7 @@ test('passes', () => {});
       tests: Array<{ title: string; outcome: string; category?: string; errorHead: string | null }>;
     };
     assert.equal(run.schema, 1); // M4-S09: every line says which shape it has
+    assert.match(res.stdout, /\[playnium\] 1 run in history\r?\n/); // a fresh history holds this run only
     const byTitle = Object.fromEntries(run.tests.map((t) => [t.title, t]));
     assert.equal(byTitle['needs a browser']?.category, 'infra', byTitle['needs a browser']?.errorHead ?? '');
     assert.equal(byTitle['app assertion fails']?.category, undefined);

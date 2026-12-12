@@ -28,18 +28,21 @@ export class HistoryStore {
   }
 
   /**
-   * Read the last `limit` runs this version understands, oldest → newest. Skips a corrupt
-   * line (a torn write) and, counting them in `skippedNewer`, lines with a newer schema.
+   * Read the last `limit` runs this version understands, oldest → newest (`limit` 0 or less:
+   * all of them). Skips a corrupt line (a torn write) and, counting them in `skippedNewer`,
+   * lines with a newer schema.
    */
   read(limit = 30): RunRecord[] {
+    const max = limit > 0 ? limit : Infinity;
     this.skippedNewer = 0;
     if (!existsSync(this.file)) return [];
     const lines = readFileSync(this.file, 'utf8').split('\n').filter(Boolean);
     const out: RunRecord[] = [];
     // Newest first, so skipped lines do not use up the limit.
-    for (let i = lines.length - 1; i >= 0 && out.length < limit; i--) {
-      let run: RunRecord;
-      try { run = JSON.parse(lines[i]!) as RunRecord; } catch { continue; }
+    for (let i = lines.length - 1; i >= 0 && out.length < max; i--) {
+      let run: RunRecord | null;
+      try { run = JSON.parse(lines[i]!) as RunRecord | null; } catch { continue; }
+      if (!run || typeof run !== 'object') continue; // valid JSON, but not a run
       if ((run.schema ?? 0) > HISTORY_SCHEMA) { this.skippedNewer++; continue; }
       out.push(run);
     }

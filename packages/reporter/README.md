@@ -122,18 +122,18 @@ run prints how much history it used:
 
 `1 run in history` on every CI run means the cache is not being restored. Once the file
 holds more runs than `window` (default 20), the line reads `20+ runs in history (the last 20
-analyzed)`. Every recipe
-below does the same thing:
+analyzed)`. Every recipe below does the same thing:
 
 1. Restore the newest saved history for this branch, else the default branch's.
 2. Run the tests.
 3. Save it under a new key, also when the tests failed.
 
-Cache entries are immutable, hence a new key per run. Put the history path next to your
-Playwright config (`.playnium/history.jsonl` by default).
+Put the history path next to your Playwright config (`.playnium/history.jsonl` by default).
+A cache is a convenience store, not a database: entries are evicted (GitHub drops one unused
+for 7 days), and then history starts again from one run.
 
-**GitHub Actions** (this repository's own `ci.yml` does exactly this). Pin both actions to a
-commit SHA:
+**GitHub Actions** (this repository's own `ci.yml` does exactly this). Cache entries are
+immutable, hence a new key per run. Pin both actions to a commit SHA:
 
 ```yaml
 - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -142,17 +142,19 @@ commit SHA:
     key: playnium-history-${{ github.head_ref || github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
     restore-keys: |
       playnium-history-${{ github.head_ref || github.ref_name }}-
-      playnium-history-main-
+      playnium-history-${{ github.event.repository.default_branch }}-
 - run: npx playwright test
 - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-  if: always() && hashFiles('.playnium/history.jsonl') != ''
+  if: ${{ !cancelled() && hashFiles('.playnium/history.jsonl') != '' }}
   with:
     path: .playnium/history.jsonl
     key: playnium-history-${{ github.head_ref || github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
 ```
 
-A pull request restores `main`'s history but saves only into its own scope, so a branch never
-writes into `main`'s history.
+GitHub scopes caches by branch: a pull request restores the default branch's history but
+saves only into its own scope, so a branch never writes into the default branch's history.
+If one workflow runs this in two jobs (a matrix, say), add the job name to the key: two
+saves under one key do not both land.
 
 **GitLab CI**: a cache keyed per branch, with the default branch as the fallback.
 `when: always` saves it after a failed job too:
@@ -162,31 +164,42 @@ e2e:
   script: npx playwright test
   cache:
     key: playnium-history-$CI_COMMIT_REF_SLUG
-    fallback_keys: [playnium-history-$CI_DEFAULT_BRANCH]
+    fallback_keys: [playnium-history-main]
     paths: [.playnium/history.jsonl]
     when: always
 ```
 
-GitLab caches can be overwritten, so one key per branch is enough. Runners that do not share
-a cache backend keep separate histories.
+GitLab caches can be overwritten, so one key per branch is enough. Write your default
+branch's slug in `fallback_keys` (`main` here): the key is a slug, and GitLab has no slug
+variable for the default branch. With GitLab's default "Use separate caches for protected
+branches", the fallback only works between branches of the same kind: an unprotected
+branch cannot read a protected `main`'s cache, so it starts its own history. Runners that
+do not share a cache backend keep separate histories.
 
 **CircleCI**: restore by prefix, save under a new key. `when: always` covers failures:
 
 ```yaml
 - restore_cache:
     keys:
-      - playnium-history-{{ .Branch }}-
-      - playnium-history-main-
+      - playnium-history-{{ .Branch }}~
+      - playnium-history-main~
 - run: npx playwright test
 - save_cache:
-    key: playnium-history-{{ .Branch }}-{{ .BuildNum }}
+    key: playnium-history-{{ .Branch }}~{{ .BuildNum }}
     paths: [.playnium/history.jsonl]
     when: always
 ```
 
+CircleCI matches a restore key as a prefix across all branches and takes the newest match.
+The `~` ends the branch name (git does not allow `~` in one), so `feat~` never matches
+`feat-2~…`. Replace `main` with your default branch.
+
+The GitLab and CircleCI recipes follow those services' documentation; this repository runs
+only the GitHub one.
+
 Each history line carries `schema` (the line format, 1 today). A reporter reads its own
-schema and the older one. It skips lines written by a newer `@playnium/reporter`, and
-prints how many, so a cache shared across a version change never misreads history.
+schema and the older one. It skips lines written by a newer `@playnium/reporter`, and says
+how many it met, so a cache shared across a version change never misreads history.
 
 ## Limits
 
