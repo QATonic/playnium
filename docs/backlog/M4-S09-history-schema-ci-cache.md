@@ -48,6 +48,7 @@ Size cap and tail reads (M4-S07); shard merge (M4-S01).
 - CI evidence so far: PR #31's run (49005614623) and `main`'s first run (49006089908) each
   printed `[playnium] 1 run in history` (nothing to restore yet) and saved
   `playnium-history-…-<run_id>-1`. The follow-up PR's run restores `main`'s entry.
-- `HistoryStore.skippedNewer` (a field set by `read()`) is the shape chosen for "reports how
-  many it skipped"; `read()` keeps its return type. Flagged in the PR as a public-API choice.
+- `HistoryStore.skippedNewer` (a field set by `read()`) is the shape for "reports how many it
+  skipped"; `read()` keeps its return type. **Decided by the human on 2026-12-12 (PR #32):
+  keep the field** rather than returning `{ runs, skippedNewer }` from `read()`.
 - `read(0)` still reads every run; skipped lines no longer use up `limit`.
