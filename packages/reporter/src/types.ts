@@ -24,6 +24,11 @@ export interface TestRecord {
 }
 
 export interface RunRecord {
+  /**
+   * History line format: 1 since M4-S09, set by `HistoryStore.append`. Absent on lines written
+   * before versioning (read as 0, same shape). `read` skips lines from a newer schema.
+   */
+  schema?: number;
   runId: string;
   startedAt: string; // ISO
   durationMs: number;

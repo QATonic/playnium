@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### Known issues (CTO review, 2026-11-30) — to be fixed before the first publish
-- Reporter: clusters use the first error line only (M4-S03); no history schema version (M4-S09).
+- Reporter: clusters use the first error line only (M4-S03).
 
 ### @playnium/fixtures 0.1.0
 - `appIdle` — waits for the app's own fetch/XHR and DOM to settle; ignores patterns and long-lived streams. `ignore` patterns also apply to requests already in flight, such as a long-poll opened during load (M1-S12).
@@ -17,6 +17,7 @@
 - Pay only for what a test uses: the init script is installed through an override of Playwright's `context` fixture and the explainer runs in the `page`/`context` teardown, so a test that uses only `request` launches no browser. The internal `_playniumAuto` fixture is gone, and so is its key in the exported `PlayniumFixtures` type. A `context` override of yours that asks for `context` now runs after Playnium's (its init scripts run after ours); one that builds its own context still gets an instrumented `page` (M1-S15).
 
 ### @playnium/reporter 0.1.0
+- History survives CI: every history line carries `schema: 1`; lines from a newer reporter are skipped and counted (`HistoryStore.skippedNewer`), never misread. The run summary prints `N runs in history`. README "History in CI" has cache recipes for GitHub Actions, GitLab and CircleCI; this repository's CI uses the first. New optional field `RunRecord.schema` (M4-S09).
 - Honest flake score: an outcome flip counts only between two clean runs (`git.dirty: false`) of the same commit; a retry-to-pass always counts. Infrastructure failures (browser launch, missing executable, crashed worker) get `category: 'infra'`, are left out of scores and clusters, and have their own report section; `summary.json` gains `infra`. New optional fields `TestRecord.category` and `RunRecord.git.dirty` (M4-S08).
 - Redaction: emails, JWTs, bearer/basic tokens, AWS key ids, secret-looking query parameters and URL credentials in error text are replaced with `[redacted:<kind>]` before anything is stored; `redact.patterns` adds custom rules. Best-effort.
 - Append-only run history, cross-run flake scoring, failure clustering by normalized signature, single-file HTML report, `summary.json` for CI.

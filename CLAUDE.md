@@ -133,7 +133,8 @@ X-S01 is `done`, so `check-internals` fails the build on `new Function`/`eval` i
 
 `index.ts` (the `Reporter` class) builds one `TestRecord` per test across retries in
 `onTestEnd`, keyed `project::file::titlePath`. In `onEnd` it appends a `RunRecord` line to
-`.playnium/history.jsonl` (`store.ts`, append-only, next to the Playwright config), reads
+`.playnium/history.jsonl` (`store.ts`, append-only, next to the Playwright config; each line
+carries `schema`, `read` skips newer ones; CI restores and saves it with `actions/cache`), reads
 the last `window` runs, and passes them through pure functions:
 
 - `signature.ts` — ordered regex `RULES` that strip volatile detail from the first error

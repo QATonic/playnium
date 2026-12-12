@@ -26,6 +26,17 @@ jobs:
       # where secrets live (T-6).
       - run: pnpm audit --audit-level high
       - run: pnpm --filter @playnium/example-flaky-demo exec playwright install --with-deps chromium
+      # Playnium run history (M4-S09): without it the reporter remembers one run and the flake
+      # score has nothing to compare. A cache entry is immutable, so every run saves a new key
+      # and restores the newest one for its branch, else main's. Pull requests read main's
+      # history but write only to their own scope. This is the README "History in CI" recipe.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: examples/flaky-demo/.playnium/history.jsonl
+          key: playnium-history-${{ github.head_ref || github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            playnium-history-${{ github.head_ref || github.ref_name }}-
+            playnium-history-main-
       - run: pnpm gate
         env:
           CI: true
@@ -35,6 +46,12 @@ jobs:
       - run: pnpm eval:stress
         env:
           CI: true
+      # Also after a failure: a red run is history too.
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: always() && hashFiles('examples/flaky-demo/.playnium/history.jsonl') != ''
+        with:
+          path: examples/flaky-demo/.playnium/history.jsonl
+          key: playnium-history-${{ github.head_ref || github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
