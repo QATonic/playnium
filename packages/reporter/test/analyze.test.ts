@@ -89,3 +89,39 @@ test('clusters leave infra failures out, in the latest run and in "seen in"', ()
   const clusters = failureClusters([run(clean('abc'), { ...app, category: 'infra' }), run(clean('abc'), infra, app)]);
   assert.deepEqual(clusters.map((c) => [c.signature, c.count, c.runs.length]), [['boom', 1, 1]]);
 });
+
+// M4-S10: under --repeat-each every repetition is its own record with the same id. Within one
+// run they are extra samples of one test: a pass/fail mix is one flaky event, and the run is
+// one run seen, not three.
+
+const rep = (i: number, outcome: Outcome) => rec(outcome, { repeatEachIndex: i });
+
+test('repetitions: a mixed run is one flaky event for that test id, and one run seen', () => {
+  const s = only([run(clean('a'), rep(0, 'unexpected'), rep(1, 'expected'), rep(2, 'expected'))]);
+  assert.equal(s.runsSeen, 1);
+  assert.equal(s.score, 1);
+  assert.equal(s.trend, '~');
+});
+
+test('repetitions: all passing or all failing in a run is not flaky', () => {
+  assert.equal(only([run(clean('a'), rep(0, 'expected'), rep(1, 'expected'))]).score, 0);
+  assert.equal(only([run(clean('a'), rep(0, 'unexpected'), rep(1, 'unexpected'))]).score, 0);
+});
+
+test('repetitions: a mixed run ends green for the flip chain, like a retry-to-pass', () => {
+  // ✓ then ~ then ✓ on one clean commit: the mixed run is the only event (no flips around it).
+  const s = only([run(clean('a'), rec('expected')), run(clean('a'), rep(0, 'unexpected'), rep(1, 'expected')), run(clean('a'), rec('expected'))]);
+  assert.equal(s.score, 1 / 3);
+});
+
+test('repetitions: infra repetitions are left out; the rest still decide the run', () => {
+  const s = only([run(clean('a'), rep(0, 'unexpected'), rep(1, 'unexpected'), rec('unexpected', { repeatEachIndex: 2, category: 'infra' }))]);
+  assert.equal(s.score, 0);
+  assert.equal(s.runsSeen, 1);
+});
+
+test('repetitions: each failing repetition counts in its cluster; the test is listed once', () => {
+  const [c] = failureClusters([run(clean('a'), rep(0, 'unexpected'), rep(1, 'unexpected'), rep(2, 'expected'))]);
+  assert.equal(c!.count, 2);
+  assert.equal(c!.tests.length, 1);
+});
