@@ -3,7 +3,7 @@ id: M4-S03
 title: Error-signature rules — expand normalization with tests
 module: 4
 epic: clustering
-status: todo
+status: in-progress
 size: S
 agent: reporter-dev
 blocked-by: []
