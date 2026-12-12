@@ -52,6 +52,12 @@ Paste the table into the PR when a story touches `initScript.ts`, `safeClick.ts`
 
 - `gotoReady`'s React detector scans up to 200 nodes once per navigation (~0.3 ms).
 - The strict-mode explainer re-resolves each candidate locator on failure only.
+- `errorSignature` runs once per failing attempt, in `onTestEnd` (M4-S03 budget: 50 µs per
+  call). Manual bench, Windows 11, median of 15 × 20,000 calls: 45 real Playwright 1.63
+  messages (full text, with snippets and stacks) 6–8 µs (was 2–3 µs), the 32-entry corpus
+  8–10 µs, a 4,000-character first line (the reporter's cap) 16–23 µs (was 20–23 µs). Each
+  rule is skipped when the line lacks a substring it needs. Over budget only on a 4,000-char
+  line where every rule fires (85 URLs, ids and paths): 111 µs, was 76 µs.
 - `gitInfo()` runs `git` once per run, in `onEnd`: `rev-parse` for branch and sha when CI env
   vars are absent, and always `status --porcelain --untracked-files=no` for the dirty flag
   (M4-S08; no shell, no optional locks, 10 s timeout). Measured on this repository, Windows 11,

@@ -1,0 +1,8 @@
+visible-checkout	expect(locator).toBeVisible() failed · locator: getByRole('button', { name: 'Checkout' })
+visible-order	expect(locator).toBeVisible() failed · locator: locator('[data-order="<uuid>"]')
+click-row	TimeoutError: locator.click: Timeout <n> exceeded. · locator: locator('#row-<n>')
+text-total	expect(locator).toHaveText(expected) failed · locator: getByTestId('total')
+strict-save	locator.click: strict mode violation: getByRole('button', { name: 'Save' }) resolved to <n> elements: · locator: getByRole('button', { name: 'Save' })
+goto-refused	page.goto: net::ERR_CONNECTION_REFUSED at <url>
+order-not-found	Order <uuid> not found
+session-expired	Session expired at <time>

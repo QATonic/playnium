@@ -44,9 +44,15 @@ not runs seen, not flips, not in the trend, and not clustered. The report lists 
 own "Infrastructure failures" section. The rules are in `src/infra.ts`, each with a pair test.
 
 **Failure clusters**: failures in the latest run grouped by a normalized error
-signature (first line, with durations, pixels, hex ids, long numbers, paths, element
-counts, and attempt numbers stripped). Each cluster shows which tests hit it and how
-many past runs contained it.
+signature: the first line of the error plus the locator it is about. An expect failure
+names the locator on its `Locator:` line, an action (click, fill, …) in the first
+`waiting for …` entry of its Call log; both go through redaction before they are stored.
+Volatile detail is stripped from both: durations, pixels, UUIDs, ISO timestamps, URLs,
+`host:port`, hex ids, long numbers, paths, element counts, attempt numbers, `nth` indexes and
+the digits of generated ids like `#row-48214`. Expected and received values never enter the
+signature, so `toHaveText` on one locator with different values is one cluster, and
+`toBeVisible` on two locators is two. Each cluster shows which tests hit it, the locator,
+and how many past runs contained it.
 
 **Pass-rate trend**: last 20 runs, with retries-to-pass counted as passes (they are
 flagged separately as flaky).
@@ -229,9 +235,11 @@ how many it met, so a cache shared across a version change never misreads histor
   count in `totals.failed` and in the pass-rate chart.
 - **A retry-to-pass caused by infrastructure still counts as flaky.** Only an unexpected
   final outcome is set aside as infra.
-- **Clusters use the first line of the error only.** Current Playwright prints the locator
-  on a later line, so, for example, every `toBeVisible()` failure in a run lands in one
-  cluster. M4-S03 adds the `Locator:` line to the signature.
+- **Signatures changed in this version** (the locator was added). A cluster's "seen in N
+  runs" counts only runs recorded with the new signatures, so it starts again from 1 after
+  the upgrade.
+- `summary.json` lists each cluster by `head` and `count` only, so two clusters that differ
+  only in their locator look the same there; the HTML report shows the locator.
 - `read()` loads the whole file (M4-S07).
 - Scores need at least two runs of history before anything is flagged flaky.
 - Error normalization is heuristic. If two different failures cluster together, add

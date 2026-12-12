@@ -1,5 +1,12 @@
 import type { FailureCluster, FlakeScore, RunRecord, TestRecord } from './types.js';
+import { signatureTarget } from './signature.js';
 
+// Two clusters can share a headline (`expect(locator).toBeVisible() failed`) and differ only
+// in the locator, which lives in the signature (M4-S03). Shown normalized, as clustered.
+const locatorLine = (signature: string) => {
+  const target = signatureTarget(signature);
+  return target === null ? '' : `<div class="muted">locator: <code>${esc(target)}</code></div>`;
+};
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 export function renderHtml(args: {
@@ -55,7 +62,7 @@ details summary{cursor:pointer}
 
 <h2>Failure clusters (this run)</h2>
 ${clusters.length === 0 ? '<p class="muted">No failures.</p>' : `<table><tr><th>#</th><th>signature</th><th>tests</th><th>seen in</th></tr>${clusters
-  .map((c) => `<tr><td>${c.count}</td><td><code>${esc(c.head)}</code><details><summary class="muted">tests</summary><ul>${c.tests.map((x) => `<li>${esc(x.title)} <span class="muted">${esc(x.file)}</span></li>`).join('')}</ul></details></td><td>${c.tests.length}</td><td>${c.runs.length} run${c.runs.length === 1 ? '' : 's'}</td></tr>`)
+  .map((c) => `<tr><td>${c.count}</td><td><code>${esc(c.head)}</code>${locatorLine(c.signature)}<details><summary class="muted">tests</summary><ul>${c.tests.map((x) => `<li>${esc(x.title)} <span class="muted">${esc(x.file)}</span></li>`).join('')}</ul></details></td><td>${c.tests.length}</td><td>${c.runs.length} run${c.runs.length === 1 ? '' : 's'}</td></tr>`)
   .join('')}</table>`}
 
 <h2>Flaky tests (last ${Math.min(20, runs.length)} runs)</h2>

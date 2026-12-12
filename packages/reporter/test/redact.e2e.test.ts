@@ -71,7 +71,7 @@ test('history, summary and report never contain a redacted value', () => {
     assert.ok(text.includes('[redacted:jwt]'), `${name} shows no jwt placeholder`);
   }
   // Both failures differ only in redacted values, so they land in one cluster.
-  const { clusters } = JSON.parse(out.summary) as { clusters: Array<{ signature: string; head: string; count: number }> };
+  const { clusters } = JSON.parse(out.summary) as { clusters: Array<{ head: string; count: number }> };
   assert.equal(clusters.length, 4);
   assert.equal(clusters[0]!.count, 2);
   assert.match(clusters[0]!.head, /^Error: 401 from \/api\/me for \[redacted:email\] order \[redacted:custom\] with session \[redacted:jwt\]/);
@@ -80,8 +80,12 @@ test('history, summary and report never contain a redacted value', () => {
   assert.ok(heads.includes('Error: Received: [redacted:jwt]'), heads.join(' | '));
   // An oversized blob keeps its cluster instead of vanishing with an empty signature.
   assert.ok(heads.includes('Error: [truncated]'), heads.join(' | '));
-  // The Locator: line is part of the signature (M4-S03), redacted before it is stored.
-  assert.ok(clusters.some((c) => c.signature.includes("getByText('[redacted:email]')")), clusters.map((c) => c.signature).join(' | '));
+  // The Locator: line is part of the signature (M4-S03), redacted before it is stored, and
+  // the report shows it under the cluster's headline.
+  const stored = (JSON.parse(out.history.trim()) as { tests: Array<{ title: string; errorSignature: string | null }> }).tests;
+  const sig = stored.find((t) => t.title === 'email in the locator only')?.errorSignature ?? '';
+  assert.match(sig, /locator: getByText\('\[redacted:email\]'\)$/, sig);
+  assert.ok(out.html.includes("getByText(&#39;[redacted:email]&#39;)") || out.html.includes("getByText('[redacted:email]')"), 'report does not show the locator');
   assert.ok(!out.history.includes('\u001b'), 'history contains colour codes');
 });
 

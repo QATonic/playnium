@@ -117,3 +117,9 @@ test('#id-<digits>: generated ids cluster, short or long; a different id stem do
   assert.equal(errorSignature(visible("locator('#item_3 .price')")), errorSignature(visible("locator('#item_12 .price')")));
   assert.notEqual(errorSignature(visible("locator('#row-7')")), errorSignature(visible("locator('#col-7')")));
 });
+
+test('a bare "Error:" prefix is dropped; an error class name like TimeoutError is kept whole', () => {
+  assert.equal(errorSignature('Error: Order not found'), errorSignature('Order not found'));
+  assert.match(errorSignature('TimeoutError: locator.click: Timeout 300ms exceeded.'), /^TimeoutError: locator\.click/);
+  assert.notEqual(errorSignature('TimeoutError: page.goto: failed'), errorSignature('TypeError: page.goto: failed'));
+});
