@@ -3,7 +3,7 @@ id: M4-S09
 title: History schema version and CI persistence that works out of the box
 module: 4
 epic: history
-status: in-progress
+status: review
 size: S
 agent: reporter-dev
 blocked-by: []
@@ -30,11 +30,24 @@ Two gaps found in the 2026-11-30 review:
 
 ## Acceptance criteria
 
-- [ ] Unit tests: v0 line read, v1 line read, v2 line skipped and counted
+- [x] Unit tests: v0 line read, v1 line read, v2 line skipped and counted
+  (`test/store.test.ts`, 9 tests; red on the old `store.ts` first, commit 79c2576)
 - [ ] `ci.yml` restores and saves history; a second CI run shows `N runs in history` > 1 in the job log
-- [ ] README "History in CI" section with the three recipes
-- [ ] `pnpm gate` green
+- [x] README "History in CI" section with the three recipes (GitHub Actions run here; GitLab
+  and CircleCI follow their docs, not run)
+- [x] `pnpm gate` green (107 + 76 unit tests, eval 59/59; `eval:stress` 177/177)
 
 ## Out of scope
 
 Size cap and tail reads (M4-S07); shard merge (M4-S01).
+
+## Notes
+
+- PR #31 was merged at the first implementation commit, before the cold review's fixes; the
+  fixes and this status change land in a follow-up PR from the same branch.
+- CI evidence so far: PR #31's run (49005614623) and `main`'s first run (49006089908) each
+  printed `[playnium] 1 run in history` (nothing to restore yet) and saved
+  `playnium-history-…-<run_id>-1`. The follow-up PR's run restores `main`'s entry.
+- `HistoryStore.skippedNewer` (a field set by `read()`) is the shape chosen for "reports how
+  many it skipped"; `read()` keeps its return type. Flagged in the PR as a public-API choice.
+- `read(0)` still reads every run; skipped lines no longer use up `limit`.
