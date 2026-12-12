@@ -65,7 +65,8 @@ Things that will trip you up:
   changing `server.ts` or `public/*.html`.
 - `check-eval.mjs` requires a minimum number of expected outcomes, so `-g` runs only make
   sense with plain `playwright test`, not `pnpm eval`. For `--repeat-each=N`, pass the same
-  `--repeat-each=N` to `check-eval.mjs`: it scales both floors (`eval:stress` does this).
+  `--repeat-each=N` to `check-eval.mjs`: it scales both floors (`eval:stress` does this, via
+  `scripts/stress.mjs`, writing to `playnium-report-stress/` and its own history file).
 - **Known issues:** the review table in `docs/plan.md` ("Review 2026-11-30") lists every
   confirmed defect with its story. Don't fix one in passing; it has a story with
   acceptance criteria.

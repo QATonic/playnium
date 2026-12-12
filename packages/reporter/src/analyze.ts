@@ -51,6 +51,8 @@ const passed = (t: TestRecord) => t.outcome === 'expected' || t.outcome === 'fla
  * flaky event, read like a retry-to-pass ('flaky', which ends green for the flip chain).
  */
 function samplesOf(run: RunRecord): TestRecord[] {
+  // Most runs do not repeat: one record per id already, nothing to fold.
+  if (!run.tests.some((t) => t.repeatEachIndex !== undefined)) return run.tests.filter((t) => t.category !== 'infra');
   const byId = new Map<string, TestRecord[]>();
   for (const t of run.tests) {
     if (t.category === 'infra') continue;

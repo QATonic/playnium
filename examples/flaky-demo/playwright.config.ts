@@ -5,18 +5,24 @@ import { fileURLToPath } from 'node:url';
 
 const PORT = 4310;
 const here = dirname(fileURLToPath(import.meta.url));
+// Set by scripts/stress.mjs (eval:stress): the stress run writes its own report, JSON and
+// history, so it never overwrites the gate's or adds repeated runs to the flake history.
+const stress = process.env.PLAYNIUM_EVAL_STRESS === '1';
 
 export default defineConfig<{ playnium: PlayniumOptions }>({
   testDir: 'tests',
   fullyParallel: true,
   retries: 0,
   timeout: 20_000,
+  outputDir: stress ? 'test-results-stress' : 'test-results',
   reporter: [
     ['list'],
-    ['@playnium/reporter', { outputDir: 'playnium-report' }],
-    // Read by scripts/check-eval.mjs to check *why* each naive case failed. Inside
-    // test-results/, which Playwright empties at the start of every run, so it is never stale.
-    ['json', { outputFile: 'test-results/eval-report.json' }],
+    stress
+      ? ['@playnium/reporter', { outputDir: 'playnium-report-stress', historyFile: join(here, '.playnium', 'stress-history.jsonl') }]
+      : ['@playnium/reporter', { outputDir: 'playnium-report' }],
+    // Read by scripts/check-eval.mjs to check *why* each naive case failed. Inside the output
+    // directory, which Playwright empties at the start of every run, so it is never stale.
+    ['json', { outputFile: stress ? 'test-results-stress/eval-report.json' : 'test-results/eval-report.json' }],
   ],
   use: {
     baseURL: `http://localhost:${PORT}`,

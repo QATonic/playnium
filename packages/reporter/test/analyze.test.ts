@@ -125,3 +125,21 @@ test('repetitions: each failing repetition counts in its cluster; the test is li
   assert.equal(c!.count, 2);
   assert.equal(c!.tests.length, 1);
 });
+
+test('repetitions: a retry-to-pass next to a failing repetition is still one flaky event', () => {
+  const s = only([run(clean('a'), rep(0, 'flaky'), rep(1, 'unexpected'))]);
+  assert.equal(s.score, 1);
+  assert.equal(s.trend, '~');
+});
+
+test('repetitions: skipped repetitions say nothing; all skipped is a skipped run', () => {
+  assert.equal(only([run(clean('a'), rep(0, 'skipped'), rep(1, 'skipped'))]).trend, '·');
+  const s = only([run(clean('a'), rep(0, 'skipped'), rep(1, 'unexpected'))]);
+  assert.equal(s.trend, '✗');
+  assert.equal(s.score, 0);
+});
+
+test('repetitions: a mixed run counts on a dirty tree too, unlike a flip between runs', () => {
+  assert.equal(only([run({ sha: 'a', dirty: true }, rep(0, 'unexpected'), rep(1, 'expected'))]).score, 1);
+  assert.equal(only([run({ sha: 'a', dirty: true }, rec('unexpected')), run({ sha: 'a', dirty: true }, rec('expected'))]).score, 0);
+});

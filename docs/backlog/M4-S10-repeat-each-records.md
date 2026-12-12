@@ -55,5 +55,11 @@ Retries (`attempts`) — they already work and stay one record.
   write the same records as before.
 - A cluster's `tests` now lists each test once while `count` counts failing repetitions; for
   a run without `--repeat-each` both are what they were.
-- The stress run now writes a history line (it used `--reporter=dot` before). In CI it goes
-  into the cached history after the gate's run.
+- The stress run goes through `scripts/stress.mjs`, which sets `PLAYNIUM_EVAL_STRESS=1`: the
+  config then writes `playnium-report-stress/`, `test-results-stress/eval-report.json` and
+  `.playnium/stress-history.jsonl`. The gate's report and the cached flake history are left
+  alone (cold review: the window would otherwise have held 10 CI jobs, not 20).
+- AC 1 says "unit test"; its evidence is an e2e test (a real Playwright run), which also
+  covers the reporter's keying. The flake-score cases are plain unit tests.
+- Bench (`docs/performance.md`): P-2 `onTestEnd` 2.2–2.6 µs per test, analysis of 20 runs of
+  4,500 records 8–10 ms (was 7–8), `renderHtml` under 1 ms.

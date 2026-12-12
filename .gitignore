@@ -3,6 +3,7 @@ dist/
 test-results/
 playwright-report/
 playnium-report/
+playnium-report-stress/
 .playnium/
 blob-report/
 *.log

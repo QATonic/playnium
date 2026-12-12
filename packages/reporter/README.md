@@ -235,7 +235,9 @@ how many it met, so a cache shared across a version change never misreads histor
 - **A flip compares a test with the previous run it took part in** (skipped and infra runs
   aside). If that run built another commit, the flip is not counted, even if an older run
   built the same commit.
-- A retry-to-pass counts once; the green runs on either side of it are not flips.
+- A retry-to-pass counts once; the green runs on either side of it are not flips. A run whose
+  `--repeat-each` repetitions mix passes and fails is read the same way: one flaky event that
+  ends green, on a dirty tree too.
 - **Infra classification is by message.** Only the listed launch, remote-browser connect,
   executable, `webServer` and worker-crash messages count; anything else (a dead app server,
   `ERR_CONNECTION_REFUSED`) is a normal failure. A test is infra only when every failing

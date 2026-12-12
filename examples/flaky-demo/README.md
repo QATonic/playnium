@@ -90,4 +90,7 @@ fail 10/10 at `--workers=8` (see `docs/testing.md`, Layer 2).
 `-g` changes the number of expected outcomes, so `scripts/check-eval.mjs` (which requires
 at least 59) only gives a meaningful verdict on a full, unfiltered run. `--repeat-each=N`
 is fine when you tell it N: the Playnium reporter keeps one record per repetition (M4-S10),
-so `eval:stress` runs `check-eval.mjs --repeat-each=3`, which scales both floors by 3.
+so `eval:stress` (`scripts/stress.mjs`) runs `check-eval.mjs --repeat-each=3`, which scales
+both floors by 3. The stress run writes its own `playnium-report-stress/`,
+`test-results-stress/` and `.playnium/stress-history.jsonl`, so it never overwrites the
+gate's report or puts repeated runs into the flake history; extra arguments go to Playwright.

@@ -63,7 +63,12 @@ export interface FlakeScore {
 export interface FailureCluster {
   signature: string;
   head: string;
+  /**
+   * Failing records in the latest run: under `--repeat-each`, each failing repetition counts,
+   * so `count` can exceed `tests.length` (M4-S10).
+   */
   count: number;
+  /** Each failing test once, whatever its number of failing repetitions. */
   tests: { id: string; title: string; file: string }[];
   /** Runs in which this cluster appeared, newest first. */
   runs: string[];

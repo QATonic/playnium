@@ -12,25 +12,30 @@ const MIN_PASSED = 59;
 const MIN_REASON_CHECKS = 6; // one per naive case, plus the api-only guard; raise it when you add one
 
 // `--repeat-each=N` (eval:stress): each repetition is its own record in the Playnium summary
-// (M4-S10) and its own result in Playwright's report, so both floors scale with N.
-const repeatArg = process.argv.find((a) => a.startsWith('--repeat-each='));
-const REPEAT = repeatArg ? Number(repeatArg.split('=')[1]) : 1;
-if (!Number.isInteger(REPEAT) || REPEAT < 1) {
-  console.error(`[eval] FAIL
- - bad ${repeatArg}: expected --repeat-each=<positive integer>`);
-  process.exit(1);
+// (M4-S10) and its own result in Playwright's report, so both floors scale with N. Any other
+// argument, `--repeat-each 3` included, is refused: a floor silently left at × 1 passes.
+let REPEAT = 1;
+for (const arg of process.argv.slice(2)) {
+  const m = /^--repeat-each=([1-9]\d*)$/.exec(arg);
+  if (!m) {
+    console.error(`[eval] FAIL\n - unknown argument ${JSON.stringify(arg)}: the only one is --repeat-each=<positive integer>`);
+    process.exit(1);
+  }
+  REPEAT = Number(m[1]);
 }
+// scripts/stress.mjs sets this; playwright.config.ts then writes to the stress outputs.
+const stress = process.env.PLAYNIUM_EVAL_STRESS === '1';
 const minPassed = MIN_PASSED * REPEAT;
 const minReasonChecks = MIN_REASON_CHECKS * REPEAT;
 
-const summary = JSON.parse(readFileSync(new URL('../playnium-report/summary.json', import.meta.url), 'utf8'));
+const summary = JSON.parse(readFileSync(new URL(stress ? '../playnium-report-stress/summary.json' : '../playnium-report/summary.json', import.meta.url), 'utf8'));
 const { totals } = summary;
 
 const problems = [];
 if (totals.failed > 0) problems.push(`${totals.failed} unexpected failure(s) — a playnium fixture regressed or a naive test started passing`);
 if (totals.passed < minPassed) problems.push(`expected at least ${minPassed} expected-outcome tests${REPEAT > 1 ? ` (${MIN_PASSED} × ${REPEAT} repetitions)` : ''}, saw ${totals.passed}`);
 
-const report = JSON.parse(readFileSync(new URL('../test-results/eval-report.json', import.meta.url), 'utf8'));
+const report = JSON.parse(readFileSync(new URL(stress ? '../test-results-stress/eval-report.json' : '../test-results/eval-report.json', import.meta.url), 'utf8'));
 const ANSI = /\u001b\[[0-9;]*m/g;
 const specs = [];
 const walk = (suite) => { for (const s of suite.specs ?? []) specs.push(s); for (const c of suite.suites ?? []) walk(c); };

@@ -52,6 +52,11 @@ Paste the table into the PR when a story touches `initScript.ts`, `safeClick.ts`
 
 - `gotoReady`'s React detector scans up to 200 nodes once per navigation (~0.3 ms).
 - The strict-mode explainer re-resolves each candidate locator on failure only.
+- M4-S10 keeps one record per `--repeat-each` repetition. Manual bench, Windows 11, 4,500
+  synthetic results, median of 9: P-2 `onTestEnd` 2.2–2.6 µs per test (was 2.2); the flake
+  scores and clusters over 20 runs of 4,500 records 8–10 ms (was 7–8), the repetitions of a
+  run folded only when it has any; P-3 `renderHtml` under 1 ms. A `--repeat-each=3` run now
+  stores three records per test (it stored one, and lost the others).
 - `errorSignature` runs once per failing attempt, in `onTestEnd` (M4-S03 budget: 50 µs per
   call). Manual bench, Windows 11, median of 15 × 20,000 calls, three runs (`main` in brackets):
   the 32-entry corpus 1.7–2.9 µs (1.7); a 4,000-character first line, the reporter's cap,
