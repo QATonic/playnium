@@ -87,7 +87,7 @@ Add a scenario with `/add-demo-scenario` in Claude Code. A new scenario's failur
 must open on an event the test causes, never on a timer started at page load, and it must
 fail 10/10 at `--workers=8` (see `docs/testing.md`, Layer 2).
 
-`--repeat-each` and `-g` change the number of expected outcomes, so `scripts/check-eval.mjs`
-(which requires at least 59) only gives a meaningful verdict on a full, unfiltered run.
-`eval:stress` therefore uses Playwright's exit code and `--reporter=dot`; the Playnium
-reporter merges repetitions into one record today (M4-S10).
+`-g` changes the number of expected outcomes, so `scripts/check-eval.mjs` (which requires
+at least 59) only gives a meaningful verdict on a full, unfiltered run. `--repeat-each=N`
+is fine when you tell it N: the Playnium reporter keeps one record per repetition (M4-S10),
+so `eval:stress` runs `check-eval.mjs --repeat-each=3`, which scales both floors by 3.

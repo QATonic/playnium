@@ -30,12 +30,30 @@ matters most.
 
 ## Acceptance criteria
 
-- [ ] Unit test: two repetitions, first `unexpected`, second `expected` → `totals.failed === 1`, `totals.passed === 1`, one cluster
-- [ ] Unit test: flake score sees a mixed-outcome run as one flaky event for that test id
-- [ ] `check-eval.mjs` can then run on a `--repeat-each` run; switch `eval:stress` to the Playnium reporter + `check-eval.mjs` and drop `--reporter=dot` (floor scales with the repeat count)
-- [ ] README Limits: remove the repeat-each caveat
-- [ ] `pnpm gate` green
+- [x] Unit test: two repetitions, first `unexpected`, second `expected` → `totals.failed === 1`, `totals.passed === 1`, one cluster
+  (`test/repeat.e2e.test.ts`, a real `--repeat-each=2` run, plus a second always-passing test: totals
+  `{ passed: 3, failed: 1 }`, one cluster of count 1; red on the old reporter first, commit c1336eb)
+- [x] Unit test: flake score sees a mixed-outcome run as one flaky event for that test id
+  (`test/analyze.test.ts`, "repetitions: …": score 1, one run seen, trend `~`)
+- [x] `check-eval.mjs` can then run on a `--repeat-each` run; switch `eval:stress` to the Playnium reporter + `check-eval.mjs` and drop `--reporter=dot` (floor scales with the repeat count)
+  (`check-eval.mjs --repeat-each=N`; stress: `[eval] PASS (--repeat-each=3) — 177 expected outcomes, … 18 naive failures matched`;
+  `--repeat-each=4` on the same summary fails both floors)
+- [x] README Limits: remove the repeat-each caveat (the reporter README never had one; the caveat lived in
+  CLAUDE.md, the demo README, `docs/testing.md` and the `ci.yml` comment, all updated; the reporter README
+  gains a `--repeat-each` paragraph)
+- [x] `pnpm gate` green (107 + 109 unit tests, eval 59/59; `eval:stress` 177/177 through `check-eval`)
 
 ## Out of scope
 
 Retries (`attempts`) — they already work and stay one record.
+
+## Notes
+
+- Branched from `story/M4-S03` (PR #33, approved, not merged when this started): both change
+  `onTestEnd`. Retarget to `main` once #33 merges.
+- `repeatEachIndex` is set only when the project's `repeatEach` is above 1, so ordinary runs
+  write the same records as before.
+- A cluster's `tests` now lists each test once while `count` counts failing repetitions; for
+  a run without `--repeat-each` both are what they were.
+- The stress run now writes a history line (it used `--reporter=dot` before). In CI it goes
+  into the cached history after the gate's run.

@@ -7,14 +7,15 @@ import type { FailureCluster, FlakeScore, RunRecord, TestRecord } from './types.
  * loop; neither says the test is flaky (M4-S08). Infrastructure failures (`category: 'infra'`)
  * are skipped entirely: not a flip, not a run seen, not in the trend. A test that fails every
  * time is broken, not flaky; a test that passes every time is healthy. Both score 0.
+ * `--repeat-each` repetitions in one run are samples of one test: a pass/fail mix among them
+ * is one flaky event, and the run is one run seen (M4-S10).
  */
 export function flakeScores(runs: RunRecord[], window = 20): FlakeScore[] {
   const recent = runs.slice(-window);
   const byId = new Map<string, { meta: TestRecord; history: Array<{ t: TestRecord; run: RunRecord }> }>();
 
   for (const run of recent) {
-    for (const t of run.tests) {
-      if (t.category === 'infra') continue;
+    for (const t of samplesOf(run)) {
       const e = byId.get(t.id) ?? { meta: t, history: [] };
       e.history.push({ t, run });
       e.meta = t;
@@ -44,6 +45,31 @@ export function flakeScores(runs: RunRecord[], window = 20): FlakeScore[] {
 
 const passed = (t: TestRecord) => t.outcome === 'expected' || t.outcome === 'flaky';
 
+/**
+ * One record per test for a run, infra left out. The `--repeat-each` repetitions of a test
+ * (same id, M4-S10) are samples of one test in one run: a pass and a fail among them is a
+ * flaky event, read like a retry-to-pass ('flaky', which ends green for the flip chain).
+ */
+function samplesOf(run: RunRecord): TestRecord[] {
+  const byId = new Map<string, TestRecord[]>();
+  for (const t of run.tests) {
+    if (t.category === 'infra') continue;
+    const list = byId.get(t.id);
+    if (list) list.push(t);
+    else byId.set(t.id, [t]);
+  }
+  const out: TestRecord[] = [];
+  for (const list of byId.values()) {
+    if (list.length === 1) { out.push(list[0]!); continue; }
+    const ran = list.filter((t) => t.outcome !== 'skipped');
+    const outcome: TestRecord['outcome'] = ran.length === 0 ? 'skipped'
+      : ran.some((t) => t.outcome === 'flaky') || (ran.some(passed) && ran.some((t) => !passed(t))) ? 'flaky'
+      : ran.every(passed) ? 'expected' : 'unexpected';
+    out.push({ ...list[list.length - 1]!, outcome });
+  }
+  return out;
+}
+
 /** Both runs built from the same known commit, with no uncommitted changes in either. */
 function sameCleanCommit(a: RunRecord, b: RunRecord): boolean {
   return !!a.git?.sha && a.git.sha === b.git?.sha && a.git.dirty === false && b.git.dirty === false;
@@ -64,8 +90,9 @@ export function failureClusters(runs: RunRecord[], window = 20): FailureCluster[
   for (const t of latest.tests) {
     if (!t.errorSignature || t.outcome !== 'unexpected' || t.category === 'infra') continue;
     const c = clusters.get(t.errorSignature) ?? { signature: t.errorSignature, head: t.errorHead ?? t.errorSignature, count: 0, tests: [], runs: [] };
+    // `count` is failures (each failing repetition counts); `tests` lists each test once.
     c.count++;
-    c.tests.push({ id: t.id, title: t.title, file: t.file });
+    if (!c.tests.some((x) => x.id === t.id)) c.tests.push({ id: t.id, title: t.title, file: t.file });
     clusters.set(t.errorSignature, c);
   }
   for (const c of clusters.values()) {

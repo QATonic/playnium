@@ -105,9 +105,15 @@ export default class PlayniumReporter implements Reporter {
 
   onTestEnd(test: TestCase, result: TestResult) {
     const file = relative(this.rootDir, test.location.file);
-    const project = test.parent.project()?.name ?? '';
+    const projectConfig = test.parent.project();
+    const project = projectConfig?.name ?? '';
     const id = `${project}::${file}::${test.titlePath().slice(3).join(' › ')}`;
-    const rec = this.tests.get(id) ?? { id, title: test.title, file, project, outcome: 'expected', attempts: [], durationMs: 0, errorSignature: null, errorHead: null };
+    // Retries of one repetition are attempts of one record; each `--repeat-each` repetition is
+    // its own record (M4-S10), with the same id. Before, the last repetition to finish
+    // overwrote the others, and a failure followed by a pass vanished from the run.
+    const repeats = (projectConfig?.repeatEach ?? 1) > 1;
+    const key = repeats ? `${id}#${test.repeatEachIndex}` : id;
+    const rec: TestRecord = this.tests.get(key) ?? { id, ...(repeats ? { repeatEachIndex: test.repeatEachIndex } : {}), title: test.title, file, project, outcome: 'expected', attempts: [], durationMs: 0, errorSignature: null, errorHead: null };
     rec.attempts.push(result.status as Status);
     rec.durationMs += result.duration;
     rec.outcome = test.outcome();
@@ -123,11 +129,11 @@ export default class PlayniumReporter implements Reporter {
       const infra = isInfraFailure(line);
       // Infra only when every failing attempt was: an app failure on attempt 1 followed by a
       // crashed worker on attempt 2 keeps the app failure, its signature and its cluster.
-      if (!(infra && this.appFailed.has(id))) {
+      if (!(infra && this.appFailed.has(key))) {
         rec.errorSignature = errorSignature(forSignature);
         rec.errorHead = errorHead(line);
         if (infra) rec.category = 'infra';
-        else { delete rec.category; this.appFailed.add(id); }
+        else { delete rec.category; this.appFailed.add(key); }
       }
     }
     // An expected outcome (including test.fail() cases) is not a failure to cluster.
@@ -139,7 +145,7 @@ export default class PlayniumReporter implements Reporter {
       rec.errorHead = 'Expected to fail, but passed';
       rec.errorSignature = errorSignature(rec.errorHead);
     }
-    this.tests.set(id, rec);
+    this.tests.set(key, rec);
   }
 
   async onEnd(result: FullResult) {

@@ -41,8 +41,8 @@ jobs:
         env:
           CI: true
       # The eval again at high parallelism: a scenario that only fails on a quiet machine is a
-      # flaky gate (docs/testing.md, Layer 2; X-S04). Exit code only: --reporter=dot keeps
-      # these repeats out of the Playnium history and summary.
+      # flaky gate (docs/testing.md, Layer 2; X-S04). Judged by check-eval.mjs on the Playnium
+      # summary like the gate's eval, with floors × 3 (M4-S10); the run joins the history.
       - run: pnpm eval:stress
         env:
           CI: true
