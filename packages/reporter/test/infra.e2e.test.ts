@@ -45,9 +45,11 @@ test('passes', () => {});
     assert.equal(res.status, 1, `expected the run to fail\n${res.error ?? ''}\n${res.stdout}\n${res.stderr}`);
 
     const run = JSON.parse(readFileSync(join(dir, '.playnium', 'history.jsonl'), 'utf8').trim()) as {
+      schema?: unknown;
       git?: { dirty?: unknown };
       tests: Array<{ title: string; outcome: string; category?: string; errorHead: string | null }>;
     };
+    assert.equal(run.schema, 1); // M4-S09: every line says which shape it has
     const byTitle = Object.fromEntries(run.tests.map((t) => [t.title, t]));
     assert.equal(byTitle['needs a browser']?.category, 'infra', byTitle['needs a browser']?.errorHead ?? '');
     assert.equal(byTitle['app assertion fails']?.category, undefined);

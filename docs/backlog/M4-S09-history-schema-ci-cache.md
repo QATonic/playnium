@@ -3,7 +3,7 @@ id: M4-S09
 title: History schema version and CI persistence that works out of the box
 module: 4
 epic: history
-status: todo
+status: in-progress
 size: S
 agent: reporter-dev
 blocked-by: []

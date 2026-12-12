@@ -1,0 +1,67 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { HistoryStore, HISTORY_SCHEMA } from '../src/store.js';
+import type { RunRecord } from '../src/types.js';
+
+// M4-S09: every line carries the schema it was written with. A missing field is schema 0
+// (the shape before versioning, which is the same shape as 1); a newer schema is skipped and
+// counted, never half-read.
+
+const line = (runId: string, schema?: number) =>
+  JSON.stringify({ ...(schema === undefined ? {} : { schema }), runId, startedAt: '2026-12-12T00:00:00.000Z', durationMs: 1, totals: { passed: 1, failed: 0, flaky: 0, skipped: 0 }, tests: [] });
+
+const withFile = (content: string, fn: (store: HistoryStore, file: string) => void) => {
+  const dir = mkdtempSync(join(tmpdir(), 'playnium-store-'));
+  try {
+    const file = join(dir, 'history.jsonl');
+    writeFileSync(file, content);
+    fn(new HistoryStore(file), file);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+test('a v0 line (no schema field) and a v1 line are both read', () => {
+  withFile([line('old'), line('new', 1)].join('\n') + '\n', (store) => {
+    assert.deepEqual(store.read().map((r) => r.runId), ['old', 'new']);
+    assert.equal(store.skippedNewer, 0);
+  });
+});
+
+test('a line from a newer schema is skipped and counted', () => {
+  withFile([line('a', 1), line('future', 2), line('b', 1), line('future2', 7)].join('\n') + '\n', (store) => {
+    assert.deepEqual(store.read().map((r) => r.runId), ['a', 'b']);
+    assert.equal(store.skippedNewer, 2);
+  });
+});
+
+test('skipped lines do not use up the limit: the last N readable runs come back', () => {
+  withFile([line('a', 1), line('b', 1), line('c', 1), line('f1', 2), line('f2', 2)].join('\n') + '\n', (store) => {
+    assert.deepEqual(store.read(2).map((r) => r.runId), ['b', 'c']);
+    assert.equal(store.skippedNewer, 2);
+  });
+});
+
+test('a corrupt line is still skipped, and is not counted as newer', () => {
+  withFile([line('a', 1), '{"runId": "half', line('b', 1)].join('\n') + '\n', (store) => {
+    assert.deepEqual(store.read().map((r) => r.runId), ['a', 'b']);
+    assert.equal(store.skippedNewer, 0);
+  });
+});
+
+test('append writes the current schema', () => {
+  withFile('', (store, file) => {
+    store.append(JSON.parse(line('x')) as RunRecord);
+    assert.equal((JSON.parse(readFileSync(file, 'utf8').trim()) as { schema: unknown }).schema, HISTORY_SCHEMA);
+    assert.equal(HISTORY_SCHEMA, 1);
+  });
+});
+
+test('a missing file reads as no runs', () => {
+  const store = new HistoryStore(join(tmpdir(), `playnium-missing-${process.pid}`, 'history.jsonl'));
+  assert.deepEqual(store.read(), []);
+  assert.equal(store.skippedNewer, 0);
+});

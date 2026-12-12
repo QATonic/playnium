@@ -27,7 +27,7 @@ export default defineConfig({
 ```
 
 Open `playnium-report/index.html` after a run. History accumulates in
-`.playnium/history.jsonl` (append-only, commit it or cache it in CI to keep trends).
+`.playnium/history.jsonl` (append-only). In CI, cache it: see [History in CI](#history-in-ci).
 
 ## What it computes
 
@@ -110,11 +110,89 @@ share it. What it does not do:
 - Only the first 4,000 characters of an error's first line are considered; a longer line
   ends in `[truncated]`.
 
+## History in CI
+
+The flake score compares runs, so it needs the history of earlier runs. A fresh CI runner
+has none: without a cache the reporter remembers one run, and nothing can look flaky. Each
+run prints how much history it used:
+
+```
+[playnium] 12 runs in history
+```
+
+`1 run in history` on every CI run means the cache is not being restored. Once the file
+holds more runs than `window` (default 20), the line reads `20+ runs in history (the last 20
+analyzed)`. Every recipe
+below does the same thing:
+
+1. Restore the newest saved history for this branch, else the default branch's.
+2. Run the tests.
+3. Save it under a new key, also when the tests failed.
+
+Cache entries are immutable, hence a new key per run. Put the history path next to your
+Playwright config (`.playnium/history.jsonl` by default).
+
+**GitHub Actions** (this repository's own `ci.yml` does exactly this). Pin both actions to a
+commit SHA:
+
+```yaml
+- uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+  with:
+    path: .playnium/history.jsonl
+    key: playnium-history-${{ github.head_ref || github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+    restore-keys: |
+      playnium-history-${{ github.head_ref || github.ref_name }}-
+      playnium-history-main-
+- run: npx playwright test
+- uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+  if: always() && hashFiles('.playnium/history.jsonl') != ''
+  with:
+    path: .playnium/history.jsonl
+    key: playnium-history-${{ github.head_ref || github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+```
+
+A pull request restores `main`'s history but saves only into its own scope, so a branch never
+writes into `main`'s history.
+
+**GitLab CI**: a cache keyed per branch, with the default branch as the fallback.
+`when: always` saves it after a failed job too:
+
+```yaml
+e2e:
+  script: npx playwright test
+  cache:
+    key: playnium-history-$CI_COMMIT_REF_SLUG
+    fallback_keys: [playnium-history-$CI_DEFAULT_BRANCH]
+    paths: [.playnium/history.jsonl]
+    when: always
+```
+
+GitLab caches can be overwritten, so one key per branch is enough. Runners that do not share
+a cache backend keep separate histories.
+
+**CircleCI**: restore by prefix, save under a new key. `when: always` covers failures:
+
+```yaml
+- restore_cache:
+    keys:
+      - playnium-history-{{ .Branch }}-
+      - playnium-history-main-
+- run: npx playwright test
+- save_cache:
+    key: playnium-history-{{ .Branch }}-{{ .BuildNum }}
+    paths: [.playnium/history.jsonl]
+    when: always
+```
+
+Each history line carries `schema` (the line format, 1 today). A reporter reads its own
+schema and the older one. It skips lines written by a newer `@playnium/reporter`, and
+prints how many, so a cache shared across a version change never misreads history.
+
 ## Limits
 
-- **History in CI needs your cache.** History is local to the machine that ran the tests;
-  a fresh CI runner starts with none, so scores there only cover the current run. Restore
-  and save `.playnium/history.jsonl` with your CI cache (a ready recipe ships with M4-S09).
+- **History in CI needs your cache** ([recipes](#history-in-ci)). Two jobs that run at the
+  same time on one branch both restore the same history, and the later save wins, so the
+  other job's run is missing from the next restore.
 - Sharded CI runs produce one history line per shard; merging across shards is planned
   (M4-S01, which will first try `playwright merge-reports --reporter=@playnium/reporter`).
 - **Flips need git.** Without a known commit and a clean working tree on both runs, a flip
@@ -141,7 +219,7 @@ share it. What it does not do:
 - **Clusters use the first line of the error only.** Current Playwright prints the locator
   on a later line, so, for example, every `toBeVisible()` failure in a run lands in one
   cluster. M4-S03 adds the `Locator:` line to the signature.
-- History lines carry no schema version yet (M4-S09); `read()` loads the whole file (M4-S07).
+- `read()` loads the whole file (M4-S07).
 - Scores need at least two runs of history before anything is flagged flaky.
 - Error normalization is heuristic. If two different failures cluster together, add
   a rule in `src/signature.ts` with a unit test.
