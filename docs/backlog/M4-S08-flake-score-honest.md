@@ -3,7 +3,7 @@ id: M4-S08
 title: Flake score — count same-code flips only; exclude infrastructure failures
 module: 4
 epic: flake-scoring
-status: review
+status: done
 size: M
 agent: reporter-dev
 blocked-by: []
