@@ -65,3 +65,25 @@ test('a missing file reads as no runs', () => {
   assert.deepEqual(store.read(), []);
   assert.equal(store.skippedNewer, 0);
 });
+
+test('skippedNewer counts the latest read only', () => {
+  withFile([line('a', 1), line('f', 2)].join('\n') + '\n', (store, file) => {
+    store.read();
+    assert.equal(store.skippedNewer, 1);
+    writeFileSync(file, line('a', 1) + '\n');
+    store.read();
+    assert.equal(store.skippedNewer, 0);
+  });
+});
+
+test('a line that is valid JSON but not a run is skipped, not a crash', () => {
+  withFile([line('a', 1), 'null', '42', line('b', 1)].join('\n') + '\n', (store) => {
+    assert.deepEqual(store.read().map((r) => r.runId), ['a', 'b']);
+  });
+});
+
+test('a limit of 0 reads every run, as before versioning', () => {
+  withFile([line('a'), line('b', 1), line('c', 1)].join('\n') + '\n', (store) => {
+    assert.deepEqual(store.read(0).map((r) => r.runId), ['a', 'b', 'c']);
+  });
+});

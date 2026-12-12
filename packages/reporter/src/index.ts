@@ -175,7 +175,7 @@ export default class PlayniumReporter implements Reporter {
       const flakyN = scores.filter((s) => s.score > 0).length;
       console.log(`\n[playnium] ${totals.passed} passed, ${totals.failed} failed, ${totals.flaky} flaky, ${totals.skipped} skipped · ${flakyN} flaky in history · ${clusters.length} failure cluster${clusters.length === 1 ? '' : 's'}${infra.length ? ` · ${infra.length} infrastructure failure${infra.length === 1 ? '' : 's'}` : ''}`);
       // Says how much history the scores rest on: in CI, 1 means the cache was not restored.
-      console.log(`[playnium] ${runs.length === this.opts.window ? `${runs.length}+ runs in history (the last ${runs.length} analyzed)` : `${runs.length} run${runs.length === 1 ? '' : 's'} in history`}${skippedNewer ? ` · skipped ${skippedNewer} written by a newer @playnium/reporter` : ''}`);
+      console.log(`[playnium] ${runs.length === this.opts.window ? `${runs.length}+ runs in history (the last ${runs.length} analyzed)` : `${runs.length} run${runs.length === 1 ? '' : 's'} in history`}${skippedNewer ? ` · skipped ${skippedNewer} line${skippedNewer === 1 ? '' : 's'} written by a newer @playnium/reporter` : ''}`);
       console.log(`[playnium] report: ${join(outDir, 'index.html')}`);
     }
   }
