@@ -56,10 +56,12 @@ Paste the table into the PR when a story touches `initScript.ts`, `safeClick.ts`
   median of 15 runs: 0.12 µs per step event, 8.7 µs per attempt with 4 open steps (budget:
   0.1 ms per tracked call).
 - `gotoReady`'s React detector scans up to 200 nodes to find the root (~0.3 ms), then walks
-  the comments under it for Suspense boundaries and checks each boundary's elements (X-S08).
-  It runs once when the page is ready, and on each 50 ms poll while it waits. Measured in
-  Chromium on a hydrated page with 100 boundaries and 5,000 elements: 1.0 ms per call (median
-  of 15 × 100 calls, Windows 11). At most 500 comments are looked at.
+  the comments under it for Suspense/Activity boundaries and checks each boundary's elements
+  (X-S08). It runs once when the page is ready, and on each 50 ms poll while it waits. Caps:
+  10,000 comments, 200 boundaries, 20,000 sibling nodes per call. Manual bench
+  (`packages/fixtures/bench/frameworkState.bench.ts`), Chromium, Windows 11, median of 15 × 20
+  calls: 1.2 ms on a hydrated page with 100 boundaries × 50 elements and 800 text separators;
+  3.0 ms at the caps (200 boundaries × 500 elements; the walk stops at 20,000 siblings).
 - The strict-mode explainer re-resolves each candidate locator on failure only.
 - M4-S01: an unnamed run (no `PLAYNIUM_RUN_ID`) costs nothing new in `onEnd`. A named run
   reads the history once more to look for its id (lines are filtered by substring and only

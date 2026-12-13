@@ -101,36 +101,53 @@ function frameworkState(d, w) {
   //    Next page: #__next and its subtree, or the document itself (the App Router hydrates
   //    <html>), never other body children.
   var REACT = ['__reactFiber$', '__reactContainer$'];
-  //    The root's keys come before its Suspense boundaries hydrate (X-S08): hydrateRoot marks
-  //    the container at once, and a boundary whose lazy chunk or data has not arrived stays
-  //    server HTML, where React drops a click instead of replaying it. React's SSR brackets
-  //    each boundary with <!--$--> … <!--/$--> (<!--$?--> streaming, <!--$!--> client render);
-  //    the markers keep their fiber key, but an element between them has none until its
-  //    boundary hydrates. So the root is ready only when no element in a boundary under it
-  //    lacks __reactFiber$. Text nodes never carry keys, so a text-only boundary cannot be
-  //    told apart and does not hold the page. Comments only, through a tree walker: cheap on
-  //    every poll. The first 500 comments under the root.
-  var reactReady = function (scope) {
-    var walker = null;
-    try { walker = scope && typeof d.createTreeWalker === 'function' ? d.createTreeWalker(scope, 128) : null; } catch (e) { walker = null; }
-    if (!walker || typeof walker.nextNode !== 'function') return { status: 'ready', detector: 'react' };
-    var isStart = function (data) { return typeof data === 'string' && data.charAt(0) === '$'; };
-    for (var seen = 0; seen < 500; seen++) {
+  //    The root's keys come before its boundaries hydrate (X-S08): hydrateRoot marks the
+  //    container at once, and a <Suspense> (or <Activity>) boundary whose lazy chunk or data
+  //    has not arrived stays server HTML, where React drops a click instead of replaying it.
+  //    React's SSR brackets each boundary with comments: <!--$--> … <!--/$--> (<!--$?-->
+  //    streaming, <!--$!--> client render, <!--$~--> queued) and <!--&--> … <!--/&--> for
+  //    Activity, the same exact set React's own hydration matches. The markers keep their
+  //    fiber key; an element between them gets __reactFiber$ only when a hydration render
+  //    reaches it (React sets it in the render phase, just before commit). So the root is
+  //    ready only when no element directly inside a boundary under it lacks that key. Text
+  //    nodes never carry keys: a text-only boundary cannot be told apart and does not hold
+  //    the page. Comments only, through a tree walker, cheap on every poll. Caps: 10,000
+  //    comments (React puts a <!-- --> between adjacent text nodes, so a page has hundreds),
+  //    200 boundaries, 20,000 sibling steps in all. Anything unexpected keeps the old answer.
+  var START = { '$': 'Suspense', '$?': 'Suspense', '$!': 'Suspense', '$~': 'Suspense', '&': 'Activity' };
+  var END = { '/$': true, '/&': true };
+  var dehydrated = function (scope) {
+    var walker = scope && typeof d.createTreeWalker === 'function' ? d.createTreeWalker(scope, 128) : null;
+    if (!walker || typeof walker.nextNode !== 'function') return null;
+    var boundaries = 0;
+    var steps = 0;
+    for (var seen = 0; seen < 10000 && boundaries < 200 && steps < 20000; seen++) {
       var c = walker.nextNode();
       if (!c) break;
-      if (!isStart(c.data)) continue;
+      var kind = typeof c.data === 'string' && Object.prototype.hasOwnProperty.call(START, c.data) ? START[c.data] : null;
+      if (!kind) continue;
+      boundaries++;
+      // The marker carries the fiber key too; its exact name (one random suffix per React
+      // copy) makes each element's check one property lookup instead of listing its keys.
+      var fiberKey = null;
+      var own = Object.keys(c);
+      for (var o = 0; o < own.length; o++) if (own[o].indexOf('__reactFiber$') === 0) { fiberKey = own[o]; break; }
       var depth = 0;
-      for (var sib = c.nextSibling, steps = 0; sib && steps < 500; sib = sib.nextSibling, steps++) {
+      for (var sib = c.nextSibling; sib && steps < 20000; sib = sib.nextSibling, steps++) {
         if (sib.nodeType === 8) {
-          if (sib.data === '/$') { if (depth === 0) break; depth--; } else if (isStart(sib.data)) depth++;
+          if (END[sib.data] === true) { if (depth === 0) break; depth--; }
+          else if (typeof sib.data === 'string' && Object.prototype.hasOwnProperty.call(START, sib.data)) depth++;
           continue;
         }
-        if (sib.nodeType === 1 && !hasKey(sib, ['__reactFiber$'])) {
-          return { status: 'waiting', detector: 'react', fingerprint: 'dehydrated Suspense boundary' };
-        }
+        if (sib.nodeType === 1 && !(fiberKey ? fiberKey in sib : hasKey(sib, ['__reactFiber$']))) return 'dehydrated ' + kind + ' boundary';
       }
     }
-    return { status: 'ready', detector: 'react' };
+    return null;
+  };
+  var reactReady = function (scope) {
+    var found = null;
+    try { found = dehydrated(scope); } catch (e) { found = null; }
+    return found ? { status: 'waiting', detector: 'react', fingerprint: found } : { status: 'ready', detector: 'react' };
   };
   if (!nuxtFp) {
     if (hasKey(d, ['__reactContainer$'])) return reactReady(d.documentElement);

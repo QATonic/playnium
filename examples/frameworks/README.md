@@ -10,20 +10,21 @@ on `react`, `react-dom` and `vue`, and bundles each client with `esbuild` when t
 | `/vue` | `vue/server-renderer` `renderToString` | `createSSRApp(...).mount` | `__vue_app__` on `#app` |
 | `/react-suspense` | `react-dom/server` `renderToString` | `hydrateRoot` at once; the button in a `<Suspense>` + `lazy()` boundary | `__reactContainer$…` on `#root`, then `__reactFiber$…` on the boundary's elements |
 
-Both pages render an enabled "Add item" button that appends to `#items` once hydrated.
+Every page renders an enabled "Add item" button that appends to `#items` once hydrated.
 
-**The gate.** With `?key=…` the bundle loads with the page but hydrates only after the server
+**The gate** (`/react`, `/vue`). With `?key=…` the bundle loads with the page but hydrates only after the server
 answers `GET /api/gate?key=…`, which it holds until a test posts `/api/release?key=…`
 (`apps/gate.ts`; the same idea as flaky-demo's `/hydration`). A held fetch, not a held
 `<script>`: the page's `load` event fires before hydration, as it does when an app awaits
-data before hydrating. (A lazy chunk, `import()`, is not an app request: `gotoReady` would
-not wait for it, see the fixtures README Limits.) Without a key the page hydrates as soon as its bundle runs.
+data before hydrating. (A lazy chunk, `import()`, is not an app request: `appIdle` does not wait for it, see the
+fixtures README Limits. `gotoReady` waits for one only when it gates a React Suspense boundary,
+as on `/react-suspense`, whose chunk `/chunk.js?key=…` is held the same way.) Without a key the page hydrates as soon as its bundle runs.
 
 - `naive` (`tests/naive.spec.ts`, plain Playwright): `goto`, click, release. The click
   reaches a button with no handler; each case declares the error it must fail with.
 - `playnium` (`tests/playnium.spec.ts`): `gotoReady` must still be waiting after `load`,
   return `hydrated:react` / `hydrated:vue` after the release, and the first click must work.
-  Two plain-Playwright scenario checks prove the pages work once hydrated.
+  Three plain-Playwright scenario checks prove the pages work once hydrated.
 
 `pnpm eval` runs this suite after flaky-demo's; `scripts/check-eval.mjs` reads Playwright's
 JSON report (no unexpected outcome, floors, declared failure reasons). `pnpm eval:stress`
