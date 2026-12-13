@@ -23,22 +23,29 @@ export class HistoryStore {
   constructor(private readonly file: string) {}
 
   /**
-   * Appends the run, unless a line with the same `runId` is already there (M4-S01: a merge
-   * step re-run with the same `PLAYNIUM_RUN_ID`). Returns whether it appended. Generated run
-   * ids never repeat, so only a named run can be skipped.
+   * Appends the run. With `once`, skips it if a line with the same `runId` is already there
+   * (M4-S01: a merge step run again with the same `PLAYNIUM_RUN_ID`); only then is the file
+   * read, since a generated id never repeats. Returns whether it appended.
    */
-  append(run: RunRecord): boolean {
-    if (this.has(run.runId)) return false;
+  append(run: RunRecord, { once = false }: { once?: boolean } = {}): boolean {
+    if (once && this.has(run.runId)) return false;
     mkdirSync(dirname(this.file), { recursive: true });
     appendFileSync(this.file, JSON.stringify({ ...run, schema: HISTORY_SCHEMA }) + '\n', 'utf8');
     return true;
   }
 
-  /** True if a line's `runId` field (its first key, as every writer puts it) is this id. */
+  /** True if some line's `runId` is this id, wherever the key sits in the line. */
   private has(runId: string): boolean {
     if (!existsSync(this.file)) return false;
-    const head = '{"runId":' + JSON.stringify(runId) + ',';
-    return readFileSync(this.file, 'utf8').split('\n').some((line) => line.startsWith(head));
+    const needle = JSON.stringify(runId);
+    for (const line of readFileSync(this.file, 'utf8').split('\n')) {
+      // Cheap filter first; parse only lines that mention the id at all.
+      if (!line.includes(needle)) continue;
+      try {
+        if ((JSON.parse(line) as { runId?: unknown } | null)?.runId === runId) return true;
+      } catch { /* a torn line is not a run */ }
+    }
+    return false;
   }
 
   /**

@@ -40,15 +40,19 @@ ${f === 'c' ? "test('c fails', () => { throw new Error('boom'); });" : ''}
     const all = join(dir, 'all-blob-reports');
     mkdirSync(all);
     const shardStart = Date.now();
+    const spawned: Array<{ start: number; end: number }> = [];
     for (const i of [1, 2, 3]) {
       const out = join(dir, `blob-${i}`);
+      const start = Date.now();
       const res = spawnSync(process.execPath, [cli, 'test', '--config', join(dir, 'playwright.config.ts'), `--shard=${i}/3`], { cwd: dir, env: { ...env, SHARD_BLOB: out }, encoding: 'utf8', timeout: 120_000 });
+      spawned.push({ start, end: Date.now() });
       assert.ok(res.status === 0 || res.status === 1, `shard ${i}\n${res.stdout}\n${res.stderr}`);
       for (const f of readdirSync(out)) cpSync(join(out, f), join(all, f)); // what download-artifact with merge-multiple does
     }
     const merge = () => spawnSync(process.execPath, [cli, 'merge-reports', '--config', join(dir, 'playwright.config.ts'), all], {
       cwd: dir, env: { ...env, PLAYNIUM_RUN_ID: 'ci-run-42-1' }, encoding: 'utf8', timeout: 120_000,
     });
+    const mergeStart = Date.now();
     const first = merge();
     assert.equal(first.status, 0, `${first.stdout}\n${first.stderr}`);
     const lines = () => readFileSync(join(dir, '.playnium', 'history.jsonl'), 'utf8').trim().split('\n');
@@ -60,7 +64,13 @@ ${f === 'c' ? "test('c fails', () => { throw new Error('boom'); });" : ''}
     // Retries stay inside a shard, and survive the merge.
     assert.deepEqual(run.tests.find((t) => t.title === 'b passes on retry')?.attempts, ['failed', 'passed']);
     // The run started when the first shard did, not when the merge ran.
-    assert.ok(Date.parse(run.startedAt) <= shardStart + 30_000 && Date.parse(run.startedAt) >= shardStart - 1000, run.startedAt);
+    assert.ok(Date.parse(run.startedAt) >= shardStart - 1000 && Date.parse(run.startedAt) < spawned[0]!.end, run.startedAt);
+    assert.ok(Date.parse(run.startedAt) < mergeStart);
+    // Duration is Playwright's merged span, first shard start to last shard end (M4-S01
+    // Notes). The shards ran one after another, so by causality the span is at least the gap
+    // between shard 1 ending and shard 3 starting, and at most all three spawns end to end.
+    assert.ok(run.durationMs >= spawned[2]!.start - spawned[0]!.end, `${run.durationMs} < gap ${spawned[2]!.start - spawned[0]!.end}`);
+    assert.ok(run.durationMs <= spawned[2]!.end - spawned[0]!.start, `${run.durationMs} > span ${spawned[2]!.end - spawned[0]!.start}`);
 
     // The merge step re-run (a CI retry of that job): same PLAYNIUM_RUN_ID, no second line.
     const second = merge();

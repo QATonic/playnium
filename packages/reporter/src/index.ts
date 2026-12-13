@@ -83,7 +83,8 @@ function gitInfo(cwd: string): RunRecord['git'] {
  * name appends nothing. Trimmed, at most 200 characters; empty means unnamed.
  */
 function namedRunId(): string | undefined {
-  const id = process.env.PLAYNIUM_RUN_ID?.trim();
+  // Control characters go: the id is printed, and a newline could start a CI log command.
+  const id = process.env.PLAYNIUM_RUN_ID?.replace(/[\u0000-\u001f\u007f]/g, '').trim();
   return id ? id.slice(0, 200) : undefined;
 }
 
@@ -160,7 +161,8 @@ export default class PlayniumReporter implements Reporter {
     // The newest result decides the outcome. Within a run that is always the last call; under
     // `merge-reports` a test in two blobs (a re-run shard job) arrives in blob-name order, not
     // in time order (M4-S01).
-    const started = result.startTime.getTime();
+    // A missing or invalid start time is NaN, which never counts as older: replay order then.
+    const started = result.startTime instanceof Date ? result.startTime.getTime() : NaN;
     if (!(started < (this.latestStart.get(key) ?? -Infinity))) {
       this.latestStart.set(key, started);
       rec.outcome = test.outcome();
@@ -216,8 +218,10 @@ export default class PlayniumReporter implements Reporter {
     // Under `playwright merge-reports` onBegin runs at merge time; Playwright's result knows
     // when the run itself (its first shard) started.
     const startedAt = result.startTime instanceof Date && !Number.isNaN(result.startTime.getTime()) ? result.startTime : this.startedAt;
+    const name = namedRunId();
+    const named = name !== undefined;
     const run: RunRecord = {
-      runId: namedRunId() ?? `${startedAt.toISOString().replace(/[:.]/g, '-')}-${Math.random().toString(36).slice(2, 7)}`,
+      runId: name ?? `${startedAt.toISOString().replace(/[:.]/g, '-')}-${Math.random().toString(36).slice(2, 7)}`,
       startedAt: startedAt.toISOString(),
       durationMs: result.duration,
       git: gitInfo(this.rootDir),
@@ -229,7 +233,7 @@ export default class PlayniumReporter implements Reporter {
     const store = new HistoryStore(this.opts.historyFile);
     // Attachment references are for this run's report only: nothing reads them back from
     // history (security rule 8), and they would grow every line (P-8).
-    const appended = store.append({ ...run, tests: tests.map(({ attachments: _, ...t }) => t) });
+    const appended = store.append({ ...run, tests: tests.map(({ attachments: _, ...t }) => t) }, { once: named });
     const runs = store.read(this.opts.window);
     const skippedNewer = store.skippedNewer;
     const scores = flakeScores(runs, this.opts.window);
