@@ -46,6 +46,22 @@ Scope touch the public API or a rule, so a human picks before implementation:
    (the story says `strict: true`; one string matches `safeClick`'s style less than a flag
    does, so this is a pick).
 
+**Decided (human, 2026-12-13): A, `expect` only.** The no-auto-page tracking and the
+`playnium.unawaited` option shape go ahead as proposed, flagged in the PR.
+
+**Found after the decision (probe against @playwright/test 1.63, plain Playwright):**
+- An unawaited `expect(locator).toBeVisible()`, `expect(page).toHaveTitle()`, `expect.soft(...)`
+  or `expect(response).toBeOK()` that is still pending at test end already **fails the test**:
+  the context closes and the matcher rejects with "Received: undefined … session closed", at
+  the right line but without saying the `await` is missing.
+- An unawaited `expect.poll(() => 1).toBe(2)` or `expect(fn).toPass()` **passes silently**.
+
+So criterion 2 ("with default it passes with the attachment") cannot hold for `toBeVisible`
+without hiding Playwright's own failure. **Open (human):** retarget the criteria to the
+silent-pass case (`expect.poll`/`toPass`), with the attachment also explaining the "session
+closed" failures; or drop the story, since the ESLint preset's `missing-playwright-await`
+reports all of these statically.
+
 ## Acceptance criteria
 
 - [ ] `playnium.spec.ts`: a test that deliberately omits `await` on `expect(...).toBeVisible()` receives attachment `playnium-unawaited.md` naming the line
