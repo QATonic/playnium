@@ -81,10 +81,11 @@ ${f === 'c' ? "test('c fails', () => { throw new Error('boom'); });" : ''}
   }
 });
 
-// A shard job re-run that uploads next to the first try: both blobs hold the same test.
-// Playwright replays blobs by shard number, then file name (not by time), so the re-run here
-// is replayed FIRST. The record still takes its outcome from the run that happened last.
-test('the same test in two blobs (a re-run shard job): attempts joined, outcome from the later run in time', () => {
+// A shard job re-run whose blob is merged next to the first try's (distinct blob file names):
+// both blobs hold the same test. Playwright replays blobs by shard number, then file name (not
+// by time), so the re-run here is replayed FIRST. Failed, then passed on the re-run: a flake,
+// like a retry-to-pass (human decision, M4-S01), with the attempts in time order.
+test('the same test in two blobs (a re-run shard job): one record, attempts in time order, fail-then-pass is flaky', () => {
   const dir = mkdtempSync(join(here, '.tmp-merge-'));
   try {
     mkdirSync(join(dir, 'tests'));
@@ -116,10 +117,10 @@ test('fails on the first try of the job only', () => { expect(process.env.FIRST_
     assert.equal(merge.status, 0, `${merge.stdout}\n${merge.stderr}`);
     const run = JSON.parse(readFileSync(join(dir, '.playnium', 'history.jsonl'), 'utf8').trim()) as Run & { tests: Array<{ errorSignature: string | null }> };
     assert.equal(run.tests.length, 1);
-    assert.deepEqual([...run.tests[0]!.attempts].sort(), ['failed', 'passed']);
-    assert.equal(run.tests[0]!.outcome, 'expected');
-    assert.equal(run.tests[0]!.errorSignature, null);
-    assert.deepEqual(run.totals, { passed: 1, failed: 0, flaky: 0, skipped: 0 });
+    assert.deepEqual(run.tests[0]!.attempts, ['failed', 'passed']);
+    assert.equal(run.tests[0]!.outcome, 'flaky');
+    assert.notEqual(run.tests[0]!.errorSignature, null); // the failure is kept, as for a retry
+    assert.deepEqual(run.totals, { passed: 0, failed: 0, flaky: 1, skipped: 0 });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

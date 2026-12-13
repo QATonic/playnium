@@ -7,6 +7,7 @@ import { ANSI, errorHead, errorSignature, errorTarget } from './signature.js';
 import { createRedactor, type RedactOptions } from './redact.js';
 import { failureClusters, flakeScores, infraFailures, summary } from './analyze.js';
 import { isInfraFailure } from './infra.js';
+import { combinedOutcome } from './outcome.js';
 import { renderHtml } from './html.js';
 import { githubSummary, writeGithubSummary } from './githubSummary.js';
 import { attachmentRef, collectInline, inlinable, INLINE_MAX_BYTES, INLINE_TOTAL_BYTES } from './attachments.js';
@@ -107,7 +108,11 @@ export default class PlayniumReporter implements Reporter {
   // Tests with at least one failing attempt that was not infrastructure: that failure is the
   // real one, whatever a later attempt hit.
   private appFailed = new Set<string>();
-  private latestStart = new Map<string, number>();
+  // Per record: the start time of each attempt (for time order), and each TestCase's latest
+  // start and outcome. Under `merge-reports` one test can come from two blobs as two TestCase
+  // objects (a re-run shard job), replayed in blob-name order, not time order (M4-S01).
+  private attemptStarts = new Map<string, number[]>();
+  private cases = new Map<string, Map<TestCase, { start: number; outcome: TestRecord['outcome'] }>>();
   private readonly opts: Required<Omit<PlayniumReporterOptions, 'redact'>>;
   private readonly redact: (text: string) => string;
   private outDir = '';
@@ -142,8 +147,17 @@ export default class PlayniumReporter implements Reporter {
     const repeats = (projectConfig?.repeatEach ?? 1) > 1;
     const key = repeats ? `${id}#${test.repeatEachIndex}` : id;
     const rec: TestRecord = this.tests.get(key) ?? { id, ...(repeats ? { repeatEachIndex: test.repeatEachIndex } : {}), title: test.title, file, project, outcome: 'expected', attempts: [], durationMs: 0, errorSignature: null, errorHead: null };
-    rec.attempts.push(result.status as Status);
-    const attempt = rec.attempts.length - 1;
+    // A missing or invalid start time counts as now, so such results keep replay order.
+    const started = result.startTime instanceof Date && Number.isFinite(result.startTime.getTime()) ? result.startTime.getTime() : Date.now();
+    const starts = this.attemptStarts.get(key) ?? [];
+    this.attemptStarts.set(key, starts);
+    // Attempts in time order. Within a run they arrive in order; an earlier blob replayed late
+    // is slotted in, and the attachments of the attempts after it move up one.
+    let attempt = starts.length;
+    while (attempt > 0 && starts[attempt - 1]! > started) attempt--;
+    starts.splice(attempt, 0, started);
+    rec.attempts.splice(attempt, 0, result.status as Status);
+    for (const ref of rec.attachments ?? []) if (ref.attempt >= attempt) ref.attempt++;
     // Only a failing attempt's attachments can end up in the report; a passing one's are
     // dropped anyway, so they are not even looked at (P-2).
     const failing = result.status !== 'passed' && result.status !== 'skipped';
@@ -158,15 +172,10 @@ export default class PlayniumReporter implements Reporter {
       (rec.attachments ??= []).push(ref);
     }
     rec.durationMs += result.duration;
-    // The newest result decides the outcome. Within a run that is always the last call; under
-    // `merge-reports` a test in two blobs (a re-run shard job) arrives in blob-name order, not
-    // in time order (M4-S01).
-    // A missing or invalid start time is NaN, which never counts as older: replay order then.
-    const started = result.startTime instanceof Date ? result.startTime.getTime() : NaN;
-    if (!(started < (this.latestStart.get(key) ?? -Infinity))) {
-      this.latestStart.set(key, started);
-      rec.outcome = test.outcome();
-    }
+    const byCase = this.cases.get(key) ?? new Map();
+    this.cases.set(key, byCase);
+    byCase.set(test, { start: Math.max(byCase.get(test)?.start ?? -Infinity, started), outcome: test.outcome() });
+    rec.outcome = combinedOutcome([...byCase.values()]);
     const msg = result.error?.message ?? result.errors[0]?.message;
     if (msg && (result.status === 'failed' || result.status === 'timedOut')) {
       // Redact before anything is derived or truncated: the signature and the headline are

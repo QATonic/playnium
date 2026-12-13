@@ -298,17 +298,28 @@ jobs:
 - **`PLAYNIUM_RUN_ID` makes the merge step safe to run again.** A run whose id is already in
   the history is not appended a second time (the reporter says so). Deriving the id from the
   blobs means that re-running only the merge job counts nothing twice, while a re-run shard
-  brings a new blob, a new id and a new history line. Without the variable every run gets a
-  fresh id, as before. It is trimmed and cut at 200 characters.
+  brings a new blob, a new id and a new history line. That line merges the other shards'
+  unchanged blobs again, so their tests are counted a second time for that commit: the price
+  of keeping what the re-run shard found. `${{ github.run_id }}` alone avoids that, but then
+  a re-run shard's results are dropped, a pass after a failure included. Without the
+  variable every run gets a fresh id, as before. Control characters are removed, and the id
+  is trimmed and cut at 200 characters; only a named run makes the reporter look for a
+  duplicate.
 - **Duration** is Playwright's for the merged run: from the first shard's start to the last
   shard's end. With shards that start together, that is the slowest shard.
-- **The same test in two blobs** (a shard job re-run that uploads next to the first try) is one
-  record: its attempts are joined, and the outcome is that of the run that happened last in
-  time. Playwright replays blobs by shard number and file name, not by time; the reporter
-  orders by each result's start time.
+- **One blob per shard, as written.** A shard's blob is `report-<n>.zip` and its artifact
+  `blob-report-<n>`, so a re-run shard job's blob takes the first try's place (or its upload
+  is refused as a duplicate, depending on the upload action's settings): it is never merged
+  next to it.
+- **The same test in two blobs** happens only when blobs get distinct names (the blob
+  reporter's `fileName`, distinct artifact names). It is one record, with the attempts in time
+  order. The latest run decides the outcome, except that a pass after an earlier failure is
+  **flaky**, as a retry-to-pass is. Playwright replays blobs by shard number and file name,
+  not by time; the reporter orders by each result's start time.
 
-This recipe is checked by the reporter's own end-to-end test (three blob shards merged with
-`merge-reports`, twice), not by running it in this repository's CI.
+The reporter's own end-to-end test runs the same steps (three blob shards merged with
+`merge-reports`, twice, and two blobs of one test). GitHub's side of it (artifact names,
+re-runs, `hashFiles`) is not run in this repository's CI.
 
 ## GitHub Actions job summary
 

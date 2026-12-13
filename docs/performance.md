@@ -52,6 +52,10 @@ Paste the table into the PR when a story touches `initScript.ts`, `safeClick.ts`
 
 - `gotoReady`'s React detector scans up to 200 nodes once per navigation (~0.3 ms).
 - The strict-mode explainer re-resolves each candidate locator on failure only.
+- M4-S01: an unnamed run (no `PLAYNIUM_RUN_ID`) costs nothing new in `onEnd`. A named run
+  reads the history once more to look for its id (lines are filtered by substring and only
+  matches are parsed), on top of `read()`; that is one run per CI pipeline, not per test.
+  `onTestEnd` keeps two small maps per test (attempt start times, one entry per blob).
 - M1-S08: the init script wraps the `EventSource` and `WebSocket` constructors (a Proxy
   `construct`, one array push per stream opened) and logs mutations in 50 ms buckets (one
   array push per busy 50 ms, at most 600 kept). The fetch/XHR wrappers are unchanged; the
