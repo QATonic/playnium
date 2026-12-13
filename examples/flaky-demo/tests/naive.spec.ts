@@ -187,3 +187,20 @@ test('poll not awaited', async () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// M4-S02: a test the team already knows is flaky fails tonight's run. Plain Playwright has no
+// quarantine: the run is red (exit 1) until someone skips the test, and a .skip is forgotten.
+test('quarantine: a known-flaky test that fails turns the whole run red', failsWith(/Expected: 0\s+Received: 1/), async ({ baseURL }, testInfo) => {
+  test.fail(true, 'Plain Playwright counts every failure against the run; nothing marks a test as known-flaky.');
+  test.setTimeout(300_000);
+  const { code, output, dir } = await nestedRun(testInfo, baseURL, `
+import { test, expect } from '@playwright/test';
+test('known flaky: rounding', () => { expect(0.1 + 0.2).toBe(0.3); });
+test('healthy', () => {});
+`);
+  try {
+    expect(code, output).toBe(0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
