@@ -3,7 +3,7 @@ id: M1-S04
 title: authProvider — TOTP helper for 2FA logins
 module: 1
 epic: auth
-status: in-progress
+status: review
 size: S
 agent: fixture-author
 blocked-by: [M1-S01]
@@ -30,7 +30,7 @@ We should not add a runtime dependency, so implement RFC 6238 with Node's `crypt
   eval does not check `totp` against itself; naive: password-only login gets 401)
 - [x] Secret is never logged; the function never reads env vars itself (caller passes the secret) (unit tests:
   errors never quote the secret; the source has no `process.env` or `console.`)
-- [ ] `pnpm gate` green
+- [x] `pnpm gate` green
 
 ## Out of scope
 
