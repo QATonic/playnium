@@ -7,5 +7,5 @@ import { AddItemPage, AppShell, config } from './angular.js';
 // (`/chunk.js?key=…`); without a key it is served at once.
 const key = new URLSearchParams(location.search).get('key') ?? '';
 const chunk = `/chunk.js?key=${encodeURIComponent(key)}`;
-const app = mergeApplicationConfig(config(() => import(/* @vite-ignore */ chunk).then(() => AddItemPage)), { providers: [provideClientHydration()] });
+const app = mergeApplicationConfig(config(() => import(chunk).then(() => AddItemPage)), { providers: [provideClientHydration()] });
 void bootstrapApplication(AppShell, app);

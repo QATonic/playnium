@@ -46,20 +46,24 @@ early. `/react-suspense` does (X-S08): `hydrateRoot` runs before `load`, so the 
   `dehydrated Suspense boundary` instead of answering `hydrated:react` (the answer before X-S08).
 
 **`/angular`** (X-S09): Angular 22, standalone and zoneless, compiled JIT (`@angular/compiler`
-in both bundles, decorators called as functions), so no Angular build step. The server sets
-`ngServerMode` and runs `enableProdMode()` as a CLI-built server would; the page bundle
+in both bundles, decorators called as functions), so no Angular build step. Before any
+Angular module loads, the server sets the globals a CLI server build defines,
+`ngServerMode=true` and `ngDevMode=false` (`apps/angularServerMode.ts`); the page bundle
 defines `ngDevMode=false`. The route's chunk is `/chunk.js?key=…`, held like `/react-suspense`'s.
-By default the page inlines the CLI's early event contract at the start of `<body>`, so
-hydration replays early clicks; `?contract=0` leaves it out.
+By default the page inlines the CLI's early event contract at the start of `<body>` (the
+record call platform-server adds uses `document.body`), so hydration replays early clicks;
+`?contract=0` leaves it out. Angular 22 needs Node `^22.22.3 || ^24.15.0 || >=26` (this
+package's `engines`).
 
 - naive (`contract=0`): the click before the release is lost.
-- `playnium` (`contract=0`): `gotoReady` waits until the routed page has no `ngh`, returns
-  `hydrated:angular`, and the next click works; with the chunk never released and
-  `hydrationTimeout: 1000` it falls back with the fingerprint `ngh` (a root-only check would
-  answer `hydrated:angular`).
-- Scenario check (default, event replay on): the early click is replayed after the release.
-- Zoneless Angular renders after the click's task, so these cases count `#items li` with a
-  short auto-wait; a click that reached no handler never renders.
+- `playnium`, with and without the contract: `gotoReady` waits until the routed page has no
+  `ngh`, returns `hydrated:angular`, and the next click works. With the chunk never released
+  and `hydrationTimeout: 1000` (`contract=0`) it falls back with the fingerprint `ngh` (a
+  root-only check would answer `hydrated:angular`).
+- Scenario check (default, event replay on): the early click is replayed once the route has
+  hydrated and the app is stable.
+- Zoneless Angular renders the list after the click's task, so the handler also counts clicks
+  on the button at once (`data-clicks`); the `playnium` cases read that synchronously.
 
 Not covered: Next.js and Nuxt builds (their payload fingerprints are unit-tested and covered
 by flaky-demo's `/fingerprint`), Svelte (no detector, M1-S09), Angular's `@defer` blocks with

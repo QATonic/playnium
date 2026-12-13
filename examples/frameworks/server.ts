@@ -1,13 +1,16 @@
 /**
- * Real React and Vue server rendering for gotoReady's framework detectors (X-S06). A separate
- * example from flaky-demo, which stays zero-dependency. Each page is rendered on the server
- * and hydrated by its framework once the test releases the gate (apps/gate.ts).
+ * Real React, Vue and Angular server rendering for gotoReady's framework detectors (X-S06,
+ * X-S08, X-S09). A separate example from flaky-demo, which stays zero-dependency. Each page is
+ * rendered on the server; with ?key=… what it waits for is held until a test posts
+ * /api/release: hydration itself on /react and /vue (apps/gate.ts), a lazy chunk
+ * (/chunk.js) on /react-suspense and /angular.
  */
 import './apps/angularServerMode.js'; // X-S09: before any Angular module
 import '@angular/compiler'; // JIT for the Angular page: before any other Angular module
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { build } from 'esbuild';
 import { createElement } from 'react';
 import { renderToString as renderReact } from 'react-dom/server';
@@ -15,7 +18,7 @@ import { renderToString as renderVue } from 'vue/server-renderer';
 import { App } from './apps/react.js';
 import { createApp } from './apps/vue.js';
 import { AddButton, SuspenseApp } from './apps/reactSuspense.js';
-import { enableProdMode, mergeApplicationConfig } from '@angular/core';
+import { mergeApplicationConfig } from '@angular/core';
 import { bootstrapApplication, provideClientHydration } from '@angular/platform-browser';
 import { provideServerRendering, renderApplication } from '@angular/platform-server';
 import { AddItemPage, AppShell, config as angularConfig } from './apps/angular.js';
@@ -42,11 +45,10 @@ const scripts = {
 
 // X-S09: platform-server renders the route with hydration annotations (ngh); the page
 // bootstraps with provideClientHydration().
-enableProdMode(); // as a production server runs; the page bundle defines ngDevMode=false
 const angularServerConfig = mergeApplicationConfig(angularConfig(() => Promise.resolve(AddItemPage)), { providers: [provideClientHydration(), provideServerRendering()] });
 // The Angular CLI inlines the early event contract into index.html when hydration's event
 // replay is on (the default): it records clicks made before hydration and replays them after.
-const eventContract = readFileSync(fileURLToPath(new URL(import.meta.resolve('@angular/core/event-dispatch-contract.min.js'))), 'utf8');
+const eventContract = readFileSync(createRequire(import.meta.url).resolve('@angular/core/event-dispatch-contract.min.js'), 'utf8');
 const renderAngular = (contract: boolean) => renderApplication(
   (context) => bootstrapApplication(AppShell, angularServerConfig, context),
   {
@@ -81,12 +83,16 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   const key = url.searchParams.get('key') ?? '';
   const send = (status: number, type: string, body: string) => { res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' }); res.end(body); };
   switch (url.pathname) {
-    case '/': return send(200, 'text/html', '<a href="/react">React</a> <a href="/vue">Vue</a>');
+    case '/': return send(200, 'text/html', '<a href="/react">React</a> <a href="/vue">Vue</a> <a href="/react-suspense">React + Suspense</a> <a href="/angular">Angular</a>');
     case '/react': return send(200, 'text/html', page('React SSR', 'root', renderReact(createElement(App)), '/react.js'));
     case '/vue': return send(200, 'text/html', page('Vue SSR', 'app', await renderVue(createApp()), '/vue.js'));
     // X-S08: the root hydrates at once, the button's Suspense boundary waits for /chunk.js.
     case '/react-suspense': return send(200, 'text/html', page('React SSR with Suspense', 'root', renderReact(createElement(SuspenseApp, { Button: AddButton })), '/react-suspense.js'));
-    case '/angular': return send(200, 'text/html', await renderAngular(url.searchParams.get('contract') !== '0'));
+    case '/angular': {
+      const html = await renderAngular(url.searchParams.get('contract') !== '0');
+      // renderApplication answers '' when the app was destroyed mid-render: never a page.
+      return html ? send(200, 'text/html', html) : send(500, 'text/plain', 'Angular render returned nothing');
+    }
     case '/react.js':
     case '/vue.js':
     case '/angular.js':

@@ -1,6 +1,6 @@
 /**
- * Plain Playwright against real server-rendered React and Vue pages. The button is in the
- * server's HTML, enabled and visible, before the framework has attached anything to it.
+ * Plain Playwright against real server-rendered React, Vue and Angular pages. The button is in
+ * the server's HTML, enabled and visible, before the framework has attached anything to it.
  */
 import { test, expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';

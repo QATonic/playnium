@@ -1,6 +1,9 @@
 {
   "name": "@playnium/example-frameworks",
   "private": true,
+  "engines": {
+    "node": "^22.22.3 || ^24.15.0 || >=26.0.0"
+  },
   "version": "0.0.0",
   "type": "module",
   "scripts": {

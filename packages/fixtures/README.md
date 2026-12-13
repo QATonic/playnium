@@ -166,7 +166,7 @@ elements). Checked against real Angular 22 SSR (X-S09, `examples/frameworks` `/a
 root has `__ngContext__` at once, a lazy `loadComponent` route keeps its `ngh` until its chunk
 arrives, and `gotoReady` waits for it. With the Angular CLI's early event contract (inlined
 whenever hydration replays events, the default), a click made before the route hydrates is
-recorded and replayed once it hydrates: not lost, only late. Without it (a server that does
+recorded and replayed once it hydrates and the app is stable: not lost, only late. Without it (a server that does
 not inline the contract), the click is lost, as on React and Vue. The React heuristic scans the first 200 nodes
 under the root; a page whose hydrated subtree starts deeper will fall back to `appIdle`.
 A client-rendered app (no SSR) leaves no fingerprint until it mounts. With the default

@@ -1,7 +1,8 @@
 /**
- * gotoReady on real React and Vue SSR pages (X-S06). The page loads with hydration held; a
- * plain goto has returned by then (the naive case). gotoReady must still be waiting, return
- * the framework's detector once it hydrates, and the click right after must work.
+ * gotoReady on real React, Vue and Angular SSR pages (X-S06, X-S08, X-S09). The page loads
+ * with hydration (or a lazy chunk) held; a plain goto has returned by then (the naive case).
+ * gotoReady must still be waiting, return the framework's detector once it hydrates, and the
+ * click right after must work.
  */
 import { test, expect } from '@playnium/fixtures';
 import { test as plainTest } from '@playwright/test';
@@ -33,23 +34,28 @@ for (const { path: framework, detector } of PAGES) {
   });
 }
 
-// X-S09: Angular SSR, routed page hydrating after the root, without event replay (contract=0).
-// Zoneless Angular renders after the click's task, so the count auto-waits briefly; a click
-// that reached no handler never renders, so a no-op gotoReady still fails here.
-test('angular: gotoReady returns hydrated:angular once the routed page hydrates, and the next click works', async ({ page, request, gotoReady }) => {
-  const key = randomUUID();
-  const loaded = page.waitForEvent('load');
-  let returned = false;
-  const ready = gotoReady(`/angular?key=${key}&contract=0`).finally(() => { returned = true; });
-  ready.catch(() => {});
-  await loaded;
-  await page.evaluate(() => 0);
-  expect(returned).toBe(false);
-  await request.post(`/api/release?key=${key}`);
-  expect(await ready).toBe('hydrated:angular');
-  await page.getByRole('button', { name: 'Add item' }).click();
-  await expect(page.locator('#items li')).toHaveCount(1, { timeout: 1000 });
-});
+// X-S09: Angular SSR, routed page hydrating after the root. contract=0: no event replay, so a
+// click before hydration is lost (the naive case); default: the CLI's early event contract,
+// as a CLI-built app ships. Zoneless Angular renders the list after the click's task, so the
+// handler also counts clicks on the button at once (data-clicks): read synchronously, it
+// proves the first click reached a handler, exactly once.
+for (const { name, query } of [{ name: 'without event replay', query: '&contract=0' }, { name: 'with event replay (CLI default)', query: '' }]) {
+  test(`angular ${name}: gotoReady returns hydrated:angular once the routed page hydrates, and the next click works`, async ({ page, request, gotoReady }) => {
+    const key = randomUUID();
+    const loaded = page.waitForEvent('load');
+    let returned = false;
+    const ready = gotoReady(`/angular?key=${key}${query}`).finally(() => { returned = true; });
+    ready.catch(() => {});
+    await loaded;
+    await page.evaluate(() => 0);
+    expect(returned).toBe(false);
+    await request.post(`/api/release?key=${key}`);
+    expect(await ready).toBe('hydrated:angular');
+    expect(await page.locator('[ngh]').count()).toBe(0); // the routed page has hydrated
+    await page.getByRole('button', { name: 'Add item' }).click();
+    expect(await page.locator('#add').getAttribute('data-clicks')).toBe('1'); // synchronous
+  });
+}
 
 // X-S09, the deterministic half: the route chunk is never released, so the routed page keeps
 // its ngh. The root has __ngContext__ at once: a detector that looked only at the root would
@@ -60,6 +66,7 @@ test('angular: gotoReady does not call a page whose routed component still has n
     expect(await gotoReady(`/angular?key=${key}&contract=0`, { hydrationTimeout: 1000 })).toBe('appIdle:after-hydration-timeout');
     expect(testInfo.annotations.find((a) => a.type === 'playnium:gotoReady')?.description).toContain('fingerprint: ngh');
     expect(await page.locator('app-root').evaluate((el) => (el as unknown as { __ngContext__?: unknown }).__ngContext__ !== undefined)).toBe(true);
+    expect(await page.locator('add-item-page[ngh]').count()).toBe(1); // the route is what is left
   } finally {
     await request.post(`/api/release?key=${key}`);
   }

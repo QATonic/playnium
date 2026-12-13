@@ -27,7 +27,7 @@ export default [
   // assertion would wait for the page and let a fixture that does nothing pass (CLAUDE.md,
   // "Eval harness"). Off here only; on for user suites.
   {
-    files: ['examples/flaky-demo/tests/playnium.spec.ts', 'examples/flaky-demo/tests/naive.spec.ts'],
+    files: ['examples/{flaky-demo,frameworks}/tests/{playnium,naive}.spec.ts'],
     rules: { 'playwright/prefer-web-first-assertions': 'off', 'playwright/prefer-to-have-count': 'off' },
   },
 ];

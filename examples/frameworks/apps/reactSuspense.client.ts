@@ -7,5 +7,5 @@ import { AddButton, SuspenseApp } from './reactSuspense.js';
 // bundle does, before `load`: the root is React's at once, the boundary is not.
 const key = new URLSearchParams(location.search).get('key') ?? '';
 const chunk = `/chunk.js?key=${encodeURIComponent(key)}`;
-const Button = lazy(() => import(/* @vite-ignore */ chunk).then(() => ({ default: AddButton })));
+const Button = lazy(() => import(chunk).then(() => ({ default: AddButton })));
 hydrateRoot(document.getElementById('root')!, createElement(SuspenseApp, { Button }));

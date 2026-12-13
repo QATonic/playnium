@@ -10,11 +10,17 @@ import { RouterOutlet, provideRouter, type Routes } from '@angular/router';
  */
 export const AddItemPage = Component({
   selector: 'add-item-page',
-  template: `<button id="add" (click)="add()">Add item</button>
+  template: `<button id="add" (click)="add($event)">Add item</button>
     <ul id="items">@for (item of items(); track item) {<li>{{ item }}</li>}</ul>`,
 })(class AddItemPage {
   items = signal<string[]>([]);
-  add() { this.items.update((list) => [...list, `Item ${list.length + 1}`]); }
+  add(event: Event) {
+    // Counted on the button at once: zoneless Angular renders the list after this task, and
+    // the evals read the count synchronously (a click that reached no handler leaves none).
+    const button = event.currentTarget as HTMLElement;
+    button.dataset['clicks'] = String(Number(button.dataset['clicks'] ?? 0) + 1);
+    this.items.update((list) => [...list, `Item ${list.length + 1}`]);
+  }
 }) as Type<unknown>;
 
 export const AppShell = Component({

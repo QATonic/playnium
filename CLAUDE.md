@@ -26,7 +26,8 @@ thin extension on public Playwright APIs.
 
 ## Commands
 
-pnpm 10 workspace (`packages/*`, `examples/*`) orchestrated by turbo. Node >= 20.
+pnpm 10 workspace (`packages/*`, `examples/*`) orchestrated by turbo. Node >= 20; the gate's
+`examples/frameworks` eval needs what Angular 22 needs: `^22.22.3 || ^24.15.0 || >=26`.
 
 ```bash
 pnpm install
