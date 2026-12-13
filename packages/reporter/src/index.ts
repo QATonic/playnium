@@ -8,6 +8,7 @@ import { createRedactor, type RedactOptions } from './redact.js';
 import { failureClusters, flakeScores, infraFailures, summary } from './analyze.js';
 import { isInfraFailure } from './infra.js';
 import { renderHtml } from './html.js';
+import { githubSummary, writeGithubSummary } from './githubSummary.js';
 import { attachmentRef, collectInline, inlinable, INLINE_MAX_BYTES, INLINE_TOTAL_BYTES } from './attachments.js';
 import type { AttachmentRef, RunRecord, Status, TestRecord } from './types.js';
 
@@ -227,6 +228,10 @@ export default class PlayniumReporter implements Reporter {
     });
     const reportDir = relative(this.rootDir, outDir).split(sep).join('/');
     writeFileSync(join(outDir, 'index.html'), renderHtml({ latest: run, runs, scores, clusters, passRates, infra, inline, reportDir }), 'utf8');
+    // GitHub Actions sets GITHUB_STEP_SUMMARY for every step: the block shows on the run page
+    // (M4-S05). PLAYNIUM_REPORT_URL, if you set it, links the full report.
+    const stepSummary = process.env.GITHUB_STEP_SUMMARY;
+    if (stepSummary) writeGithubSummary(stepSummary, () => githubSummary({ latest: run, runs, scores, clusters, infra, reportUrl: process.env.PLAYNIUM_REPORT_URL }));
     writeFileSync(join(outDir, 'summary.json'), JSON.stringify({ run: run.runId, totals, flakyInHistory: scores.filter((s) => s.score > 0).length, infra: infra.length, clusters: clusters.map((c) => ({ head: c.head, count: c.count })) }, null, 2));
 
     if (this.opts.stdout) {

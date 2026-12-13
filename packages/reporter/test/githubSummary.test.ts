@@ -38,8 +38,8 @@ const runs: RunRecord[] = [0, 1, 2].map((i) =>
     rec('pays with a new card', i === 2 ? 'unexpected' : 'expected', i === 2 ? TIMEOUT : undefined),
     rec('applies tax', 'expected'),
   ]),
-).reverse(); // newest first, as HistoryStore.read returns them
-const latest = runs[0]!;
+); // oldest first, as HistoryStore.read returns them
+const latest = runs.at(-1)!;
 const args = { latest, runs, scores: flakeScores(runs), clusters: failureClusters(runs), infra: infraFailures(latest), reportUrl: 'https://github.com/acme/shop/actions/runs/42' };
 
 test('the summary of the fixture run matches the reviewed snapshot', () => {
@@ -73,7 +73,11 @@ test('error text and titles cannot break the table or inject markup', () => {
   assert.equal(rows.length, 2);
   // Every row keeps its column count: an unescaped | would add a cell.
   for (const row of rows) assert.equal(row.replace(/\\\|/g, '').split('|').length - 2, 3, row);
-  assert.ok(!/<img|<b>|\]\(javascript:/.test(md.replace(/`[^`]*`/g, '')), md);
+  // The error is one code span whose fence (``) outlasts the backticks inside it: markup in it
+  // is shown, not rendered.
+  assert.ok(rows[0]!.includes('| ``Error: a \\| b `x` <img src=x onerror=alert(1)>'), rows[0]);
+  // A title is text with markdown and HTML characters escaped.
+  assert.ok(rows[1]!.includes('\\<b\\>\\|\\`\\*\\_\\[x\\]\\(y\\)'), rows[1]);
 });
 
 test('long text is clipped, so a huge error does not blow the summary', () => {

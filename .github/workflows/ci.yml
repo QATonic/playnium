@@ -37,9 +37,12 @@ jobs:
           restore-keys: |
             playnium-history-${{ github.head_ref || github.ref_name }}-
             playnium-history-${{ github.event.repository.default_branch }}-
+      # The eval's Playnium reporter adds a summary to this run's page (M4-S05); the link points
+      # at the run, where the playnium-report artifact is.
       - run: pnpm gate
         env:
           CI: true
+          PLAYNIUM_REPORT_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       # The eval again at high parallelism: a scenario that only fails on a quiet machine is a
       # flaky gate (docs/testing.md, Layer 2; X-S04). Judged by check-eval.mjs on the Playnium
       # summary like the gate's eval, with floors × 3 (M4-S10). Its report, JSON and history
