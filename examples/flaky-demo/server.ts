@@ -3,7 +3,7 @@
  * Zero dependencies so the eval harness has nothing to break.
  */
 import { createServer } from 'node:http';
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +18,23 @@ const LOGIN_DELAY_MS = 700;
 const DEMO_PASSWORD = 'demo-password';
 const logins: Record<string, number> = {};
 const attempts: Record<string, number> = {};
+
+// Two-factor scenario (M1-S04). Users named `2fa-…` must also send `code`, an RFC 6238 code
+// (SHA-1, 6 digits, 30 s) for the demo secret JBSWY3DPEHPK3PXP. The key is kept as raw bytes and
+// checked by its own HMAC code here, so the eval does not grade @playnium/fixtures' `totp`
+// with itself. One step either side is accepted, as authenticator servers do for clock skew.
+const TOTP_KEY = Buffer.from('48656c6c6f21deadbeef', 'hex'); // base32 JBSWY3DPEHPK3PXP
+const totpAt = (step: number) => {
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(step));
+  const mac = createHmac('sha1', TOTP_KEY).update(counter).digest();
+  const offset = mac[mac.length - 1]! & 0x0f;
+  return String((mac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, '0');
+};
+const validCode = (code: unknown) => {
+  const step = Math.floor(Date.now() / 30_000);
+  return typeof code === 'string' && [step - 1, step, step + 1].some((s) => totpAt(s) === code);
+};
 
 // Shared-backend scenario. Items live per tenant, chosen by the `X-Tenant` header; without
 // the header every caller lands in one shared tenant, which is how parallel workers collide.
@@ -121,11 +138,11 @@ const server = createServer((req, res) => {
       let body = '';
       req.on('data', (chunk) => { if (body.length < 10_000) body += chunk; });
       req.on('end', () => setTimeout(() => {
-        let creds: { user?: unknown; password?: unknown } = {};
+        let creds: { user?: unknown; password?: unknown; code?: unknown } = {};
         try { creds = JSON.parse(body); } catch { /* treated as bad credentials */ }
         const user = typeof creds.user === 'string' && /^[\w-]{1,64}$/.test(creds.user) ? creds.user : null;
         if (user) attempts[user] = (attempts[user] ?? 0) + 1;
-        if (!user || creds.password !== DEMO_PASSWORD) {
+        if (!user || creds.password !== DEMO_PASSWORD || (user.startsWith('2fa-') && !validCode(creds.code))) {
           res.writeHead(401, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: false }));
           return;
         }

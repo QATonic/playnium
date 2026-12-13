@@ -1,7 +1,7 @@
 /**
  * The same scenarios with Playnium fixtures. Every test here must pass.
  */
-import { test, expect, pendingRequests, appIdle, installPlaynium } from '@playnium/fixtures';
+import { test, expect, pendingRequests, appIdle, installPlaynium, totp } from '@playnium/fixtures';
 import { test as plainTest, type APIRequestContext, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
@@ -577,6 +577,32 @@ test('expires twice', async ({ page, request }) => {
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// --- TOTP (M1-S04): a two-factor account signs in through the API with a computed code.
+// The demo server checks the code with its own HMAC code and the raw key bytes.
+const DEMO_TOTP_SECRET = 'JBSWY3DPEHPK3PXP';
+
+test.describe('auth: a two-factor account signs in with totp() (M1-S04)', () => {
+  const user = `2fa-${AUTH_USER}`;
+  test.use({
+    playnium: {
+      auth: {
+        login: async ({ request }) => {
+          await request.post('/api/login', { data: { user, password: 'demo-password', code: totp(DEMO_TOTP_SECRET) } });
+        },
+      },
+    },
+  });
+
+  test('the session is signed in, and a wrong or missing code is still rejected', async ({ page, request }) => {
+    await page.goto('/dashboard');
+    await expect(page.locator('#user')).toHaveText(user);
+    // The server really checks the code: without it, or with a wrong one, it says 401.
+    expect((await request.post('/api/login', { data: { user, password: 'demo-password' } })).status()).toBe(401);
+    const wrong = totp(DEMO_TOTP_SECRET) === '000000' ? '111111' : '000000';
+    expect((await request.post('/api/login', { data: { user, password: 'demo-password', code: wrong } })).status()).toBe(401);
+  });
 });
 
 // --- workerIsolation (M1-S05): each worker gets its own tenant on the shared backend.

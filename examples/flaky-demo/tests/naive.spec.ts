@@ -73,6 +73,12 @@ test('auth: a session that expires between two tests leaves the second one signe
   expect(response?.status()).toBe(200);
 });
 
+test('auth: an API login to a two-factor account with only the password is rejected', failsWith(/expect\(received\)\.toBe\(expected\)[\s\S]*Expected: 200[\s\S]*Received: 401/), async ({ request }) => {
+  test.fail(true, 'The account needs a one-time code; plain Playwright has no way to compute one without a dependency.');
+  const response = await request.post('/api/login', { data: { user: `2fa-naive-${process.pid}`, password: 'demo-password' } });
+  expect(response.status()).toBe(200);
+});
+
 test('isolation: two workers writing to one account see each other\'s rows', failsWith(/expect\(received\)\.toEqual\(expected\)[\s\S]*"b-1"/), async ({ playwright, baseURL }) => {
   test.fail(true, 'Browser contexts are isolated; the backend is not. Both workers write to the same tenant.');
   // Two request contexts stand in for two workers. Real workers collide only when their
