@@ -3,7 +3,7 @@ id: M4-S04
 title: Attachment index — link traces and Playnium attachments from the report
 module: 4
 epic: report
-status: in-progress
+status: review
 size: S
 agent: reporter-dev
 blocked-by: []
