@@ -3,7 +3,7 @@ id: M1-S09
 title: gotoReady — Svelte/SvelteKit and Angular hydration fingerprints
 module: 1
 epic: readiness
-status: in-progress
+status: review
 size: M
 agent: fixture-author
 blocked-by: []
@@ -31,7 +31,8 @@ fingerprint exists; otherwise unchanged.
 - [x] A page with neither marker still returns `appIdle` (regression test)
   (`plain-app` evals from M1-S13, still green; unit tests: `ngh` alone and the SvelteKit global → `none`)
 - [x] README detector table updated; Limits updated (with source citations)
-- [ ] `pnpm gate` green
+- [x] `pnpm gate` green
+  (gate: fixtures 160/0, eval 85 + frameworks 6, 12 + 2 naive reasons; stress 255 + 18 passed)
 
 ## Notes
 
