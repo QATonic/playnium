@@ -231,7 +231,7 @@ export default class PlayniumReporter implements Reporter {
     // GitHub Actions sets GITHUB_STEP_SUMMARY for every step: the block shows on the run page
     // (M4-S05). PLAYNIUM_REPORT_URL, if you set it, links the full report.
     const stepSummary = process.env.GITHUB_STEP_SUMMARY;
-    if (stepSummary) writeGithubSummary(stepSummary, () => githubSummary({ latest: run, runs, scores, clusters, infra, reportUrl: process.env.PLAYNIUM_REPORT_URL }));
+    if (stepSummary) writeGithubSummary(stepSummary, () => githubSummary({ latest: run, runs, scores, clusters, infra, window: this.opts.window, reportUrl: process.env.PLAYNIUM_REPORT_URL }));
     writeFileSync(join(outDir, 'summary.json'), JSON.stringify({ run: run.runId, totals, flakyInHistory: scores.filter((s) => s.score > 0).length, infra: infra.length, clusters: clusters.map((c) => ({ head: c.head, count: c.count })) }, null, 2));
 
     if (this.opts.stdout) {

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { failureClusters, flakeScores, infraFailures } from '../src/analyze.js';
-import { githubSummary, writeGithubSummary } from '../src/githubSummary.js';
+import { githubSummary, SUMMARY_MAX_BYTES, writeGithubSummary } from '../src/githubSummary.js';
 import type { Outcome, RunRecord, TestRecord } from '../src/types.js';
 
 // M4-S05: the markdown block appended to $GITHUB_STEP_SUMMARY. The fixture below (3 runs, 3
@@ -44,7 +44,11 @@ const args = { latest, runs, scores: flakeScores(runs), clusters: failureCluster
 
 test('the summary of the fixture run matches the reviewed snapshot', () => {
   const md = githubSummary(args);
-  if (process.env.UPDATE_SNAPSHOT === '1' || !existsSync(snapshotFile)) writeFileSync(snapshotFile, md);
+  if (process.env.UPDATE_SNAPSHOT === '1' || !existsSync(snapshotFile)) {
+    writeFileSync(snapshotFile, md);
+    if (process.env.UPDATE_SNAPSHOT !== '1') assert.fail('no snapshot yet: wrote github-summary.snapshot.md, review it and run again');
+    return;
+  }
   assert.equal(md, readFileSync(snapshotFile, 'utf8').replace(/\r\n/g, '\n'));
 });
 
@@ -84,6 +88,58 @@ test('long text is clipped, so a huge error does not blow the summary', () => {
   const head = 'Error: ' + 'x'.repeat(5000);
   const md = githubSummary({ ...args, clusters: [{ signature: head, head, count: 1, tests: [], runs: ['r'] }] });
   assert.ok(Buffer.byteLength(md) <= 2048, `${Buffer.byteLength(md)} bytes`);
+});
+
+// Long but ordinary text at every clip limit: a chained locator, a long title and path.
+const longCluster = (i: number) => {
+  const head = `Error: expect(locator).toHaveText(expected) failed while checking the order summary panel ${i}`.padEnd(140, 'x');
+  const target = `getByRole('region', { name: 'Order summary' }).getByRole('row').nth(${i}).getByText('Total')`;
+  return { signature: `${head} · locator: ${target}`, head, count: 3, tests: [], runs: ['r'] };
+};
+const longFlaky = (i: number) => ({
+  id: `f${i}`, runsSeen: 20, score: 0.5 - i / 100,
+  title: `checkout ${i} applies a coupon, changes the quantity and pays with a saved card in euros`,
+  file: `tests/e2e/checkout/payments/saved-card-${i}.spec.ts`, project: 'chromium-desktop-large',
+  trend: '✓~✓✓✗✓~✓✓✓~✓✓✗✓~✓✓✓~',
+});
+
+test('3 clusters and 5 flaky tests with text at every clip limit: all rows, within 2 KB', () => {
+  const md = githubSummary({ ...args, clusters: [0, 1, 2].map(longCluster), scores: [0, 1, 2, 3, 4].map(longFlaky) });
+  assert.ok(Buffer.byteLength(md) <= SUMMARY_MAX_BYTES, `${Buffer.byteLength(md)} bytes`);
+  assert.equal((md.match(/^\| 3 \|/gm) ?? []).length, 3);
+  assert.equal((md.match(/^\| \d+% \|/gm) ?? []).length, 5);
+});
+
+test('past 2 KB, rows are dropped (flaky first) and the heading says how many are left out', () => {
+  const evil = (i: number) => '`|<>&'.repeat(60) + i;
+  const md = githubSummary({
+    ...args,
+    clusters: [0, 1, 2, 3, 4].map((i) => ({ signature: evil(i), head: evil(i), count: 2, tests: [], runs: ['r'] })),
+    scores: [0, 1, 2, 3, 4].map((i) => ({ ...longFlaky(i), title: evil(i), file: evil(i), project: evil(i) })),
+  });
+  assert.ok(Buffer.byteLength(md) <= SUMMARY_MAX_BYTES, `${Buffer.byteLength(md)} bytes`);
+  assert.match(md, /Flaky tests, last 3 runs \(top \d of 5\)/);
+});
+
+test('the trend keeps its newest runs when clipped', () => {
+  const trend = '✗'.repeat(10) + '✓'.repeat(20);
+  const md = githubSummary({ ...args, scores: [{ ...longFlaky(0), trend }] });
+  assert.ok(md.includes('`…' + '✓'.repeat(19) + '`'), md);
+});
+
+test('a title cannot become a link, a mention or an issue reference', () => {
+  const md = githubSummary({ ...args, scores: [{ ...longFlaky(0), title: 'see https://evil.example www.evil.example a@b.co @team #12' }] });
+  const row = md.split('\n').find((l) => l.startsWith('| 50% |'))!;
+  for (const raw of ['https://', 'www.', '@b', '@team', '#12']) assert.ok(!row.includes(raw), `${raw} in ${row}`);
+});
+
+test('a full window says there are older runs; a red run without clusters does not say "No failures"', () => {
+  const md = githubSummary({ ...args, window: 3 });
+  assert.match(md, /3\+ runs in history \(the last 3 analyzed\)/);
+  const red = { ...runs.at(-1)!, totals: { passed: 0, failed: 1, flaky: 0, skipped: 0 } };
+  const infraOnly = githubSummary({ latest: red, runs: [red], scores: [], clusters: [], infra: [] });
+  assert.match(infraOnly, /No failure clusters\./);
+  assert.ok(!infraOnly.includes('No failures.'));
 });
 
 test('the report link only for an http(s) URL', () => {

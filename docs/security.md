@@ -129,6 +129,9 @@ adds, removes of listeners never added, and mismatched capture flags.
 2. No outbound network calls from any package.
 3. Nothing in the init script reads request headers, bodies, cookies, or storage.
 4. Files written by Playnium: only under `.playnium/`, `playnium-report/`, or `testInfo.outputPath()`.
+   One exception (M4-S05, pending human approval): the reporter appends its job summary to
+   the file named by `GITHUB_STEP_SUMMARY`, which GitHub Actions creates and reads (rule 8);
+   the content is redacted error headlines, locators and titles, clipped and escaped.
 5. Shell commands: fixed argv only, never interpolated.
 6. New dependency = FLAG with written justification; runtime dependency in fixtures = BLOCK.
 7. Secrets are never logged, attached, or written. If a value could be a secret, it is redacted or omitted.

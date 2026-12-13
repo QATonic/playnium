@@ -6,22 +6,39 @@ import type { FailureCluster, FlakeScore, RunRecord, TestRecord } from './types.
  * The markdown block the reporter appends to `$GITHUB_STEP_SUMMARY` (M4-S05): the run's
  * totals, the top clusters and the top flaky tests, and a link to the full report when
  * `PLAYNIUM_REPORT_URL` is an http(s) URL. Every text comes from error messages and test
- * titles, so it is clipped and escaped: about 2 KB for a run with a few failures.
+ * titles, so it is clipped and escaped, and rows are dropped until the block fits in
+ * `SUMMARY_MAX_BYTES`.
  */
 const TOP = 5;
+export const SUMMARY_MAX_BYTES = 2048;
 
+// Code points, not UTF-16 units: a cut never splits an emoji into a lone surrogate.
+const flat = (s: string) => Array.from(s.replace(/\s+/g, ' ').trim());
 const clip = (s: string, n: number) => {
-  const flat = s.replace(/\s+/g, ' ').trim();
-  return flat.length <= n ? flat : flat.slice(0, n - 1) + '…';
+  const c = flat(s);
+  return c.length <= n ? c.join('') : c.slice(0, n - 1).join('') + '…';
+};
+// The end of the string: a trend runs oldest to newest, and the newest runs matter most.
+const clipEnd = (s: string, n: number) => {
+  const c = flat(s);
+  return c.length <= n ? c.join('') : '…' + c.slice(-(n - 1)).join('');
 };
 
-// Plain text: a backslash before each character markdown, a table or inline HTML would read.
-const text = (s: string, n: number) => clip(s, n).replace(/[\\`*_{}[\]()<>#+!|~&]/g, '\\$&');
+// Plain text: a backslash before each character markdown, a table or inline HTML would read,
+// and a word joiner (U+2060) that keeps GitHub from turning a URL, `www.`, an e-mail
+// address, an @mention or an #issue in a test title into a link.
+const text = (s: string, n: number) =>
+  clip(s, n)
+    .replace(/[\\`*_{}[\]()<>#+!|~&$]/g, '\\$&')
+    .replace(/:\/\//g, ':⁠//')
+    .replace(/(www)\./gi, '$1⁠.')
+    .replace(/[@#]/g, '$&⁠');
 
 // A code span whose fence is longer than any backtick run inside it, so the content cannot
 // close it. Inside a table cell `|` still splits the row unless escaped; GitHub drops the `\`.
-function code(s: string, n: number): string {
-  const t = clip(s, n).replace(/\|/g, '\\|');
+function code(t: string): string {
+  if (!t) return '';
+  t = t.replace(/\|/g, '\\|');
   const longest = Math.max(0, ...(t.match(/`+/g) ?? []).map((m) => m.length));
   const fence = '`'.repeat(longest + 1);
   const pad = t.startsWith('`') || t.endsWith('`') ? ' ' : '';
@@ -31,43 +48,63 @@ function code(s: string, n: number): string {
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const heading = (title: string, shown: number, total: number) => `#### ${title} (${total > shown ? `top ${shown} of ${total}` : total})`;
 
-export function githubSummary(args: {
+export interface GithubSummaryArgs {
   latest: RunRecord;
   runs: RunRecord[];
   scores: FlakeScore[];
   clusters: FailureCluster[];
   infra: TestRecord[];
+  /** The reporter's `window`: a full window means older runs exist that were not read. */
+  window?: number;
   reportUrl?: string;
-}): string {
+}
+
+export function githubSummary(args: GithubSummaryArgs): string {
+  const flaky = args.scores.filter((s) => s.score > 0);
+  // Drop rows, flaky first, until the block fits: a run with long titles still gets a summary.
+  let clusterRows = Math.min(TOP, args.clusters.length);
+  let flakyRows = Math.min(TOP, flaky.length);
+  for (;;) {
+    const md = render(args, flaky, clusterRows, flakyRows);
+    if (Buffer.byteLength(md) <= SUMMARY_MAX_BYTES || (clusterRows <= 1 && flakyRows <= 1)) return md;
+    if (flakyRows >= clusterRows) flakyRows--;
+    else clusterRows--;
+  }
+}
+
+function render(args: GithubSummaryArgs, flaky: FlakeScore[], clusterRows: number, flakyRows: number): string {
   const { latest, runs, clusters, infra } = args;
   const t = latest.totals;
-  const flaky = args.scores.filter((s) => s.score > 0);
   const lines: string[] = ['### Playnium', ''];
 
-  lines.push(`**${t.passed} passed · ${t.failed} failed · ${t.flaky} flaky · ${t.skipped} skipped** · ${flaky.length} flaky in history`);
+  lines.push(`**${t.passed} passed · ${t.failed} failed · ${t.flaky} flaky · ${t.skipped} skipped** · ${flaky.length} flaky in history`, '');
   const where = [
-    latest.git?.branch ? text(latest.git.branch, 60) : '',
-    latest.git?.sha ? `${latest.git?.branch ? '@ ' : ''}${code(latest.git.sha.slice(0, 8), 8)}` : '',
+    latest.git?.branch ? code(clip(latest.git.branch, 40)) : '',
+    latest.git?.sha ? `${latest.git?.branch ? '@ ' : ''}${code(latest.git.sha.slice(0, 8))}` : '',
   ].filter(Boolean).join(' ');
-  lines.push(`${where ? `${where} · ` : ''}${plural(runs.length, 'run')} in history`);
+  // Same wording as the stdout line: a full window means there are older runs it did not read.
+  const history = args.window !== undefined && runs.length >= args.window
+    ? `${runs.length}+ runs in history (the last ${runs.length} analyzed)`
+    : `${plural(runs.length, 'run')} in history`;
+  lines.push(`${where ? `${where} · ` : ''}${history}`);
   if (infra.length) lines.push('', `${plural(infra.length, 'infrastructure failure')}, left out of scores and clusters.`);
 
   lines.push('');
-  if (clusters.length === 0) lines.push('No failures.');
+  if (clusters.length === 0) lines.push(t.failed === 0 ? 'No failures.' : 'No failure clusters.');
   else {
-    lines.push(heading('Failure clusters', Math.min(TOP, clusters.length), clusters.length), '', '| failures | error | locator |', '|---:|---|---|');
-    for (const c of clusters.slice(0, TOP)) {
+    lines.push(heading('Failure clusters', clusterRows, clusters.length), '', '| failures | error | locator |', '|---:|---|---|');
+    for (const c of clusters.slice(0, clusterRows)) {
       const target = signatureTarget(c.signature);
-      lines.push(`| ${c.count} | ${code(c.head, 120)} | ${target === null ? '' : code(target, 80)} |`);
+      lines.push(`| ${c.count} | ${code(clip(c.head, 100))} | ${target === null ? '' : code(clip(target, 60))} |`);
     }
   }
 
   lines.push('');
   if (flaky.length === 0) lines.push(`No flaky tests in the last ${plural(runs.length, 'run')}.`);
   else {
-    lines.push(heading(`Flaky tests, last ${plural(runs.length, 'run')}`, Math.min(TOP, flaky.length), flaky.length), '', '| score | test | trend |', '|---:|---|---|');
-    for (const s of flaky.slice(0, TOP)) {
-      lines.push(`| ${Math.round(s.score * 100)}% | ${text(s.title, 80)} <sub>${text(s.file, 60)} · ${text(s.project, 30)}</sub> | ${code(s.trend, 20)} |`);
+    lines.push(heading(`Flaky tests, last ${plural(runs.length, 'run')}`, flakyRows, flaky.length), '', '| score | test | trend |', '|---:|---|---|');
+    for (const s of flaky.slice(0, flakyRows)) {
+      lines.push(`| ${Math.round(s.score * 100)}% | ${text(s.title, 60)} <sub>${text(s.file, 40)} · ${text(s.project, 20)}</sub> | ${code(clipEnd(s.trend, 20))} |`);
     }
   }
 

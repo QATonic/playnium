@@ -242,7 +242,9 @@ On GitHub Actions the reporter also writes a short summary to the run page (the 
 `$GITHUB_STEP_SUMMARY`, which Actions sets for every step): the run's totals, the five
 largest failure clusters with their locator, the five flakiest tests with their trend, and
 a link to the full report when you set `PLAYNIUM_REPORT_URL`. Nothing to switch on. A
-summary that cannot be written is one warning; the run's result does not change.
+summary that cannot be written is one warning; the run's result does not change. To leave
+it out, clear the variable for the command: `GITHUB_STEP_SUMMARY= npx playwright test`
+(Actions does not let a step's `env:` override it).
 
 The report itself is a file, so link to where your workflow keeps it. With
 `actions/upload-artifact`, the run page lists the artifact:
@@ -253,8 +255,10 @@ The report itself is a file, so link to where your workflow keeps it. With
     PLAYNIUM_REPORT_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 ```
 
-Error text and test titles are escaped and clipped (about 2 KB for a run with a few
-failures); the error text is the redacted headline, as in `summary.json`. Only `http://` and
+Error text and test titles are escaped and clipped, and the block stays within 2 KB: rows
+are left out (flaky tests first) until it fits, and each heading says how many were. The
+error text is the redacted headline, as in `summary.json`; titles cannot become links or
+@mentions. Only `http://` and
 `https://` URLs become a link. Each Playwright run in a step adds its own block, so a step
 that runs Playwright twice shows two.
 

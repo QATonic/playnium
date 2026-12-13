@@ -53,7 +53,8 @@ Paste the table into the PR when a story touches `initScript.ts`, `safeClick.ts`
 - `gotoReady`'s React detector scans up to 200 nodes once per navigation (~0.3 ms).
 - The strict-mode explainer re-resolves each candidate locator on failure only.
 - M4-S05 builds the GitHub job summary in `onEnd`, once per run, from the already computed
-  scores and clusters: a few string operations on at most 10 rows, no file reads.
+  scores and clusters: string operations on at most 10 rows, no file reads. Manual bench:
+  66 µs per call for 20 clusters and 50 flaky tests, rendered up to a few times to fit 2 KB.
 - M4-S04 records attachment references for failing attempts only and reads inline bodies in
   `onEnd`. Manual bench, Windows 11, 5,000 synthetic results with 3 attachments each, 500
   failing, median of 9: P-2 `onTestEnd` 7.9–8.9 µs per test (was 6.1); P-3 `renderHtml`

@@ -45,3 +45,10 @@ top 5 flaky, link text for the uploaded report artifact if `PLAYNIUM_REPORT_URL`
   code spans with a fence longer than any backtick run inside) and clipped.
 - The README screenshot needs a real CI run with this code: it is taken from the batch PR's
   run and added before the PR is approved.
+- Cold review (fixed): the block now stays within 2 KB by dropping rows (flaky first; the
+  heading says how many), since long titles at the clip limits reached 2.4 KB; the trend keeps
+  its newest runs; titles cannot autolink or @mention (U+2060); a missing snapshot fails;
+  "No failure clusters." when only infra failures; "N+ runs" with a full window; the branch
+  is a code span on its own line.
+- `docs/security.md` rule 4 gains an exception for `$GITHUB_STEP_SUMMARY`, flagged in the PR
+  for human approval (the Scope requires the write; the rule did not allow it).
