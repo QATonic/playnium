@@ -33,6 +33,14 @@ test('busy-network: networkidle never settles', failsWith(/page\.goto: Timeout \
   await expect(page.locator('#status')).toHaveText('loaded');
 });
 
+test('busy-network: a networkidle timeout does not say what held it open', failsWith(/expect\(received\)\.toMatch\(expected\)[\s\S]*Expected pattern: \/open streams/), async ({ page }) => {
+  test.fail(true, 'Playwright reports the timeout, not the SSE stream that kept the network busy.');
+  await page.goto('/busy-network');
+  await expect(page.locator('#status')).toHaveText('loaded');
+  const error = await page.waitForLoadState('networkidle', { timeout: 500 }).then(() => null, (e: Error) => e);
+  expect(error?.message ?? '').toMatch(/open streams/);
+});
+
 test('auth: three tests that sign in through the UI pay for three logins', failsWith(/expect\(received\)\.toBeLessThan\(expected\)/), async ({ browser }) => {
   test.fail(true, 'Each test starts signed out, so each one waits for the 700 ms sign-in again.');
   const LOGIN_MS = 700; // fixed delay of /api/login in server.ts

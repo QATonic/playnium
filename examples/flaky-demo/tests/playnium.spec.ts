@@ -1,8 +1,8 @@
 /**
  * The same scenarios with Playnium fixtures. Every test here must pass.
  */
-import { test, expect, pendingRequests, appIdle, installPlaynium, totp } from '@playnium/fixtures';
-import { test as plainTest, type APIRequestContext, type Page } from '@playwright/test';
+import { test, expect, pendingRequests, appIdle, installPlaynium, totp, idleDiagnostics } from '@playnium/fixtures';
+import { test as plainTest, errors, type APIRequestContext, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -141,6 +141,32 @@ test('busy-network: appIdle settles despite SSE and polling', async ({ page, app
   // The data lands ~800 ms after load; a read right after `goto` sees `loading…`.
   expect(await page.locator('#status').textContent()).toBe('loaded');
   expect(await page.locator('#rows li').count()).toBe(3);
+});
+
+// M1-S08: when appIdle times out, its error says what held the page open. A 10 s quiet
+// window can never fit in a 500 ms timeout, so the timeout is certain, not timed.
+test('busy-network: an appIdle timeout names the open stream and the ignored poll (M1-S08)', async ({ page, appIdle }) => {
+  await page.goto('/busy-network');
+  await expect(page.locator('#status')).toHaveText('loaded'); // the stream opened during load
+  const error = await appIdle({ timeout: 500, quietMs: 10_000 }).then(() => null, (e: Error) => e);
+  expect(error).toBeInstanceOf(errors.TimeoutError); // still Playwright's error, with more in it
+  expect(error!.message).toMatch(/open streams[^\n]*EventSource \/events/);
+  expect(error!.message).toMatch(/ignored[^\n]*\/api\/heartbeat/);
+  expect(error!.message).toMatch(/pending fetch\/XHR: none/);
+});
+
+test('busy-network: idleDiagnostics(page) returns the same picture as data (M1-S08)', async ({ page, appIdle }) => {
+  await page.goto('/busy-network');
+  await appIdle({ timeout: 5000 }); // also applies the suite's ignore patterns to the page
+  const d = await idleDiagnostics(page);
+  expect(d).not.toBeNull();
+  expect(d!.streams).toEqual([{ kind: 'EventSource', url: '/events' }]);
+  expect(d!.pending).toEqual([]);
+  expect(d!.ignore).toEqual(['/api/heartbeat']);
+  expect(typeof d!.mutations).toBe('number');
+  // A page without Playnium's instrumentation has nothing to report.
+  await page.goto('about:blank');
+  expect(await idleDiagnostics(page)).toBeNull();
 });
 
 // M1-S14: `playnium` is one object option, and Playwright replaces option objects instead of
