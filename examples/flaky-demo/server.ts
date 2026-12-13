@@ -3,6 +3,7 @@
  * Zero dependencies so the eval harness has nothing to break.
  */
 import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -47,7 +48,14 @@ const releaseBundle = (key: string, send: () => void) => {
 // Double-submit scenario: orders placed per key, by beacon.
 const orders: Record<string, number> = Object.create(null);
 
-const sessionUser = (cookie: string | undefined) => /(?:^|;\s*)session=([\w-]+)/.exec(cookie ?? '')?.[1];
+// Session-expiry scenario (M1-S02). A session is a server-side token, so the server can end
+// it: POST /api/_expire?user=U ends every session of U, as a token timeout would. Scoped to one
+// user, not all sessions, so parallel workers (each with its own user) never expire each other.
+const sessions = new Map<string, string>(); // token -> user
+const sessionUser = (cookie: string | undefined) => {
+  const token = /(?:^|;\s*)session=([\w-]+)/.exec(cookie ?? '')?.[1];
+  return token === undefined ? undefined : sessions.get(token);
+};
 
 const server = createServer((req, res) => {
   const url = new URL(req.url ?? '/', `http://localhost:${PORT}`);
@@ -122,10 +130,26 @@ const server = createServer((req, res) => {
           return;
         }
         logins[user] = (logins[user] ?? 0) + 1;
-        res.writeHead(200, { 'content-type': 'application/json', 'set-cookie': `session=${user}; Path=/; HttpOnly; SameSite=Lax` });
+        const token = randomUUID();
+        sessions.set(token, user);
+        res.writeHead(200, { 'content-type': 'application/json', 'set-cookie': `session=${token}; Path=/; HttpOnly; SameSite=Lax` });
         res.end(JSON.stringify({ ok: true }));
       }, LOGIN_DELAY_MS));
       return;
+    }
+    // Ends every session of one user (M1-S02): the next request with their cookie is signed out.
+    case '/api/_expire': {
+      if (req.method !== 'POST') { res.writeHead(405); res.end(); return; }
+      const user = url.searchParams.get('user');
+      let expired = 0;
+      for (const [token, owner] of sessions) if (owner === user) { sessions.delete(token); expired++; }
+      return json({ user, expired });
+    }
+    // Signed-out visitors are redirected to the sign-in page, as many apps do instead of a 401.
+    case '/account': {
+      const user = sessionUser(req.headers.cookie);
+      if (!user) { res.writeHead(302, { location: '/login?next=%2Faccount' }); res.end(); return; }
+      return html(page('dashboard.html').replace('{{user}}', user).replaceAll('Dashboard', 'Account'));
     }
     // Login calls per user since the server started: successful ones, and all of them.
     case '/api/_stats': return json({ logins, attempts, created, cleaned });

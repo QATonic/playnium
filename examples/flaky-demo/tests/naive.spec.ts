@@ -52,6 +52,27 @@ test('auth: three tests that sign in through the UI pay for three logins', fails
   expect(Date.now() - started).toBeLessThan(3 * LOGIN_MS);
 });
 
+test('auth: a session that expires between two tests leaves the second one signed out', failsWith(/expect\(received\)\.toBe\(expected\)[\s\S]*Expected: 200[\s\S]*Received: 401/), async ({ browser, playwright, baseURL }) => {
+  test.fail(true, 'The suite signs in once and reuses the session; nothing signs in again when the server ends it.');
+  const user = `naive-expiry-${process.pid}-${Date.now()}`;
+  const api = await playwright.request.newContext({ baseURL });
+  await api.post('/api/login', { data: { user, password: 'demo-password' } });
+  const session = await api.storageState();
+  // Two contexts with the stored session stand in for two tests in one worker.
+  const first = await browser.newContext({ storageState: session });
+  const firstPage = await first.newPage();
+  await firstPage.goto('/dashboard');
+  await expect(firstPage.locator('#user')).toHaveText(user);
+  await first.close();
+  // Between the tests the server ends the session, as a token timeout does on a long CI run.
+  await api.post(`/api/_expire?user=${user}`);
+  await api.dispose();
+  const second = await browser.newContext({ storageState: session });
+  const response = await (await second.newPage()).goto('/dashboard');
+  await second.close();
+  expect(response?.status()).toBe(200);
+});
+
 test('isolation: two workers writing to one account see each other\'s rows', failsWith(/expect\(received\)\.toEqual\(expected\)[\s\S]*"b-1"/), async ({ playwright, baseURL }) => {
   test.fail(true, 'Browser contexts are isolated; the backend is not. Both workers write to the same tenant.');
   // Two request contexts stand in for two workers. Real workers collide only when their

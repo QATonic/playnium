@@ -489,6 +489,79 @@ test.describe('auth: a rejected login', () => {
   });
 });
 
+// --- Session expiry (M1-S02): the server ends the session mid-suite; Playnium signs in again
+// once and reloads the page the test asked for. Each describe has its own user, so the
+// expiry (per user on the demo server) never reaches another worker.
+const signInAs = (user: string) => async ({ request }: { request: APIRequestContext }) => {
+  await request.post('/api/login', { data: { user, password: 'demo-password' } });
+};
+
+test.describe('auth: a session that expires between two tests (M1-S02)', () => {
+  test.describe.configure({ mode: 'serial' });
+  const user = `${AUTH_USER}-expiry`;
+  test.use({ playnium: { auth: { login: signInAs(user) } } });
+
+  test('test 1 of 2 is signed in; then the server ends the session', async ({ page, request }) => {
+    await page.goto('/dashboard');
+    await expect(page.locator('#user')).toHaveText(user);
+    expect(await loginCount(request, user)).toBe(1);
+    const ended = (await (await request.post(`/api/_expire?user=${user}`)).json()) as { expired: number };
+    expect(ended.expired).toBeGreaterThan(0);
+  });
+
+  test('test 2 of 2 signs in again once and gets the page it asked for', async ({ page, request }, testInfo) => {
+    const response = await page.goto('/dashboard');
+    // The test's own goto saw the expired session; the reload after the new login is what
+    // its next (auto-waiting) assertion sees.
+    expect(response?.status()).toBe(401);
+    await expect(page.locator('#user')).toHaveText(user);
+    expect(await loginCount(request, user)).toBe(2);
+    expect(testInfo.annotations.find((a) => a.type === 'playnium:auth')?.description).toContain('GET /dashboard → 401');
+  });
+});
+
+test.describe('auth: an expired session that redirects to the sign-in page (M1-S02)', () => {
+  const user = `${AUTH_USER}-redirect`;
+  test.use({ playnium: { auth: { login: signInAs(user), expiry: { loginUrlPattern: /\/login(?:\?|$)/ } } } });
+
+  test('loginUrlPattern: signs in again and reloads the page the redirect came from', async ({ page, request }) => {
+    await page.goto('/account');
+    await expect(page.locator('#user')).toHaveText(user);
+    await request.post(`/api/_expire?user=${user}`);
+    await page.goto('/account'); // 302 to /login?next=%2Faccount
+    await expect(page.locator('h1')).toHaveText('Account');
+    await expect(page.locator('#user')).toHaveText(user);
+    expect(new URL(page.url()).pathname).toBe('/account');
+    expect(await loginCount(request, user)).toBe(2);
+  });
+});
+
+test('auth: a second expiry in the same test fails it with a clear message (M1-S02)', async ({ baseURL, request }, testInfo) => {
+  test.setTimeout(300_000); // longer than nestedRun's 240 s child timeout, so its output is never lost
+  const user = `${AUTH_USER}-twice`;
+  const { code, output, dir } = await nestedRun(testInfo, baseURL, `
+import { test, expect } from '@playnium/fixtures';
+test.use({ playnium: { auth: { login: async ({ request }) => { await request.post('/api/login', { data: { user: '${user}', password: 'demo-password' } }); } } } });
+test('expires twice', async ({ page, request }) => {
+  await page.goto('/dashboard');
+  await request.post('/api/_expire?user=${user}');
+  await page.goto('/dashboard');
+  await expect(page.locator('#user')).toHaveText('${user}');
+  await request.post('/api/_expire?user=${user}');
+  await page.goto('/dashboard');
+  await expect(page.locator('h1')).toHaveText('Not signed in');
+});
+`);
+  try {
+    expect(code, output).toBe(1);
+    expect(output).toContain('[playnium] auth: the session for role "default" expired again (GET /dashboard → 401)');
+    // One login, one re-login; the second expiry signs nobody in.
+    expect(await loginCount(request, user)).toBe(2);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // --- workerIsolation (M1-S05): each worker gets its own tenant on the shared backend.
 
 type Stats = { created: Record<string, number>; cleaned: Record<string, number> };
