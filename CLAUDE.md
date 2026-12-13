@@ -148,6 +148,8 @@ the last `window` runs, and passes them through pure functions:
   failures by signature.
 - `html.ts` — single-file report; also writes `summary.json`. Failed tests list their
   attachments (`attachments.ts`): links relative to the report, Playnium markdown inline.
+- `githubSummary.ts` — when `GITHUB_STEP_SUMMARY` is set, appends a markdown summary for the
+  run page. Nested Playwright runs in tests and evals delete that variable.
 
 Outcomes use Playwright's `test.outcome()`: an expected failure (`test.fail()`) counts as
 **passed** and is never clustered; a `test.fail()` that passes is an unexpected failure.

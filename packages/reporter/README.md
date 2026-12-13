@@ -236,6 +236,28 @@ Each history line carries `schema` (the line format, 1 today). A reporter reads 
 schema and the older one. It skips lines written by a newer `@playnium/reporter`, and says
 how many it met, so a cache shared across a version change never misreads history.
 
+## GitHub Actions job summary
+
+On GitHub Actions the reporter also writes a short summary to the run page (the file in
+`$GITHUB_STEP_SUMMARY`, which Actions sets for every step): the run's totals, the five
+largest failure clusters with their locator, the five flakiest tests with their trend, and
+a link to the full report when you set `PLAYNIUM_REPORT_URL`. Nothing to switch on. A
+summary that cannot be written is one warning; the run's result does not change.
+
+The report itself is a file, so link to where your workflow keeps it. With
+`actions/upload-artifact`, the run page lists the artifact:
+
+```yaml
+- run: npx playwright test
+  env:
+    PLAYNIUM_REPORT_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+```
+
+Error text and test titles are escaped and clipped (about 2 KB for a run with a few
+failures); the error text is the redacted headline, as in `summary.json`. Only `http://` and
+`https://` URLs become a link. Each Playwright run in a step adds its own block, so a step
+that runs Playwright twice shows two.
+
 ## Limits
 
 - **History in CI needs your cache** ([recipes](#history-in-ci)). Two jobs that run at the
