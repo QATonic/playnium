@@ -72,6 +72,15 @@ export interface WorkerSessionArgs {
 // Module state lives as long as the worker process, which is exactly "once per worker".
 // Keyed by the login function first: two suites with different logins must not share a session.
 const sessions = new WeakMap<AuthOptions['login'], Map<string, Promise<StorageState>>>();
+// Every storage state a login produced. The `context` fixture checks its `storageState`
+// against this without running `login`, so a test that sets its own `storageState` with
+// test.use() never triggers one (M1-S01's opt-out).
+const issued = new WeakSet<object>();
+
+/** True if this storage state came from a Playnium login in this worker. */
+export function isWorkerSession(state: unknown): state is StorageState {
+  return typeof state === 'object' && state !== null && issued.has(state);
+}
 
 /**
  * The signed-in storage state for this worker, running `login` on first use. A failed
@@ -126,5 +135,6 @@ async function signIn(args: WorkerSessionArgs): Promise<StorageState> {
   // The session stays in memory only (M1-S16, docs/security.md T-5). Nothing reads a
   // session file yet, so writing one would leave live cookies on disk for no behavior.
   // `writeSessionFile` comes back with the story that adds a reader (M1-S02/S03).
+  issued.add(state);
   return state;
 }

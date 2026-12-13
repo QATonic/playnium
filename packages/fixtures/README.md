@@ -269,22 +269,30 @@ How it behaves:
   tests (`trace.zip`) do contain the session cookies, so treat them as secrets. A
   `.playnium/auth/` folder left by a pre-release build held live cookies: delete it.
 
-When the session expires mid-suite (M1-S02): a page navigation that still carried the
-session's cookie and got one of `expiry.statuses`, or was redirected to
-`expiry.loginUrlPattern`, means the server has ended the session. Playnium then:
+When the session expires mid-suite (M1-S02): a page navigation whose request carried every
+session cookie (as the login set them) and got one of `expiry.statuses`, or was redirected
+to `expiry.loginUrlPattern`, means the server has ended the session. Playnium then:
 
 1. runs `login` once more, and that becomes the worker's session for later tests;
 2. puts its cookies into the live context (`context.addCookies`);
-3. repeats the navigation, if the page is still where the expired one left it, so the
-   test's next auto-waiting step sees the signed-in page. The test's own `goto` already
-   returned the 401 response: assert on the page, not on that status.
+3. repeats the navigation if it started as a GET and the page is still where the expired
+   one left it, so the test's next auto-waiting step sees the signed-in page. The test's own
+   `goto` already returned the 401 response: assert on the page, not on that status. A form
+   POST is never repeated.
 
-It signs in again at most once per test. If the new session works and then expires again
-in the same test, the test fails with `[playnium] auth: the session for role "default"
-expired again (GET /dashboard → 401) …`. If the very first navigation with the new session
-gets the same kind of answer, that is the app's answer (a 403 the test expects), so
-Playnium stops watching for that test and the test carries on. Each step is a
-`playnium:auth` annotation on the test, with method and path only (no query string).
+It signs in again at most once per test. After that, only navigations that carry the new
+session are judged, page by page (URL path):
+
+- a page the new session loaded, then answered as signed out: the session expired again,
+  and the test fails with `[playnium] auth: the session for role "default" expired again
+  (GET /dashboard → 401) …`;
+- a page the new session never loaded that answers as signed out (the 403 page the test
+  expects, or the page that expired first, still 403): that is the app's answer, not an
+  expiry. The test carries on.
+
+Requests sent before the re-login are not judged. Each step is a `playnium:auth`
+annotation on the test, with method and path only (no query string). A test that sets its
+own `storageState` with `test.use()` is not watched, and no `login` runs for it.
 
 Limits:
 
@@ -297,12 +305,19 @@ Limits:
 - Expiry is seen on page navigations only. An app that answers an expired session in
   `fetch`/XHR and shows its own message (or swallows the 401) is not detected; if it then
   redirects to its sign-in page, set `expiry.loginUrlPattern`.
-- A test that expects a 401 or 403 on a page while signed in costs one extra login, the
-  proof that it is not an expiry. Set `expiry: { statuses: [401] }` (or `[]`) for suites
-  with many such tests.
-- A sign-out that ends the session on the server but leaves the cookie, then redirects to
-  `loginUrlPattern`, looks like an expiry: the test is signed in again. A sign-out that
-  clears the cookie is not.
+- The first 401 or 403 a signed-in test meets costs one extra login, the proof that it is
+  not an expiry. Set `expiry: { statuses: [401] }` (or `[]`) for suites with many such tests.
+- A sign-out that ends the session on the server but leaves every session cookie in place,
+  then answers 401 or redirects to `loginUrlPattern`, looks like an expiry: the test is
+  signed in again. A sign-out that clears any of the session cookies is not.
+- An app that rotates its session cookie (a new value on each response): before the
+  re-login, expiry is still seen (cookie names are checked); after it, a second expiry is
+  not, so the test is never failed for it.
+- Playnium's reload is skipped if the page has started another navigation that Playwright
+  has seen. A navigation the page starts in the same instant as the reload (a link the test
+  clicks just then) can be replaced by it.
+- Path-only descriptions can still hold an id or a token that lives in the path
+  (`/reset/<token>`); they appear in annotations and in the second-expiry error.
 - Only cookies are put back into the live context; a session in `localStorage` (a storage
   state you return) applies from the next test.
 - Only for contexts that start from the worker's session (Playwright's `context`, and

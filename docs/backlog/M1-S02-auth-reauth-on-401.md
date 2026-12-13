@@ -45,16 +45,23 @@ Refresh-token flows; multi-role switching mid-test.
 
 ## Notes
 
+- `/api/_expire?user=U` ends one user's sessions, not all (the AC says all): parallel
+  workers each have their own user and must not expire each other. Flagged for human OK.
 - No reader for cross-worker reuse was added, so nothing is written (the renewed session
   stays in memory); `docs/security.md` gains T-5a for the cookie-header check.
-- Only a navigation that still carried the session's cookie counts, so a test that starts
-  signed out, or a sign-out that clears the cookie, is never "expired".
-- A 403 the test expects is not an expiry: when the first navigation with the new session
-  gets the same kind of answer, Playnium stops watching for that test instead of failing
-  it (eval: `/forbidden`). The cost is one extra login; README Limits says how to avoid it.
-- The retry is a `page.goto` Playnium starts and does not await; the test's `goto` already
-  returned the 401, and its next auto-waiting step sees the reloaded page. It is skipped if
-  the page has navigated since. A `page.route` design that would make the test's own `goto`
-  return 200 was not used: routing every request disables the HTTP cache.
+- Only a navigation whose request carried every applicable session cookie counts, so a test
+  that starts signed out, or a sign-out that clears one session cookie, is never "expired".
+- After the re-login, signed-out answers are judged per path: a page the new session had
+  loaded fails the test (second expiry); any other is the app's answer (a 403 the test
+  expects), annotated and not failed. Requests sent with the old cookies are not judged.
+- The retry is a GET only (the first request's method) and a `page.goto` Playnium does not
+  await; skipped if the page has navigated since. A `page.route` design that would make the
+  test's own `goto` return 200 was not used: routing every request disables the HTTP cache.
+- Opt-out (`test.use({ storageState })`) is decided by object identity against the states
+  Playnium's logins produced, so no `login` runs for such a test.
+- Cold review (fixed): an authorization test failing as "expired again", a cookie-clearing
+  sign-out read as an expiry, a POST repeated as a GET, opt-out tests running `login`, and
+  the jar-vs-request race. The state machine now has unit tests with fake Playwright objects
+  (`test/authExpiry.test.ts`). With the watcher made a no-op, the 4 behavior evals fail.
 - `AuthExpiryOptions` is not exported by name (it is `AuthOptions['expiry']`): adding an
   exported type is a human decision.

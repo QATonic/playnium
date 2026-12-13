@@ -50,9 +50,9 @@ ids, key-like query params, URL credentials), custom patterns, documented as bes
 Test titles, file paths and branch names are not redacted. **D-2: no partner data is accepted before
 M4-S06 ships.**
 
-**T-5a Auth session on expiry (M1-S02).** Re-login reads the context's cookies for
-the navigated URL in Node (`context.cookies(url)`, never in the page) to check that the
-session was there; values are compared, never logged. Annotations hold method and
+**T-5a Auth session on expiry (M1-S02).** Re-login reads the `cookie` header of the
+page's own navigation requests in Node (`request.allHeaders()`, never in the page) to check
+that the request carried the session; values are compared, never logged. Annotations hold method and
 path only. The renewed session stays in memory, like the first one: nothing is written.
 
 **T-5 Auth session at rest.** `authProvider` (M1-S01) holds a `storageState` with live

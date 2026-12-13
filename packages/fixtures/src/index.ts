@@ -3,7 +3,7 @@ import { PLAYNIUM_INIT_SCRIPT } from './initScript.js';
 import { appIdle, pendingRequests, type AppIdleOptions } from './appIdle.js';
 import { gotoReady, type GotoReadyOptions } from './gotoReady.js';
 import { safeClick, type SafeClickOptions, type SafeClickResult } from './safeClick.js';
-import { DEFAULT_ROLE, renewWorkerSession, workerSession, type AuthOptions, type WorkerSessionArgs } from './auth.js';
+import { DEFAULT_ROLE, isWorkerSession, renewWorkerSession, workerSession, type AuthOptions, type WorkerSessionArgs } from './auth.js';
 import { watchSessionExpiry } from './authExpiry.js';
 import { createIsolation, runId, type Isolation, type IsolationOptions } from './isolation.js';
 import { dirname, join } from 'node:path';
@@ -119,17 +119,14 @@ export const test = base.extend<PlayniumFixtures, PlayniumWorkerFixtures>({
     const playnium = resolvePlayniumOptions(raw, testInfo);
     await context.addInitScript(PLAYNIUM_INIT_SCRIPT);
     ours.add(context);
-    // Re-login on expiry (M1-S02) only for a context that starts from the worker's session:
-    // a test that set its own storageState with test.use() keeps it untouched.
+    // Re-login on expiry (M1-S02) only for a context that starts from a Playnium session. A
+    // test that set its own storageState with test.use() keeps it untouched, and no login runs.
     let expiry: ReturnType<typeof watchSessionExpiry> | undefined;
-    if (playnium.auth?.login) {
+    if (playnium.auth?.login && isWorkerSession(storageState)) {
       const args = sessionArgs(playnium.auth, playwright, baseURL, ignoreHTTPSErrors, testInfo);
-      const session = await workerSession(args);
-      if (storageState === session) {
-        expiry = watchSessionExpiry(context, {
-          session, renew: () => renewWorkerSession(args), expiry: playnium.auth.expiry, role: DEFAULT_ROLE, testInfo,
-        });
-      }
+      expiry = watchSessionExpiry(context, {
+        session: storageState, renew: () => renewWorkerSession(args), expiry: playnium.auth.expiry, role: DEFAULT_ROLE, testInfo,
+      });
     }
     await use(context);
     const failure = await expiry?.stop();

@@ -543,13 +543,26 @@ test.describe('auth: a 403 the test expects is not an expiry (M1-S02)', () => {
   const user = `${AUTH_USER}-forbidden`;
   test.use({ playnium: { auth: { login: signInAs(user) } } });
 
-  test('one extra login proves it, then Playnium stops watching and the test passes', async ({ page, request }, testInfo) => {
+  test('one extra login proves it is the app\'s answer, and the test passes', async ({ page, request }, testInfo) => {
     const before = await loginCount(request, user); // the session exists: setup signed in
+    const auth = (text: string) => () => testInfo.annotations.some((a) => a.type === 'playnium:auth' && a.description?.includes(text));
+    expect((await page.goto('/forbidden'))?.status()).toBe(403);
+    await expect.poll(auth('signed in again')).toBe(true);
+    // With the new session the page still says 403 (Playnium's reload, or this goto).
     expect((await page.goto('/forbidden'))?.status()).toBe(403);
     await expect(page.locator('h1')).toHaveText('Forbidden');
-    expect((await page.goto('/forbidden'))?.status()).toBe(403);
-    await expect.poll(() => testInfo.annotations.some((a) => a.type === 'playnium:auth' && a.description?.includes('not an expiry'))).toBe(true);
+    await expect.poll(auth('not an expiry')).toBe(true);
     expect(await loginCount(request, user)).toBe(before + 1);
+  });
+});
+
+test.describe('auth: a test that sets its own storageState never runs login (M1-S02 review)', () => {
+  test.use({
+    playnium: { auth: { login: async () => { throw new Error('this login must not run'); } } },
+    storageState: { cookies: [], origins: [] },
+  });
+  test('a signed-out test passes even though login would throw', async ({ page }) => {
+    expect((await page.goto('/dashboard'))?.status()).toBe(401);
   });
 });
 

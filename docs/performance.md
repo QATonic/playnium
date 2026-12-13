@@ -52,6 +52,9 @@ Paste the table into the PR when a story touches `initScript.ts`, `safeClick.ts`
 
 - `gotoReady`'s React detector scans up to 200 nodes once per navigation (~0.3 ms).
 - The strict-mode explainer re-resolves each candidate locator on failure only.
+- M1-S02 adds `request`/`response` listeners to contexts that start from a `playnium.auth`
+  session: Playwright then delivers an event per request; only main-frame navigations do
+  more (one `allHeaders()` read each). Contexts without `auth` are unchanged.
 - M4-S05 builds the GitHub job summary in `onEnd`, once per run, from the already computed
   scores and clusters: string operations on at most 10 rows, no file reads. Manual bench:
   66 µs per call for 20 clusters and 50 flaky tests, rendered up to a few times to fit 2 KB.
