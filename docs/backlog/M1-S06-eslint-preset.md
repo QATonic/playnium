@@ -3,7 +3,7 @@ id: M1-S06
 title: ESLint preset — Playnium rules on top of eslint-plugin-playwright
 module: 1
 epic: hygiene
-status: in-progress
+status: review
 size: S
 agent: fixture-author
 blocked-by: []
@@ -29,7 +29,8 @@ plus a custom rule `playnium/no-playwright-internals` banning `playwright-core/l
 - [x] Custom rule has fixture tests: one file that imports internals → error; one clean file → no error
 - [x] `peerDependencies`: `eslint >=9`, `eslint-plugin-playwright >=2`; no runtime deps
 - [x] README: install snippet, rule table with rationale per rule
-- [ ] `pnpm gate` green
+- [x] `pnpm gate` green
+  (gate: eslint-config 10/0, lint 0 errors; eval 85 + frameworks 6; stress 255 + 18 passed)
 
 ## Notes
 

@@ -22,6 +22,30 @@ methods, tracks created promises, and at test end attaches a warning listing any
 pending (with the call site from `new Error().stack`). Warn by default; `strict: true`
 fails the test.
 
+## Decision needed
+
+Checked first: Playwright 1.63 has no unawaited-call warning of its own. Three points of the
+Scope touch the public API or a rule, so a human picks before implementation:
+
+1. **No `auto` fixture.** An auto fixture that wraps `page` creates a page in every test,
+   which breaks P-10 (a test that uses only `request` launches no browser; the `api-only`
+   eval project). Proposal: track inside the existing `page` and `context` overrides.
+2. **What is wrapped.** The acceptance case is `expect(locator).toBeVisible()` with no `await`,
+   so the `expect` that `@playnium/fixtures` exports would become a Playnium wrapper of
+   Playwright's (today it is Playwright's own, re-exported). Options:
+   - A. `expect` only (`expect`, `expect.soft`, `expect.poll`, `expect.configure`). The
+     `page` stays Playwright's own object. A missing `await page.click()` is left to the
+     ESLint preset (M1-S06).
+   - B. `expect` and `page`: `page` becomes a Proxy, and so does every Locator it returns.
+     That covers `page.click()` too, but `page` is no longer the same object as
+     `context.pages()[0]`, and the scope criterion "detect a page already proxied by another
+     library" applies.
+   - C. Not built: the ESLint preset covers it.
+   Only tests importing `expect` from `@playnium/fixtures` are covered either way.
+3. **The option.** Proposal: `playnium.unawaited: 'warn' | 'error' | 'off'`, default `'warn'`
+   (the story says `strict: true`; one string matches `safeClick`'s style less than a flag
+   does, so this is a pick).
+
 ## Acceptance criteria
 
 - [ ] `playnium.spec.ts`: a test that deliberately omits `await` on `expect(...).toBeVisible()` receives attachment `playnium-unawaited.md` naming the line
