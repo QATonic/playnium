@@ -3,7 +3,7 @@ id: X-S09
 title: Real Angular SSR eval with a lazy route
 module: X
 epic: quality
-status: todo
+status: in-progress
 size: M
 agent: fixture-author
 blocked-by: [M1-S09]
