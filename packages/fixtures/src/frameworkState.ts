@@ -11,7 +11,7 @@
  *
  * A framework counts as present only on a fingerprint it leaves (M1-S13): React keys on a DOM
  * node, Next's `__NEXT_DATA__` / `self.__next_f`, Vue's `__vue_app__`, Nuxt's `__NUXT__` /
- * `__NUXT_DATA__` / delay-hydration promise. Element ids (`#root`, `#app`, `#__next`,
+ * `__NUXT_DATA__` / delay-hydration promise, Angular's `ng-version` (+ `ngh` while hydrating). Element ids (`#root`, `#app`, `#__next`,
  * `#__nuxt`) are only where to look: Vite, Svelte, Preact, Solid and hand-written pages use
  * them too, and reading them as "React/Vue present" made gotoReady wait out
  * `hydrationTimeout` on every navigation of such a page.
@@ -103,7 +103,24 @@ function frameworkState(d, w) {
     }
   }
 
-  // 4. Fingerprints of a framework that has not hydrated yet.
+  // 4. Angular (M1-S09): the root host carries ng-version, rendered by the server too, so it
+  //    means "Angular is here", not "hydrated". SSR with hydration also puts ngh on it, and
+  //    Angular removes ngh when it reads the host's hydration info, synchronously at bootstrap
+  //    (@angular/core 22, _debug_node-chunk.mjs). ng-version without ngh: hydrated, or a
+  //    client-only app that has bootstrapped. Not on a Next or Nuxt page.
+  if (!nextFp && !nuxtFp) {
+    for (var g = 0; g < roots.length; g++) {
+      var ng = roots[g];
+      if (!ng || typeof ng.hasAttribute !== 'function' || !ng.hasAttribute('ng-version')) continue;
+      return ng.hasAttribute('ngh')
+        ? { status: 'waiting', detector: 'angular', fingerprint: 'ngh' }
+        : { status: 'ready', detector: 'angular' };
+    }
+  }
+  // SvelteKit has no detector (M1-S09, decision B): its __sveltekit_<hash> global says the app
+  // is there, but nothing it exposes says hydration has finished.
+
+  // 5. Fingerprints of a framework that has not hydrated yet.
   if (nextFp) return { status: 'waiting', detector: 'react', fingerprint: nextFp };
   if (nuxtFp) return { status: 'waiting', detector: 'vue', fingerprint: nuxtFp };
   return { status: 'none' };

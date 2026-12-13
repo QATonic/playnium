@@ -112,11 +112,17 @@ Detection order:
    is not mistaken for the app.
 4. Vue / Nuxt — a mount point has `__vue_app__`; honors `nuxt-delay-hydration`. On a Nuxt
    page React keys are ignored.
-5. Fallback — `appIdle` quiet window.
+5. Angular — a root host (a body child, usually `<app-root>`) has `ng-version`. With SSR
+   hydration the server also puts `ngh` on it, and Angular removes `ngh` when it hydrates
+   that host: `ng-version` + `ngh` means wait, `ng-version` alone means hydrated (or a
+   client-only app that has bootstrapped). Source: `@angular/core` 22.3,
+   `fesm2022/_debug_node-chunk.mjs` (`ng-version` on the root host, `ngh` removed in
+   `retrieveHydrationInfo`). Not on a Next or Nuxt page.
+6. Fallback — `appIdle` quiet window.
 
 A framework counts as present only on a **fingerprint** it leaves: React keys, Next's
 `__NEXT_DATA__` or `self.__next_f`, Vue's `__vue_app__`, Nuxt's `__NUXT__`,
-`__NUXT_DATA__` or delay-hydration promise. Element ids (`#__next`, `#root`, `#__nuxt`,
+`__NUXT_DATA__` or delay-hydration promise, Angular's `ng-version`. Element ids (`#__next`, `#root`, `#__nuxt`,
 `#app`, plus `<html>`, `<body>` and its first 20 children) are only where to look. A page
 with no fingerprint gets `appIdle` and returns `'appIdle'` without waiting for
 `hydrationTimeout`. A page with a fingerprint is waited on; if it has not hydrated within
@@ -133,8 +139,16 @@ annotation names no URL: paths can carry tokens (`/reset/<token>`).
 | `appIdle` | — | options for the fallback |
 | `waitUntil` | `'load'` | passed to `page.goto` |
 
-Limits: Svelte/SvelteKit, Solid, Qwik, and Angular have no reliable fingerprint yet —
-use `readySignal` or the data attribute. The React heuristic scans the first 200 nodes
+Limits: Svelte/SvelteKit, Solid and Qwik have no detector — use `readySignal` or the data
+attribute. SvelteKit marks its presence (a `__sveltekit_<hash>` global) but exposes no
+hydrated signal: `hydrated` is module-local in `@sveltejs/kit` 3.5
+(`src/runtime/client/client.js`), and Svelte 5 keeps its handlers under a `Symbol` and its
+delegation roots in a module `Map`. So `gotoReady` returns `'appIdle'` on a SvelteKit page,
+possibly before hydration (M1-S09). Angular: SSR without `provideClientHydration()` renders
+`ng-version` with no `ngh`, so its page reads as hydrated before the client bootstraps;
+the root must be one of `<body>`'s first 20 children; `getAllAngularRootElements` is not
+used (standalone apps do not install it); clicks inside an `@defer` block that hydrates
+later are Angular's event replay's to keep, not the detector's. The React heuristic scans the first 200 nodes
 under the root; a page whose hydrated subtree starts deeper will fall back to `appIdle`.
 A client-rendered app (no SSR) leaves no fingerprint until it mounts. With the default
 `waitUntil: 'load'` an app mounted by its entry module has mounted by then. One that mounts

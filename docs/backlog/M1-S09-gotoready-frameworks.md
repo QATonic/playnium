@@ -24,10 +24,13 @@ fingerprint exists; otherwise unchanged.
 
 ## Acceptance criteria
 
-- [ ] Demo app gets two static pages mimicking each framework's markers with a delayed flip (no framework install)
-- [ ] `playnium.spec.ts` asserts `gotoReady` returns `hydrated:angular`, and `appIdle` (no claim) on a SvelteKit page (decision B)
-- [ ] A page with neither marker still returns `appIdle` (regression test)
-- [ ] README detector table updated; Limits updated
+- [x] Demo app gets two static pages mimicking each framework's markers with a delayed flip (no framework install)
+  (`/framework-shell?fw=angular|sveltekit`; hydration is a held dynamic `import()` after load)
+- [x] `playnium.spec.ts` asserts `gotoReady` returns `hydrated:angular`, and `appIdle` (no claim) on a SvelteKit page (decision B)
+  (plus a naive Angular case; 10/10 at `--workers=8`)
+- [x] A page with neither marker still returns `appIdle` (regression test)
+  (`plain-app` evals from M1-S13, still green; unit tests: `ngh` alone and the SvelteKit global → `none`)
+- [x] README detector table updated; Limits updated (with source citations)
 - [ ] `pnpm gate` green
 
 ## Notes
@@ -75,3 +78,11 @@ Options:
 **Decided (human, 2026-12-13): B** — no Svelte detector; README Limits say why. Angular as
 above (the only option offered): `ng-version` + `ngh` waits, `ng-version` without `ngh` is
 hydrated.
+
+## Implementation notes
+
+- No-op proof: before the detector, the Angular eval got `appIdle` (red run, commit aaa0ea7).
+  Hydration arrives through a dynamic `import()` that `appIdle` does not wait for, so only
+  the fingerprint can hold `gotoReady`.
+- The SvelteKit eval pins decision B: `gotoReady` returns `appIdle` while hydration is still
+  held, and the page hydrates once released.
