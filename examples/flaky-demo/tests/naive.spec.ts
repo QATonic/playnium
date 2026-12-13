@@ -84,6 +84,25 @@ test('auth: a session that expires between two tests leaves the second one signe
   expect(response?.status()).toBe(200);
 });
 
+test('auth: a test that signs out breaks the shared session for the next test', failsWith(/expect\(received\)\.toBe\(expected\)[\s\S]*Expected: 200[\s\S]*Received: 401/), async ({ browser, playwright, baseURL }) => {
+  test.fail(true, 'One stored session per role is shared by every test; a logout test ends it for all of them.');
+  const user = `naive-logout-${process.pid}-${Date.now()}`;
+  const api = await playwright.request.newContext({ baseURL });
+  await api.post('/api/login', { data: { user, password: 'demo-password' } });
+  const session = await api.storageState();
+  await api.dispose();
+  // Two contexts with the stored session stand in for two tests in one worker.
+  const first = await browser.newContext({ storageState: session });
+  const firstPage = await first.newPage();
+  await firstPage.goto('/dashboard');
+  await firstPage.request.post('/api/logout'); // the first test tests signing out
+  await first.close();
+  const second = await browser.newContext({ storageState: session });
+  const response = await (await second.newPage()).goto('/dashboard');
+  await second.close();
+  expect(response?.status()).toBe(200);
+});
+
 test('auth: an API login to a two-factor account with only the password is rejected', failsWith(/expect\(received\)\.toBe\(expected\)[\s\S]*Expected: 200[\s\S]*Received: 401/), async ({ request }) => {
   test.fail(true, 'The account needs a one-time code; Playwright ships no TOTP helper, so teams script the UI or add otpauth.');
   const response = await request.post('/api/login', { data: { user: `2fa-naive-${process.pid}`, password: 'demo-password' } });

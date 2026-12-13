@@ -622,6 +622,82 @@ test('expires twice', async ({ page, request }) => {
 // The demo server checks the code with its own HMAC code and the raw key bytes.
 const DEMO_TOTP_SECRET = 'JBSWY3DPEHPK3PXP';
 
+// M1-S03: roles. Users named admin-… are admins on the demo server. Login counts are
+// relative, as above: with --repeat-each, repeats in one worker share the worker's sessions.
+const ROLES = { admin: { login: signInAs(`admin-${AUTH_USER}-roles`) }, user: { login: signInAs(`${AUTH_USER}-roles`) } };
+
+test.describe('auth: roles, one per test (M1-S03)', () => {
+  test.use({ playnium: { auth: { roles: ROLES, role: 'user' } } });
+
+  test('the suite role is user: no admin panel', async ({ page }) => {
+    expect((await page.goto('/dashboard'))?.status()).toBe(200);
+    expect(await page.locator('#role').textContent()).toBe('user');
+    expect(await page.locator('#admin-panel').count()).toBe(0);
+  });
+
+  test('authAs: a user and an admin in the same test', async ({ page, authAs }) => {
+    const admin = await authAs('admin');
+    expect(admin.context()).not.toBe(page.context());
+    expect((await admin.goto('/dashboard'))?.status()).toBe(200);
+    expect(await admin.locator('#role').textContent()).toBe('admin');
+    expect(await admin.locator('#admin-panel').count()).toBe(1);
+    // The extra page is instrumented like the test's own.
+    expect(await admin.evaluate(() => (window as unknown as { __playnium?: { __v: number } }).__playnium?.__v)).toBe(1);
+    expect((await page.goto('/dashboard'))?.status()).toBe(200);
+    expect(await page.locator('#role').textContent()).toBe('user');
+  });
+
+  test('authAs rejects an unknown role, naming the known ones', async ({ authAs }) => {
+    await expect(authAs('nope')).rejects.toThrow('[playnium] auth: unknown role "nope"; known roles: admin, user');
+  });
+});
+
+test.describe('auth: a describe that picks the admin role (M1-S03)', () => {
+  // A nested or separate test.use replaces the playnium value it is given (only the project's
+  // use.playnium is merged in, M1-S14), so roles come along.
+  test.use({ playnium: { auth: { roles: ROLES, role: 'admin' } } });
+
+  test('an admin sees the admin panel', async ({ page }) => {
+    expect((await page.goto('/dashboard'))?.status()).toBe(200);
+    expect(await page.locator('#role').textContent()).toBe('admin');
+    expect(await page.locator('#admin-panel').count()).toBe(1);
+  });
+});
+
+test.describe('auth: an unknown role in test.use fails setup (M1-S03)', () => {
+  test.use({ playnium: { auth: { roles: ROLES, role: 'admn' } } });
+  // Declared as test.fail(title, body): setup fails before the body runs (see auth.ts).
+  test.fail('setup fails before the body runs', async ({ page }) => {
+    await page.goto('/dashboard');
+  });
+});
+
+test.describe('auth: a test that signs out does not sign out the next one (M1-S03)', () => {
+  test.describe.configure({ mode: 'serial' });
+  const user = `${AUTH_USER}-logout`;
+  const admin = `admin-${AUTH_USER}-logout`;
+  let before = { user: 0, admin: 0 };
+  test.use({ playnium: { auth: { roles: { user: { login: signInAs(user) }, admin: { login: signInAs(admin) } }, role: 'user' } } });
+
+  test('test 1 of 2 signs out', async ({ page, request, authAs }) => {
+    await authAs('admin'); // the admin session exists in this worker too
+    expect((await page.goto('/dashboard'))?.status()).toBe(200);
+    before = { user: await loginCount(request, user), admin: await loginCount(request, admin) };
+    expect((await page.request.post('/api/logout')).ok()).toBe(true);
+    expect((await page.goto('/dashboard'))?.status()).toBe(401); // really signed out
+  });
+
+  test('test 2 of 2 starts signed in: one new login, for that role only', async ({ page, request, authAs }, testInfo) => {
+    // The first navigation already works: no expired session, no sign-in again mid-test.
+    expect((await page.goto('/dashboard'))?.status()).toBe(200);
+    expect(await page.locator('#user').textContent()).toBe(user);
+    expect(await loginCount(request, user)).toBe(before.user + 1);
+    expect((await (await authAs('admin')).goto('/dashboard'))?.status()).toBe(200);
+    expect(await loginCount(request, admin)).toBe(before.admin);
+    expect(testInfo.annotations.filter((a) => a.type === 'playnium:auth')).toEqual([]);
+  });
+});
+
 test.describe('auth: a two-factor account signs in with totp() (M1-S04)', () => {
   const user = `2fa-${AUTH_USER}`;
   test.use({

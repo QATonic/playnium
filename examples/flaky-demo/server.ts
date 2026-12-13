@@ -69,6 +69,12 @@ const orders: Record<string, number> = Object.create(null);
 // it: POST /api/_expire?user=U ends every session of U, as a token timeout would. Scoped to one
 // user, not all sessions, so parallel workers (each with its own user) never expire each other.
 const sessions = new Map<string, string>(); // token -> user
+const sessionToken = (cookie: string | undefined) => /(?:^|;\s*)session=([\w-]+)/.exec(cookie ?? '')?.[1];
+// Roles (M1-S03): a user whose name starts with `admin-` is an admin; everyone else a user.
+const dashboardFor = (user: string) => page('dashboard.html')
+  .replace('{{user}}', user)
+  .replace('{{role}}', user.startsWith('admin-') ? 'admin' : 'user')
+  .replace('{{panel}}', user.startsWith('admin-') ? '<section id="admin-panel"><h2>Admin panel</h2></section>' : '');
 const sessionUser = (cookie: string | undefined) => {
   const token = /(?:^|;\s*)session=([\w-]+)/.exec(cookie ?? '')?.[1];
   return token === undefined ? undefined : sessions.get(token);
@@ -131,7 +137,7 @@ const server = createServer((req, res) => {
     case '/dashboard': {
       const user = sessionUser(req.headers.cookie);
       if (!user) { res.writeHead(401, { 'content-type': 'text/html; charset=utf-8' }); res.end('<h1>Not signed in</h1>'); return; }
-      return html(page('dashboard.html').replace('{{user}}', user));
+      return html(dashboardFor(user));
     }
     case '/api/login': {
       if (req.method !== 'POST') { res.writeHead(405); res.end(); return; }
@@ -154,6 +160,15 @@ const server = createServer((req, res) => {
       }, LOGIN_DELAY_MS));
       return;
     }
+    // Signs the caller out (M1-S03): ends this session and clears the cookie, as apps do.
+    case '/api/logout': {
+      if (req.method !== 'POST') { res.writeHead(405); res.end(); return; }
+      const token = sessionToken(req.headers.cookie);
+      if (token) sessions.delete(token);
+      res.writeHead(200, { 'content-type': 'application/json', 'set-cookie': 'session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0' });
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
     // Ends every session of one user (M1-S02): the next request with their cookie is signed out.
     case '/api/_expire': {
       if (req.method !== 'POST') { res.writeHead(405); res.end(); return; }
@@ -166,7 +181,7 @@ const server = createServer((req, res) => {
     case '/account': {
       const user = sessionUser(req.headers.cookie);
       if (!user) { res.writeHead(302, { location: '/login?next=%2Faccount' }); res.end(); return; }
-      return html(page('dashboard.html').replace('{{user}}', user).replaceAll('Dashboard', 'Account'));
+      return html(dashboardFor(user).replaceAll('Dashboard', 'Account'));
     }
     // A page no signed-in demo user may see: 403 is the app's answer, not an expired session.
     case '/forbidden': {
