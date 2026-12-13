@@ -37,7 +37,7 @@ invalidates the cache, re-runs `login`, re-applies cookies to the live context v
   exit 1, `[playnium] auth: the session for role "default" expired again (GET /dashboard → 401)`, 2 logins)
 - [x] Session state lives in memory (M1-S16 removed the write-only file). If this story adds a reader for cross-worker reuse, it reintroduces the file with `writeSessionFile` (atomic, `0o600`) and updates `docs/security.md` T-5; otherwise nothing is written
 - [x] README Limits: XHR-based apps that swallow 401s need `loginUrlPattern`
-- [ ] `pnpm gate` green
+- [x] `pnpm gate` green
 
 ## Out of scope
 

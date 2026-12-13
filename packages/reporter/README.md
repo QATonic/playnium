@@ -347,6 +347,28 @@ error text is the redacted headline, as in `summary.json`; titles cannot become 
 `https://` URLs become a link. Each Playwright run in a step adds its own block, so a step
 that runs Playwright twice shows two.
 
+What it writes, verbatim, for this repository's eval suite (71 tests, with one flaky test
+left in the local history from an earlier run); GitHub renders it as markdown on the run
+page:
+
+```markdown
+### Playnium
+
+**71 passed · 0 failed · 0 flaky · 0 skipped** · 1 flaky in history
+
+`batch/M4-S05-M-C` @ `6d5ae589` · 20+ runs in history (the last 20 analyzed)
+
+No failures.
+
+#### Flaky tests, last 20 runs (1)
+
+| score | test | trend |
+|---:|---|---|
+| 9% | auth: a second expiry in the same test fails it with a clea… <sub>tests\\playnium.spec.ts · playnium</sub> | `✗✓~✓✓✓✓✓✓✓✓` |
+
+[Full Playnium report](<https://github.com/QATonic/playnium/actions/runs/49096672059>)
+```
+
 ## Limits
 
 - **History in CI needs your cache** ([recipes](#history-in-ci)). Two jobs that run at the

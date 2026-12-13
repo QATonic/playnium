@@ -30,7 +30,9 @@ top 5 flaky, link text for the uploaded report artifact if `PLAYNIUM_REPORT_URL`
   to a directory gives exactly one warning and no throw; rendering runs inside the same `try`)
 - [x] ≤ 2 KB for a run with 3 clusters and 5 flaky tests (the fixture: 1,008 bytes; a 5,000-character
   error is clipped and stays under 2 KB too)
-- [ ] README: screenshot of the summary in a PR
+- [x] README: screenshot of the summary in a PR
+  (human decision 2026-12-13: the repository is private, so the README shows the summary's
+  markdown verbatim, written by the reporter for the eval suite, instead of a screenshot)
 - [x] `pnpm gate` green (107 + 133 unit tests, eval 59/59; `eval:stress` 177/177)
 
 ## Notes
