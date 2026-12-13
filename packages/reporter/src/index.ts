@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dirname, join, relative, resolve } from 'node:path';
 import { HistoryStore } from './store.js';
-import { errorHead, errorSignature } from './signature.js';
+import { ANSI, errorHead, errorSignature, errorTarget } from './signature.js';
 import { createRedactor, type RedactOptions } from './redact.js';
 import { failureClusters, flakeScores, infraFailures, summary } from './analyze.js';
 import { isInfraFailure } from './infra.js';
@@ -46,9 +46,9 @@ function firstLine(message: string): string {
   return line.slice(0, end) + '[truncated]';
 }
 const TOKEN_CHAR = /[A-Za-z0-9._~+\/=%@:-]/;
-// Playwright colours matcher output. Colour codes are noise in a stored headline and sit
-// directly against the values they wrap, which hides those values from the redaction rules.
-const ANSI = /\u001b\[[0-9;]*[A-Za-z]/g;
+// ANSI (from signature.ts): Playwright colours matcher output. Colour codes are noise in a
+// stored headline and sit directly against the values they wrap, which hides those values
+// from the redaction rules.
 
 function gitInfo(cwd: string): RunRecord['git'] {
   // No shell (a timeout then kills git itself, not a cmd.exe that leaves it holding the pipe),
@@ -116,11 +116,15 @@ export default class PlayniumReporter implements Reporter {
       // Redact before anything is derived or truncated: the signature and the headline are
       // what reach history.jsonl, summary.json and the HTML report.
       const line = this.redact(firstLine(msg));
+      // The locator the failure is about goes into the signature too (M4-S03), through the
+      // same redaction first: `getByText('jane@…')` is as personal as the first line.
+      const target = errorTarget(msg);
+      const forSignature = target === null ? line : `${line}\nLocator: ${this.redact(firstLine(target))}`;
       const infra = isInfraFailure(line);
       // Infra only when every failing attempt was: an app failure on attempt 1 followed by a
       // crashed worker on attempt 2 keeps the app failure, its signature and its cluster.
       if (!(infra && this.appFailed.has(id))) {
-        rec.errorSignature = errorSignature(line);
+        rec.errorSignature = errorSignature(forSignature);
         rec.errorHead = errorHead(line);
         if (infra) rec.category = 'infra';
         else { delete rec.category; this.appFailed.add(id); }

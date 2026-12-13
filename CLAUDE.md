@@ -138,7 +138,10 @@ carries `schema`, `read` skips newer ones; CI restores and saves it with `action
 the last `window` runs, and passes them through pure functions:
 
 - `signature.ts` — ordered regex `RULES` that strip volatile detail from the first error
-  line; the result is the clustering key. Every rule needs a pair unit test (see `docs/testing.md`).
+  line and from the target locator (`Locator:` line, or the Call log's first `waiting for`;
+  `index.ts` redacts it first); the result is the clustering key. Every rule needs a pair
+  unit test (see `docs/testing.md`); `test/fixtures/errors.txt` is a frozen corpus whose
+  signatures are snapshotted (`UPDATE_SNAPSHOT=1` rewrites it, then a human reviews).
 - `analyze.ts` — flake score = (retried-to-pass, or flipped vs. the test's previous run of
   the same commit with both runs clean) / runs seen; `category: 'infra'` records (`infra.ts`,
   matched by message) are skipped everywhere; always-failing is *broken*, not flaky. Clusters group the latest run's unexpected

@@ -44,9 +44,17 @@ not runs seen, not flips, not in the trend, and not clustered. The report lists 
 own "Infrastructure failures" section. The rules are in `src/infra.ts`, each with a pair test.
 
 **Failure clusters**: failures in the latest run grouped by a normalized error
-signature (first line, with durations, pixels, hex ids, long numbers, paths, element
-counts, and attempt numbers stripped). Each cluster shows which tests hit it and how
-many past runs contained it.
+signature: the first line of the error plus the locator it is about. An expect failure
+names the locator on its `Locator:` line, an action (click, fill, …) in the first
+`waiting for …` entry of its Call log; both go through redaction before they are stored.
+From the first line the reporter strips durations, pixels, URLs, UUIDs, ISO timestamps,
+`host:port`, hex ids, long numbers, paths, element counts and attempt numbers. A locator is
+written by the test author, so only what is generated at run time goes: UUIDs, timestamps,
+hex ids, `nth` indexes, and the digits of generated ids with three or more (`#row-48214`,
+not `#tab-1`). A long chained locator keeps both ends. Expected and received values never enter the
+signature, so `toHaveText` on one locator with different values is one cluster, and
+`toBeVisible` on two locators is two. Each cluster shows which tests hit it, the locator,
+and how many past runs contained it.
 
 **Pass-rate trend**: last 20 runs, with retries-to-pass counted as passes (they are
 flagged separately as flaky).
@@ -66,9 +74,12 @@ the number of infrastructure failures in this run; they are also counted in `tot
 
 ## Redaction
 
-Error messages can carry tokens, emails and URLs with keys, and the first line of each
-error is written to `history.jsonl`, `summary.json` and the HTML report. Before storing
-it, the reporter replaces anything matching the rules below with `[redacted:<kind>]`.
+Error messages can carry tokens, emails and URLs with keys. The first line of each error
+is written to `history.jsonl`, `summary.json` and the HTML report; the locator the error
+names (see Failure clusters) is written to `history.jsonl` and the HTML report, not to
+`summary.json`. Before storing either, the reporter replaces anything matching the rules
+below with `[redacted:<kind>]`. A locator is test code, so it can carry text a pattern does
+not catch, such as a person's name in `getByText('Jane Doe')`: add a pattern for it.
 Failures that differ only in a redacted value still fall into one cluster.
 
 On by default:
@@ -107,8 +118,8 @@ share it. What it does not do:
   Add a custom pattern for the ones your app uses.
 - It can over-redact: `logo@2x.example.png` looks like an email, `?monkey=1` ends in `key`,
   and any `key=value` text in a message is treated like a query parameter.
-- Only the first 4,000 characters of an error's first line are considered; a longer line
-  ends in `[truncated]`.
+- Only the first 4,000 characters of an error's first line, and of the locator line, are
+  considered; a longer line ends in `[truncated]`.
 
 ## History in CI
 
@@ -229,9 +240,11 @@ how many it met, so a cache shared across a version change never misreads histor
   count in `totals.failed` and in the pass-rate chart.
 - **A retry-to-pass caused by infrastructure still counts as flaky.** Only an unexpected
   final outcome is set aside as infra.
-- **Clusters use the first line of the error only.** Current Playwright prints the locator
-  on a later line, so, for example, every `toBeVisible()` failure in a run lands in one
-  cluster. M4-S03 adds the `Locator:` line to the signature.
+- **Signatures changed in this version** (the locator was added). A cluster's "seen in N
+  runs" counts only runs recorded with the new signatures, so it starts again from 1 after
+  the upgrade.
+- `summary.json` lists each cluster by `head` and `count` only, so two clusters that differ
+  only in their locator look the same there; the HTML report shows the locator.
 - `read()` loads the whole file (M4-S07).
 - Scores need at least two runs of history before anything is flagged flaky.
 - Error normalization is heuristic. If two different failures cluster together, add
