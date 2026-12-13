@@ -3,7 +3,7 @@ id: M4-S02
 title: Quarantine — exclude known-flaky tests from the pass/fail gate
 module: 4
 epic: governance
-status: in-progress
+status: review
 size: M
 agent: reporter-dev
 blocked-by: []
@@ -30,7 +30,7 @@ quarantine for tests with score ≥ 0.3 over ≥ 5 runs; it never auto-adds.
 - [x] `quarantine add` refuses an id not present in history (typo guard) unless `--force`
 - [x] Report section shows since-date, reason, owner, and last-10 trend
 - [x] README: workflow (suggest → human adds → release); Limits: quarantine does not skip execution, only gating
-- [ ] `pnpm gate` green
+- [x] `pnpm gate` green
 
 ## Notes
 
