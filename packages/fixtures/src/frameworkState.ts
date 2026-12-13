@@ -11,7 +11,8 @@
  *
  * A framework counts as present only on a fingerprint it leaves (M1-S13): React keys on a DOM
  * node, Next's `__NEXT_DATA__` / `self.__next_f`, Vue's `__vue_app__`, Nuxt's `__NUXT__` /
- * `__NUXT_DATA__` / delay-hydration promise, Angular's `ng-version` (+ `ngh` while hydrating). Element ids (`#root`, `#app`, `#__next`,
+ * `__NUXT_DATA__` / delay-hydration promise, Angular's `ng-version` (+ `ngh` while hydrating), and a React
+ * Suspense boundary still dehydrated under a hydrated root (X-S08). Element ids (`#root`, `#app`, `#__next`,
  * `#__nuxt`) are only where to look: Vite, Svelte, Preact, Solid and hand-written pages use
  * them too, and reading them as "React/Vue present" made gotoReady wait out
  * `hydrationTimeout` on every navigation of such a page.
@@ -100,21 +101,69 @@ function frameworkState(d, w) {
   //    Next page: #__next and its subtree, or the document itself (the App Router hydrates
   //    <html>), never other body children.
   var REACT = ['__reactFiber$', '__reactContainer$'];
+  //    The root's keys come before its boundaries hydrate (X-S08): hydrateRoot marks the
+  //    container at once, and a <Suspense> (or <Activity>) boundary whose lazy chunk or data
+  //    has not arrived stays server HTML, where React drops a click instead of replaying it.
+  //    React's SSR brackets each boundary with comments: <!--$--> … <!--/$--> (<!--$?-->
+  //    streaming, <!--$!--> client render, <!--$~--> queued) and <!--&--> … <!--/&--> for
+  //    Activity, the same exact set React's own hydration matches. The markers keep their
+  //    fiber key; an element between them gets __reactFiber$ only when a hydration render
+  //    reaches it (React sets it in the render phase, just before commit). So the root is
+  //    ready only when no element directly inside a boundary under it lacks that key. Text
+  //    nodes never carry keys: a text-only boundary cannot be told apart and does not hold
+  //    the page. Comments only, through a tree walker, cheap on every poll. Caps: 10,000
+  //    comments (React puts a <!-- --> between adjacent text nodes, so a page has hundreds),
+  //    200 boundaries, 20,000 sibling steps in all. Anything unexpected keeps the old answer.
+  var START = { '$': 'Suspense', '$?': 'Suspense', '$!': 'Suspense', '$~': 'Suspense', '&': 'Activity' };
+  var END = { '/$': true, '/&': true };
+  var dehydrated = function (scope) {
+    var walker = scope && typeof d.createTreeWalker === 'function' ? d.createTreeWalker(scope, 128) : null;
+    if (!walker || typeof walker.nextNode !== 'function') return null;
+    var boundaries = 0;
+    var steps = 0;
+    for (var seen = 0; seen < 10000 && boundaries < 200 && steps < 20000; seen++) {
+      var c = walker.nextNode();
+      if (!c) break;
+      var kind = typeof c.data === 'string' && Object.prototype.hasOwnProperty.call(START, c.data) ? START[c.data] : null;
+      if (!kind) continue;
+      boundaries++;
+      // The marker carries the fiber key too; its exact name (one random suffix per React
+      // copy) makes each element's check one property lookup instead of listing its keys.
+      var fiberKey = null;
+      var own = Object.keys(c);
+      for (var o = 0; o < own.length; o++) if (own[o].indexOf('__reactFiber$') === 0) { fiberKey = own[o]; break; }
+      var depth = 0;
+      for (var sib = c.nextSibling; sib && steps < 20000; sib = sib.nextSibling, steps++) {
+        if (sib.nodeType === 8) {
+          if (END[sib.data] === true) { if (depth === 0) break; depth--; }
+          else if (typeof sib.data === 'string' && Object.prototype.hasOwnProperty.call(START, sib.data)) depth++;
+          continue;
+        }
+        if (sib.nodeType === 1 && !(fiberKey ? fiberKey in sib : hasKey(sib, ['__reactFiber$']))) return 'dehydrated ' + kind + ' boundary';
+      }
+    }
+    return null;
+  };
+  var reactReady = function (scope) {
+    var found = null;
+    try { found = dehydrated(scope); } catch (e) { found = null; }
+    return found ? { status: 'waiting', detector: 'react', fingerprint: found } : { status: 'ready', detector: 'react' };
+  };
   if (!nuxtFp) {
-    if (hasKey(d, ['__reactContainer$'])) return { status: 'ready', detector: 'react' };
+    if (hasKey(d, ['__reactContainer$'])) return reactReady(d.documentElement);
     var reactRoots = roots;
     if (nextFp) {
       reactRoots = [];
       var nextRoot = d.getElementById('__next');
       if (nextRoot) reactRoots.push(nextRoot);
-      if (d.documentElement && hasKey(d.documentElement, REACT)) return { status: 'ready', detector: 'react' };
-      if (d.body && hasKey(d.body, REACT)) return { status: 'ready', detector: 'react' };
+      if (d.documentElement && hasKey(d.documentElement, REACT)) return reactReady(d.documentElement);
+      if (d.body && hasKey(d.body, REACT)) return reactReady(d.body);
     }
     for (var r = 0; r < reactRoots.length; r++) {
-      if (hasKey(reactRoots[r], REACT)) return { status: 'ready', detector: 'react' };
+      if (hasKey(reactRoots[r], REACT)) return reactReady(reactRoots[r]);
       var all = typeof reactRoots[r].querySelectorAll === 'function' ? reactRoots[r].querySelectorAll('*') : [];
       for (var n = 0; n < all.length && n < 200; n++) {
-        if (hasKey(all[n], REACT)) return { status: 'ready', detector: 'react' };
+        if (hasKey(all[n], REACT)) return reactReady(reactRoots[r]);
       }
     }
   }

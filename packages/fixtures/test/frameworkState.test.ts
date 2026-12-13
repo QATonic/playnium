@@ -180,3 +180,94 @@ test('odd nodes never throw', () => {
   const hostile = new Proxy({}, { ownKeys: () => { throw new Error('no'); } });
   assert.deepEqual(frameworkState(doc({ ids: { root: hostile as Node } }), {}), { status: 'none' });
 });
+
+// --- X-S08: selective hydration. React's SSR wraps each Suspense boundary in <!--$--> …
+// <!--/$--> (<!--$?--> while streaming, <!--$!--> for a client render). The markers keep their
+// fiber key either way; an element between them has none until its boundary hydrates.
+type Sib = Node & { nodeType: number; data?: string; nextSibling?: Sib | null };
+const el = (hydrated: boolean): Sib => ({ nodeType: 1, ...(hydrated ? { __reactFiber$k: {} } : {}) } as Sib);
+const text = (): Sib => ({ nodeType: 3, data: 'x' } as Sib);
+const cm = (data: string): Sib => ({ nodeType: 8, data, __reactFiber$k: {} } as Sib);
+/** Siblings in order; the root's tree walker yields every comment among them. */
+const reactRoot = (siblings: Sib[], key = '__reactContainer$r'): Node => {
+  siblings.forEach((s, i) => { s.nextSibling = siblings[i + 1] ?? null; });
+  return node({ [key]: {}, comments: siblings.filter((s) => s.nodeType === 8) });
+};
+const walkerDoc = (opts: Parameters<typeof doc>[0]) => ({
+  ...doc(opts),
+  createTreeWalker: (root: Node, what: number) => {
+    assert.equal(what, 128, 'comments only (NodeFilter.SHOW_COMMENT)');
+    const list = (root.comments as Sib[] | undefined) ?? [];
+    let i = 0;
+    return { nextNode: () => list[i++] ?? null };
+  },
+});
+const DEHYDRATED = { status: 'waiting', detector: 'react', fingerprint: 'dehydrated Suspense boundary' };
+
+test('X-S08: a hydrated root with a dehydrated Suspense boundary is still waiting', () => {
+  const root = reactRoot([el(true), cm('$'), el(false), text(), cm('/$'), el(true)]);
+  assert.deepEqual(frameworkState(walkerDoc({ ids: { root } }), {}), DEHYDRATED);
+});
+
+test('X-S08: once every element in every boundary has its fiber, the page is hydrated', () => {
+  const root = reactRoot([cm('$'), el(true), text(), cm('/$'), cm('$'), el(true), cm('/$')]);
+  assert.deepEqual(frameworkState(walkerDoc({ ids: { root } }), {}), { status: 'ready', detector: 'react' });
+});
+
+test('X-S08: a text-only boundary, or an element after the boundary ends, does not hold the page', () => {
+  // A non-React node after <!--/$--> (a widget injected next to the boundary) is not the boundary's.
+  const root = reactRoot([cm('$'), text(), cm('/$'), el(false)]);
+  assert.deepEqual(frameworkState(walkerDoc({ ids: { root } }), {}), { status: 'ready', detector: 'react' });
+});
+
+test('X-S08: nested boundaries are matched by depth; streaming and client-render markers count', () => {
+  const nested = reactRoot([cm('$'), el(true), cm('$'), el(false), cm('/$'), el(true), cm('/$')]);
+  assert.deepEqual(frameworkState(walkerDoc({ ids: { root: nested } }), {}), DEHYDRATED);
+  assert.deepEqual(frameworkState(walkerDoc({ ids: { root: reactRoot([cm('$?'), el(false), cm('/$')]) } }), {}), DEHYDRATED);
+  assert.deepEqual(frameworkState(walkerDoc({ ids: { root: reactRoot([cm('$!'), el(false), cm('/$')]) } }), {}), DEHYDRATED);
+  // Not React's: other comments are ignored.
+  assert.deepEqual(frameworkState(walkerDoc({ ids: { root: reactRoot([cm(' build 42 '), el(false)]) } }), {}), { status: 'ready', detector: 'react' });
+});
+
+test('X-S08: the App Router hydrates the document; its boundaries are checked from <html>', () => {
+  const html = reactRoot([cm('$'), el(false), cm('/$')], '__reactFiber$h');
+  assert.deepEqual(frameworkState(walkerDoc({ html, self: { __reactContainer$z: {} } as Node }), {}), DEHYDRATED);
+  assert.deepEqual(frameworkState(walkerDoc({ html, ids: { __NEXT_DATA__: node() } }), {}), DEHYDRATED);
+});
+
+test('X-S08: a key found on a descendant checks the boundaries under its root', () => {
+  const inner = reactRoot([cm('$'), el(false), cm('/$')], '__reactFiber$d');
+  const root = node({ descendants: [inner], comments: inner.comments });
+  assert.deepEqual(frameworkState(walkerDoc({ ids: { root } }), {}), DEHYDRATED);
+});
+
+test('X-S08: without a tree walker the old answer stands (never throws)', () => {
+  const root = reactRoot([cm('$'), el(false), cm('/$')]);
+  assert.deepEqual(frameworkState(doc({ ids: { root } }), {}), { status: 'ready', detector: 'react' });
+});
+
+test('X-S08 review: React\'s exact markers only; $~ (queued) and Activity (&) count', () => {
+  assert.deepEqual(frameworkState(walkerDoc({ ids: { root: reactRoot([cm('$~'), el(false), cm('/$')]) } }), {}), DEHYDRATED);
+  assert.deepEqual(frameworkState(walkerDoc({ ids: { root: reactRoot([cm('&'), el(false), cm('/&')]) } }), {}),
+    { status: 'waiting', detector: 'react', fingerprint: 'dehydrated Activity boundary' });
+  // Activity inside Suspense, both hydrated: the depth count crosses kinds, like React's.
+  assert.deepEqual(frameworkState(walkerDoc({ ids: { root: reactRoot([cm('$'), cm('&'), el(true), cm('/&'), cm('/$'), el(false)]) } }), {}),
+    { status: 'ready', detector: 'react' });
+  // Not React's: a comment that only starts with $ (a CVS keyword, another framework's marker).
+  assert.deepEqual(frameworkState(walkerDoc({ ids: { root: reactRoot([cm('$Revision: 7 $'), el(false)]) } }), {}), { status: 'ready', detector: 'react' });
+});
+
+test('X-S08 review: hundreds of text separators do not hide a later dehydrated boundary', () => {
+  const separators = Array.from({ length: 800 }, () => cm(' '));
+  assert.deepEqual(frameworkState(walkerDoc({ ids: { root: reactRoot([...separators, cm('$'), el(false), cm('/$')]) } }), {}), DEHYDRATED);
+});
+
+test('X-S08 review: a tree walker that throws keeps the old answer', () => {
+  const root = reactRoot([cm('$'), el(false), cm('/$')]);
+  const throwing = { ...doc({ ids: { root } }), createTreeWalker: () => ({ nextNode: () => { throw new Error('page overrode it'); } }) };
+  assert.deepEqual(frameworkState(throwing, {}), { status: 'ready', detector: 'react' });
+  const start = cm('$');
+  Object.defineProperty(start, 'nextSibling', { get() { throw new Error('a hostile node'); } });
+  const hostile = node({ __reactContainer$r: {}, comments: [start] });
+  assert.deepEqual(frameworkState(walkerDoc({ ids: { root: hostile } }), {}), { status: 'ready', detector: 'react' });
+});

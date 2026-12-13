@@ -32,9 +32,7 @@ Already have your own `test.extend()`? Compose with `mergeTests` from `@playwrig
 Found and reproduced on `main`; each has a story in `docs/backlog/` and a workaround until it
 lands. This section shrinks as they ship.
 
-| issue | workaround today | story |
-|---|---|---|
-| React detection is not yet tested during selective hydration: `__reactContainer$` is set at `hydrateRoot()`, before a `<Suspense>` boundary hydrates. | On a Suspense-heavy app (Next App Router, streaming SSR), use `readySignal` or the `data-playnium-ready` contract. | X-S08 |
+None open. (X-S08, React's selective hydration, shipped: see the React detector below.)
 
 ## Fixtures
 
@@ -111,7 +109,12 @@ Detection order:
 4. React / Next.js — a mount point or one of its first 200 descendants carries a
    `__reactFiber$` / `__reactContainer$` key. On a Next page only Next's own root counts
    (`#__next`, or the document for the App Router), so a React widget elsewhere on the page
-   is not mistaken for the app.
+   is not mistaken for the app. The root is hydrated only when no `<Suspense>` or
+   `<Activity>` boundary under it is still server HTML (X-S08): an element directly between
+   React's markers (`<!--$-->` … `<!--/$-->`, `<!--&-->` … `<!--/&-->`) without a
+   `__reactFiber$` key means a hydration render has not reached its boundary yet (a lazy chunk
+   or data it waits for), and `gotoReady` waits too (fingerprint `dehydrated Suspense
+   boundary` or `dehydrated Activity boundary`).
 5. Vue / Nuxt — a mount point has `__vue_app__`; honors `nuxt-delay-hydration`. On a Nuxt
    page React keys are ignored.
 6. Fallback — `appIdle` quiet window.
@@ -159,7 +162,12 @@ clicks inside an `@defer` block that hydrates later are Angular's event replay's
 not the detector's; an `ngh` that never goes (an Angular fragment no app hydrates) holds
 `gotoReady` until `hydrationTimeout`, then it falls back and annotates; client-only routes
 that load after bootstrap leave no `ngh` to wait on (Playwright's auto-waiting covers their
-elements). Checked against static pages only; a real Angular app eval is X-S09. The React heuristic scans the first 200 nodes
+elements). Checked against real Angular 22 SSR (X-S09, `examples/frameworks` `/angular`): the
+root has `__ngContext__` at once, a lazy `loadComponent` route keeps its `ngh` until its chunk
+arrives, and `gotoReady` waits for it. With the Angular CLI's early event contract (inlined
+whenever hydration replays events, the default), a click made before the route hydrates is
+recorded and replayed once it hydrates and the app is stable: not lost, only late. Without it (a server that does
+not inline the contract), the click is lost, as on React and Vue. The React heuristic scans the first 200 nodes
 under the root; a page whose hydrated subtree starts deeper will fall back to `appIdle`.
 A client-rendered app (no SSR) leaves no fingerprint until it mounts. With the default
 `waitUntil: 'load'` an app mounted by its entry module has mounted by then. One that mounts
@@ -168,11 +176,29 @@ Federation bootstrap, an MSW `worker.start()`, IndexedDB), is not waited for: `g
 returns `'appIdle'` before it mounts. Playwright's auto-waiting assertions and actions still
 wait for its elements; for a synchronous read right after `gotoReady`, use `readySignal` or
 the `data-playnium-ready` contract. A `gotoReady` called outside a running test (a script,
-global setup) cannot annotate and just falls back. The React detector fires on `__reactContainer$`, which React sets
-when `hydrateRoot()` is called, not when hydration finishes. `examples/frameworks` checks it
-against real React 19 and Vue 3.5 SSR roots (X-S06), but only where hydration commits right
-away: a click inside a `<Suspense>` boundary that is still dehydrated can be dropped, and
-that case is not tested yet (X-S08). A plain (non-Next/Nuxt) SSR page has no fingerprint
+global setup) cannot annotate and just falls back. React sets `__reactContainer$` when `hydrateRoot()` is called,
+before its `<Suspense>` boundaries hydrate, and React 19 drops (does not replay) a click on
+a boundary that is still server HTML. So the React detector also waits for the boundaries
+under the root (X-S08). React sets `__reactFiber$` when a hydration render reaches an
+element, just before it commits, so "keyed" means "reached", not "committed": a render React
+abandons after keying every element of a boundary would read as hydrated.
+
+Covered: `examples/frameworks` checks real React 19 and Vue 3.5 SSR roots (X-S06), and a
+React page whose button sits in a `lazy()` boundary that hydrates after the root
+(`/react-suspense`). React's other markers (`$?` streaming, `$!` client render, `$~`
+queued, `&` Activity) are unit-tested only.
+
+Not covered:
+- a boundary whose content is text only: text nodes carry no key, so it does not hold the page;
+- elements React never keys inside a boundary's markers: another script's insertions, or the
+  hidden `$ACTION_*` inputs React renders for a server-action `<form>`. `gotoReady` waits
+  out `hydrationTimeout`, then falls back and annotates;
+- a boundary that never hydrates (its chunk or data never comes): the same fallback;
+- past the caps: the walk looks at the first 10,000 comments under the root (React's
+  `<!-- -->` text separators count), 200 boundaries and 20,000 sibling nodes in all;
+  anything later is not looked at;
+- only the first React root found is checked: a second `hydrateRoot` island's boundaries are not;
+- Next.js App Router and streaming SSR builds (their markers are unit-tested, not run). A plain (non-Next/Nuxt) SSR page has no fingerprint
 before `hydrateRoot()`/`mount()`: if that waits on a dynamic `import()`, `gotoReady` returns
 `'appIdle'` first.
 
