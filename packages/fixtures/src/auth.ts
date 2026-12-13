@@ -26,7 +26,7 @@ export interface AuthRole {
 export interface AuthOptions {
   /** Shorthand for a single role named `"default"` (see `AuthRole.login`). */
   login?: AuthRole['login'];
-  /** Expiry handling for the `login` shorthand role. */
+  /** Expiry handling for the `login` shorthand role only; a named role sets its own (`roles.<name>.expiry`). */
   expiry?: AuthExpiryOptions;
   /** Named roles, each with its own login, session and expiry handling (M1-S03). */
   roles?: Record<string, AuthRole>;
@@ -46,6 +46,10 @@ export function resolveRoles(auth: AuthOptions | undefined): Map<string, AuthRol
   for (const [name, role] of Object.entries(auth?.roles ?? {})) {
     if (typeof role?.login !== 'function') throw new Error(`[playnium] auth: role "${name}" has no login function`);
     roles.set(name, role);
+  }
+  if (auth?.expiry && !auth.login) {
+    // With roles alone it would apply to none of them, and each would silently get the defaults.
+    throw new Error('[playnium] auth: auth.expiry applies to auth.login only; set roles.<name>.expiry for a named role');
   }
   if (auth?.login) {
     if (roles.has(DEFAULT_ROLE)) throw new Error('[playnium] auth: both auth.login and auth.roles.default are set; use one of them');
@@ -74,12 +78,14 @@ export function requireRole(auth: AuthOptions | undefined, name: string): AuthRo
 type Cookie = { name: string; value: string; domain: string; path: string };
 
 /**
- * True if every cookie the login issued is still in `current` with the same value (same
- * name, domain and path). False after a sign-out that cleared or replaced the session
- * cookie. A session kept outside cookies cannot be judged here and counts as signed in.
+ * True if every cookie the login issued is still in `current` (same name, domain and path).
+ * False after a sign-out that cleared one of them. A new value is not a sign-out: apps that
+ * re-issue their cookies on every response would otherwise cost a login per test, and a
+ * session that really died is caught by expiry handling (M1-S02). A session kept outside
+ * cookies cannot be judged here and counts as signed in.
  */
 export function stillSignedIn(issued: { cookies?: Cookie[] }, current: Cookie[]): boolean {
-  return (issued.cookies ?? []).every((c) => current.some((x) => x.name === c.name && x.value === c.value && x.domain === c.domain && x.path === c.path));
+  return (issued.cookies ?? []).every((c) => current.some((x) => x.name === c.name && x.domain === c.domain && x.path === c.path));
 }
 
 /** Cache file for a role: `<dir>/<role>-<hash of baseURL>.json`, so two environments never share a session. */
@@ -152,12 +158,6 @@ export function workerSession(args: WorkerSessionArgs): Promise<StorageState> {
   let session = byFile.get(file);
   if (!session) byFile.set(file, (session = signIn(args)));
   return session;
-}
-
-/** This worker's current session for the role, if a login has finished and succeeded. */
-export async function currentWorkerSession(args: WorkerSessionArgs): Promise<StorageState | undefined> {
-  const { byFile, file } = memo(args);
-  return byFile.get(file)?.catch(() => undefined);
 }
 
 /**

@@ -273,7 +273,7 @@ test('dashboard', async ({ page }) => {
 | option | default | meaning |
 |---|---|---|
 | `auth.login` | none (auth is off) | `({ request }) => Promise<StorageState \| void>`. `request` is a fresh API request context bound to your `baseURL` that throws on a 4xx/5xx response. The cookies it holds when `login` returns become the session. Return a storage state yourself to use that instead. |
-| `auth.expiry.statuses` | `[401, 403]` | Statuses of a page navigation that mean the session has expired. `[]` turns status detection off. |
+| `auth.expiry.statuses` | `[401, 403]` | Statuses of a page navigation that mean the session has expired. `[]` turns status detection off. `auth.expiry` is for `auth.login` only: a named role sets `roles.<name>.expiry`, and `auth.expiry` without `auth.login` is an error. |
 | `auth.expiry.loginUrlPattern` | none | A navigation redirected to a URL matching this pattern (the full URL) means the session has expired. |
 | `auth.roles` | none | Named roles, `{ [name]: { login, expiry? } }`, each signed in once per worker (see [Several roles](#several-roles-authroles-and-authas)). `auth.login` is the role `"default"`. |
 | `auth.role` | `"default"` if `auth.login` is set, else none | The role the test signs in as. None: the test starts signed out. |
@@ -365,9 +365,9 @@ Limits:
 - The 4xx/5xx check uses Playwright's `failOnStatusCode` context option. On a Playwright
   version without it, a rejected login shows up as the "left no cookies" error instead.
 - On Windows the file mode is not enforced by the operating system.
-- `test.use({ playnium: { auth } })` in a test file replaces the whole `playnium` object
-  from your config (Playwright does not merge option objects), so repeat your other
-  `playnium` settings there or keep `auth` in the config.
+- `test.use({ playnium: { auth } })` in a test file is deep-merged over the project's
+  `playnium` (M1-S14), but a function such as `login` replaces the config's whole: see
+  [the merge rule](#overriding-in-a-file-the-merge-rule).
 
 #### Several roles: `auth.roles` and `authAs`
 
@@ -422,8 +422,8 @@ test('an admin approves what a user submitted', async ({ page, authAs }) => {
   `[playnium] auth: unknown role "admn"; known roles: admin, user`.
 - `auth.login` is shorthand for a role named `"default"`; it can sit beside `roles`, but not
   together with a `roles.default`.
-- **Signing out is per test.** When a test ends and its context no longer holds the role's
-  session cookies (the test signed out, and the app cleared the cookie), Playnium forgets
+- **Signing out is per test.** When a test ends and its context has lost a cookie the
+  role's login set (the test signed out, and the app cleared the cookie), Playnium forgets
   that role's session: the role's next test signs in again, other roles keep theirs. A
   `playnium:auth` annotation says so. A sign-out in an `authAs` page counts the same way.
 - `authAs` pages get the test's context options (Playwright applies `use` options such as
@@ -436,11 +436,16 @@ Limits:
 - Roles share one browser per worker: their contexts are isolated (cookies, storage), the
   browser process is not.
 - A sign-out the server records but that leaves the cookie in place is not seen at the end
-  of the test; the role's next test then meets a dead session, which the expiry handling
-  above catches on its first 401 (or `loginUrlPattern` redirect) navigation, at the cost of
-  that test's first response.
-- An app that sets a new session cookie value during a test (rotation) makes Playnium
-  forget the session at the end of it: one extra login for that role's next test.
+  of the test. The expiry handling above treats the next 401 (or `loginUrlPattern`
+  redirect) navigation as an expiry: in the signing-out test itself, which is then signed
+  in again (see its Limits), or else in the role's next test, at the cost of that test's
+  first response.
+- Only a cleared cookie counts as a sign-out. A cookie with a new value (an app that
+  re-issues its cookies on every response) keeps the session; a test that signs out and
+  then signs in as someone else in the same context hands that session to the role's next
+  test, so sign out last.
+- A cookie from the login that expires during a test (a short `Max-Age`) looks like a
+  sign-out: one extra login for that role's next test.
 - A role chosen in a nested `describe` replaces the `playnium` value of the `describe`
   around it (only the project's value is merged in, see the merge rule below): set the
   roles in the config, or repeat them.
@@ -633,7 +638,7 @@ Limits, all from how Playwright passes options:
 `@playnium/fixtures` injects one script with `addInitScript`, on the test's `context`
 when it is created: every page of that context gets it, the `page` fixture's and any from
 `context.newPage()`. A test that uses nothing that needs a browser (no `page`, `context`,
-`browser`, `appIdle` or `gotoReady`; an API-only test that uses `request`) launches none.
+`browser`, `appIdle`, `gotoReady` or `authAs`; an API-only test that uses `request`) launches none.
 
 - A context you create with `browser.newContext()` is yours: call `installPlaynium(page)`
   on it.

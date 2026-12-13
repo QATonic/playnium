@@ -48,12 +48,22 @@ own cache file and its own expiry handling.
 - Credentials stay in the user's login functions; Playnium never sees a password.
 - "Each role has its own cache file": sessions stay in memory (M1-S16); each role has its
   own memo entry, keyed like the would-be file (`<role>-<hash of baseURL>`).
-- Sign-out detection compares the context's cookies with the role's session at the end of
-  each test (`stillSignedIn`); a changed or cleared session cookie forgets that role's
-  session only. A server-side logout that keeps the cookie falls to M1-S02's expiry handling.
+- Sign-out detection checks, at the end of each test, that every cookie the role's login set
+  is still in the context (`stillSignedIn`, by name, domain and path). A cleared one forgets
+  that role's session only, and only if the context still held the role's current session (a
+  renewal is tracked per context). A new value is rotation, not a sign-out (cold review: a
+  value check would cost Laravel/Rails-style apps a login per test). A server-side logout
+  that keeps the cookie falls to M1-S02's expiry handling.
+- `auth.expiry` without `auth.login` is an error: with roles alone it would apply to none.
+- Role names are only memo keys today (no files, M1-S16); a reader of session files must
+  validate them before they become path segments.
+- Naive red for `authAs`: a context the test creates inherits the test's stored session, so
+  the "admin" page is the user. The setup-failure eval asserts the error text through
+  `afterEach` + a passing check (the `test.fail` body never runs).
 - `authAs` contexts come from `browser.newContext`; Playwright applies the test's `use`
   context options to them (checked: viewport and locale carry over).
 - No-op proof: with the sign-out check disabled, the logout pair's second test gets 401;
   with `authAs` ignoring its role, the both-roles test reads "user" for the admin page.
-- Public API (decided above): `AuthOptions.login` is now optional, new `roles` and `role`,
-  the `AuthRole` type export, and the `authAs` fixture.
+- Public API: decided above are `roles`, `role` and `authAs`. Also changed, for the PR to
+  name: `AuthOptions.login` is now optional, the `AuthRole` type is exported, and the
+  top-level `auth.expiry` applies to `auth.login` only.

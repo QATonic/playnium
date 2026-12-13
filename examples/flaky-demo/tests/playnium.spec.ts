@@ -665,10 +665,22 @@ test.describe('auth: a describe that picks the admin role (M1-S03)', () => {
 });
 
 test.describe('auth: an unknown role in test.use fails setup (M1-S03)', () => {
-  test.use({ playnium: { auth: { roles: ROLES, role: 'admn' } } });
-  // Declared as test.fail(title, body): setup fails before the body runs (see auth.ts).
-  test.fail('setup fails before the body runs', async ({ page }) => {
-    await page.goto('/dashboard');
+  test.describe.configure({ mode: 'serial' });
+  const errors: Array<string | undefined> = [];
+
+  test.describe('with role "admn"', () => {
+    test.use({ playnium: { auth: { roles: ROLES, role: 'admn' } } });
+    // Setup fails before the body runs: collected here, checked by the passing test below.
+    test.afterEach(async ({}, testInfo) => { errors.push(testInfo.error?.message); });
+    // Declared as test.fail(title, body): a test.fail() inside the body would never run.
+    test.fail('setup fails before the body runs', async ({ page }) => {
+      await page.goto('/dashboard');
+    });
+  });
+
+  test('the setup error names the unknown role and lists the known ones', async () => {
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('[playnium] auth: unknown role "admn"; known roles: admin, user');
   });
 });
 

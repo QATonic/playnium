@@ -22,6 +22,11 @@ test('resolveRoles: roles.default together with login is ambiguous', () => {
   assert.throws(() => resolveRoles({ login, roles: { default: { login: other } } }), /\[playnium\] auth: both auth\.login and auth\.roles\.default are set/);
 });
 
+test('resolveRoles: auth.expiry without auth.login is an error, not a silent default', () => {
+  assert.throws(() => resolveRoles({ expiry: { statuses: [401] }, roles: { admin: { login } } }),
+    /\[playnium\] auth: auth\.expiry applies to auth\.login only; set roles\.<name>\.expiry for a named role/);
+});
+
 test('resolveRoles: a role without a login function is an error naming it', () => {
   assert.throws(() => resolveRoles({ roles: { admin: {} as never } }), /\[playnium\] auth: role "admin" has no login function/);
 });
@@ -45,13 +50,19 @@ test('selectedRole and requireRole: an unknown role names the known ones', () =>
 const cookie = (name: string, value: string, domain = 'localhost', path = '/') => ({ name, value, domain, path, expires: -1, httpOnly: true, secure: false, sameSite: 'Lax' as const });
 const issued = { cookies: [cookie('session', 'abc'), cookie('csrf', 'x')], origins: [] };
 
-test('stillSignedIn: every issued cookie still there with its value', () => {
+test('stillSignedIn: every issued cookie still there', () => {
   assert.equal(stillSignedIn(issued, [cookie('csrf', 'x'), cookie('session', 'abc'), cookie('theme', 'dark')]), true);
 });
 
-test('stillSignedIn: a cleared or replaced session cookie means signed out', () => {
+test('stillSignedIn: a new value is rotation, not a sign-out', () => {
+  // Laravel, Rails and sliding-expiry apps re-issue cookies on every response; forgetting the
+  // session for that would cost a login per test. A dead session is M1-S02's to catch.
+  assert.equal(stillSignedIn(issued, [cookie('csrf', 'y'), cookie('session', 'other')]), true);
+});
+
+test('stillSignedIn: a cleared issued cookie means signed out', () => {
   assert.equal(stillSignedIn(issued, [cookie('csrf', 'x')]), false);
-  assert.equal(stillSignedIn(issued, [cookie('csrf', 'x'), cookie('session', 'other')]), false);
+  assert.equal(stillSignedIn(issued, []), false);
   // The same name on another domain or path is another cookie.
   assert.equal(stillSignedIn(issued, [cookie('csrf', 'x'), cookie('session', 'abc', 'other.test')]), false);
 });

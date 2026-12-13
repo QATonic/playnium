@@ -103,6 +103,29 @@ test('auth: a test that signs out breaks the shared session for the next test', 
   expect(response?.status()).toBe(200);
 });
 
+test.describe('auth: one stored session per test', () => {
+  // The usual setup: the suite's storageState is the user's stored session.
+  test.use({
+    storageState: async ({ playwright, baseURL }, use) => {
+      const api = await playwright.request.newContext({ baseURL });
+      await api.post('/api/login', { data: { user: `naive-roles-${process.pid}-${Date.now()}`, password: 'demo-password' } });
+      const state = await api.storageState();
+      await api.dispose();
+      await use(state);
+    },
+  });
+
+  test('auth: a second context for an admin in the same test is the stored user again', failsWith(/expect\(received\)\.toBe\(expected\)[\s\S]*Expected: "admin"[\s\S]*Received: "user"/), async ({ browser }) => {
+    test.fail(true, 'A context a test creates gets the test\'s storageState; a second role needs its own login and wiring.');
+    const context = await browser.newContext(); // meant for the admin
+    const admin = await context.newPage();
+    await admin.goto('/dashboard');
+    const role = await admin.locator('#role').textContent();
+    await context.close();
+    expect(role).toBe('admin');
+  });
+});
+
 test('auth: an API login to a two-factor account with only the password is rejected', failsWith(/expect\(received\)\.toBe\(expected\)[\s\S]*Expected: 200[\s\S]*Received: 401/), async ({ request }) => {
   test.fail(true, 'The account needs a one-time code; Playwright ships no TOTP helper, so teams script the UI or add otpauth.');
   const response = await request.post('/api/login', { data: { user: `2fa-naive-${process.pid}`, password: 'demo-password' } });
