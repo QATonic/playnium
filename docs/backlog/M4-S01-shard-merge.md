@@ -3,7 +3,7 @@ id: M4-S01
 title: playnium merge — combine per-shard history and summaries
 module: 4
 epic: ci
-status: in-progress
+status: review
 size: M
 agent: reporter-dev
 blocked-by: []
@@ -40,7 +40,7 @@ shard's last history line, merges `tests[]` into one `RunRecord` keyed by `runId
 - [x] Idempotent: running merge twice with the same inputs appends one line, not two (dedupe on `runId`)
   (`merge.e2e.test.ts` merges twice; `store.test.ts` covers the store)
 - [x] CI workflow example in README using `actions/upload-artifact` + `download-artifact` + merge
-- [ ] `pnpm gate` green
+- [x] `pnpm gate` green
 
 ## Notes
 
