@@ -61,6 +61,7 @@ Priority = milestone, then this order. Blocked stories are skipped.
 **M-C′ Auth complete**
 
 16. M1-S02, M1-S03, M1-S04 auth completion
+16b. M1-S17 expiry reload interrupts the test's next goto — CI red on `main` since #38
 17. M1-S08 appIdle diagnostics
 18. M4-S01 shard merge (try `playwright merge-reports` first)
 

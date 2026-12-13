@@ -26,10 +26,12 @@ test('no-playwright-internals: a clean file has no error', async () => {
 });
 
 // The same rule, case by case.
-RuleTester.describe = (name, fn) => test(name, () => fn());
-RuleTester.it = (name, fn) => { fn(); };
+// RuleTester's own describe/it run inline; each run() call is one node:test test. (Nested
+// test() calls that nobody awaits are cancelled when their parent ends on Node 22 and 24.)
+RuleTester.describe = (_name, fn) => { fn(); };
+RuleTester.it = (_name, fn) => { fn(); };
 RuleTester.itOnly = RuleTester.it;
-new RuleTester({ languageOptions: { sourceType: 'module', ecmaVersion: 'latest' } }).run('no-playwright-internals', plugin.rules!['no-playwright-internals']!, {
+test('no-playwright-internals: RuleTester cases', () => new RuleTester({ languageOptions: { sourceType: 'module', ecmaVersion: 'latest' } }).run('no-playwright-internals', plugin.rules!['no-playwright-internals']!, {
   valid: [
     "import { test } from '@playwright/test'",
     "import x from 'playwright-core'",
@@ -52,17 +54,17 @@ new RuleTester({ languageOptions: { sourceType: 'module', ecmaVersion: 'latest' 
     { code: "const x = import.meta.resolve('playwright-core/lib/cli')", errors: [{ messageId: 'internal' }] },
     { code: "import x from '../node_modules/playwright-core/lib/server'", errors: [{ messageId: 'internal' }] },
   ],
-});
+}));
 
 // TypeScript's own import forms.
-new RuleTester({ languageOptions: { parser: tseslint.parser, sourceType: 'module' } }).run('no-playwright-internals (TypeScript)', plugin.rules!['no-playwright-internals']!, {
+test('no-playwright-internals: TypeScript forms', () => new RuleTester({ languageOptions: { parser: tseslint.parser, sourceType: 'module' } }).run('no-playwright-internals (TypeScript)', plugin.rules!['no-playwright-internals']!, {
   valid: ["import x = require('@playwright/test')", "type P = typeof import('playwright-core')", "import type { Page } from '@playwright/test'"],
   invalid: [
     { code: "import x = require('playwright-core/lib/server')", errors: [{ messageId: 'internal' }] },
     { code: "type T = typeof import('@playwright/test/lib/x')", errors: [{ messageId: 'internal' }] },
     { code: "import type { TestInfoImpl } from '@playwright/test/lib/worker/testInfo'", errors: [{ messageId: 'internal' }] },
   ],
-});
+}));
 
 test('the preset turns the race-prone rules into errors', () => {
   const rules = playnium.rules!;
