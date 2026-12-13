@@ -26,6 +26,9 @@ test('fails on the first repetition only', () => { expect(test.info().repeatEach
 test('always passes', () => {});
 `);
     const env = { ...process.env };
+    // M4-S05: the reporter appends its job summary when GITHUB_STEP_SUMMARY names a file.
+    env.GITHUB_STEP_SUMMARY = join(dir, 'step-summary.md');
+    env.PLAYNIUM_REPORT_URL = 'https://ci.example.test/runs/7';
     delete env.NODE_TEST_CONTEXT; // set by \`node --test\`; must not reach the nested runner
     // One worker, so the first repetition finishes first: the old code then kept the pass.
     const res = spawnSync(process.execPath, [cli, 'test', '--config', join(dir, 'playwright.config.ts'), '--repeat-each=2', '--workers=1'], { cwd: dir, env, encoding: 'utf8', timeout: 120_000 });
@@ -46,6 +49,11 @@ test('always passes', () => {});
     const mixed = run.tests.filter((t) => t.title === 'fails on the first repetition only').sort((a, b) => a.repeatEachIndex! - b.repeatEachIndex!);
     assert.deepEqual(mixed.map((t) => [t.repeatEachIndex, t.outcome, t.attempts.length]), [[0, 'unexpected', 1], [1, 'expected', 1]]);
     assert.equal(mixed[0]!.id, mixed[1]!.id); // same test, two samples
+
+    const step = readFileSync(join(dir, 'step-summary.md'), 'utf8');
+    assert.match(step, /^### Playnium/m);
+    assert.match(step, /3 passed · 1 failed/);
+    assert.match(step, /\[Full Playnium report\]\(<https:\/\/ci\.example\.test\/runs\/7>\)/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

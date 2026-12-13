@@ -563,8 +563,9 @@ export default defineConfig({ testDir: '.', outputDir: 'nested-results', workers
   }
   const childEnv: NodeJS.ProcessEnv = { ...process.env, ...env };
   // Set by the outer runner for this worker, or debug switches that would make the
-  // nested run wait for a human.
-  for (const key of ['TEST_WORKER_INDEX', 'TEST_PARALLEL_INDEX', 'PLAYWRIGHT_TEST_BASE_URL', 'PWDEBUG']) delete childEnv[key];
+  // nested run wait for a human. GITHUB_STEP_SUMMARY: in CI, the nested run's Playnium reporter
+  // would add its own block to the job summary.
+  for (const key of ['TEST_WORKER_INDEX', 'TEST_PARALLEL_INDEX', 'PLAYWRIGHT_TEST_BASE_URL', 'PWDEBUG', 'GITHUB_STEP_SUMMARY']) delete childEnv[key];
   const cli = join(demo, 'node_modules', '@playwright', 'test', 'cli.js');
   const result = await new Promise<{ code: number | null; output: string }>((resolve) => {
     const child = execFile(process.execPath, [cli, 'test', '--config', join(dir, 'playwright.config.ts')], { cwd: dir, env: childEnv, timeout: 240_000, killSignal: 'SIGKILL' }, (_error, stdout, stderr) => resolve({ code: child.exitCode, output: stdout + stderr }));

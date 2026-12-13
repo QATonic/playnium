@@ -12,6 +12,9 @@ const REPEAT = 3;
 const demo = dirname(dirname(fileURLToPath(import.meta.url)));
 const cli = createRequire(import.meta.url).resolve('@playwright/test/cli');
 const env = { ...process.env, PLAYNIUM_EVAL_STRESS: '1' };
+// One job summary per CI job: the gate's eval writes it (M4-S05); the stress run is judged by
+// its exit code and check-eval.mjs, and its report is in the artifact.
+delete env.GITHUB_STEP_SUMMARY;
 
 const run = (args) => spawnSync(process.execPath, args, { cwd: demo, env, stdio: 'inherit' }).status ?? 1;
 
