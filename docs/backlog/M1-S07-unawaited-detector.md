@@ -62,6 +62,22 @@ silent-pass case (`expect.poll`/`toPass`), with the attachment also explaining t
 closed" failures; or drop the story, since the ESLint preset's `missing-playwright-await`
 reports all of these statically.
 
+**Decided (human, 2026-12-13): retarget** to the silent-pass case.
+
+**Found while implementing A (wrapped `expect`):** any wrapper function sits between the test
+and Playwright's matcher, and Playwright takes an assertion's location from the first stack
+frame outside its own packages. Every assertion's code frame and step location (HTML report,
+trace) then point at Playnium's `dist/index.js` instead of the test's line, for every user.
+Playwright hides library frames only through `setBoxedStackPrefixes` in
+`playwright-core/lib`, which non-negotiable 1 rules out. The wrapper was not committed.
+
+**Alternative found (public Reporter API, probe on 1.63):** Playwright reports each assertion as
+a step (`category: 'expect'`) with the test's own `location`. An unawaited `expect.poll` or
+`toPass` gets `onStepBegin` and no `onStepEnd` before `onTestEnd`; awaited ones end first.
+So `@playnium/reporter` can list them, with the right line, for any `expect` (Playwright's
+own included), at no runtime cost and with no API change in `@playnium/fixtures`. It cannot
+attach to the test or fail it; `'error'` would fail the run from `onEnd`. **Open (human).**
+
 ## Acceptance criteria
 
 - [ ] `playnium.spec.ts`: a test that deliberately omits `await` on `expect(...).toBeVisible()` receives attachment `playnium-unawaited.md` naming the line
