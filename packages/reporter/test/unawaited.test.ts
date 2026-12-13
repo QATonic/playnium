@@ -1,0 +1,90 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import PlayniumReporter from '../src/index.js';
+import { UnawaitedSteps } from '../src/unawaited.js';
+
+// M1-S07: an `expect` step that began and had not ended when its test ended was not awaited.
+type Step = { category: string; title: string; location?: { file: string; line: number; column: number }; parent?: Step };
+const step = (title: string, line?: number, parent?: Step, category = 'expect'): Step =>
+  ({ category, title, ...(line ? { location: { file: '/repo/tests/a.spec.ts', line, column: 3 } } : {}), ...(parent ? { parent } : {}) });
+
+test('open expect steps at test end are unawaited; the outermost only; ended ones and other categories are not', () => {
+  const steps = new UnawaitedSteps();
+  const result = {};
+  const poll = step('Expect "poll toBe"', 4);
+  const inner = step('Expect "toBe"', undefined, poll);
+  const awaited = step('Expect "toBeVisible"', 7);
+  const action = step('Click', 9, undefined, 'pw:api');
+  for (const s of [poll, inner, awaited, action]) steps.begin(result, s as never);
+  steps.end(result, awaited as never);
+  // Inner poll attempts stay open with it; only the assertion the test wrote is listed.
+  assert.deepEqual(steps.take(result, '/repo'), [{ assertion: 'Expect "poll toBe"', location: 'tests/a.spec.ts:4' }]);
+  assert.deepEqual(steps.take(result, '/repo'), [], 'take() forgets the attempt');
+});
+
+test('an open step with no location is listed with an unknown line', () => {
+  const steps = new UnawaitedSteps();
+  const result = {};
+  steps.begin(result, step('Expect "toPass"') as never);
+  assert.deepEqual(steps.take(result, '/repo'), [{ assertion: 'Expect "toPass"', location: 'unknown' }]);
+});
+
+// The reporter end to end, on fake Playwright objects.
+function fakeTest(title: string) {
+  const project = { name: 'p', repeatEach: 1 };
+  return {
+    title, location: { file: '/repo/tests/a.spec.ts', line: 1, column: 1 }, repeatEachIndex: 0,
+    parent: { project: () => project }, titlePath: () => ['', 'p', 'tests/a.spec.ts', title], outcome: () => 'expected',
+  };
+}
+const fakeResult = (status = 'passed') => ({ status, startTime: new Date(), duration: 5, attachments: [], errors: [] });
+
+async function run(options: Record<string, unknown>, scenario: (r: PlayniumReporter) => void) {
+  const dir = mkdtempSync(join(tmpdir(), 'playnium-unawaited-'));
+  try {
+    const reporter = new PlayniumReporter({ stdout: false, outputDir: join(dir, 'report'), historyFile: join(dir, 'history.jsonl'), ...options });
+    reporter.onBegin({ configFile: join(dir, 'playwright.config.ts'), rootDir: dir } as never, {} as never);
+    scenario(reporter);
+    const end = await reporter.onEnd({ status: 'passed', startTime: new Date(), duration: 10 } as never);
+    const summary = JSON.parse(readFileSync(join(dir, 'report', 'summary.json'), 'utf8'));
+    const html = readFileSync(join(dir, 'report', 'index.html'), 'utf8');
+    const history = readFileSync(join(dir, 'history.jsonl'), 'utf8');
+    return { end, summary, html, history };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function unawaitedTest(r: PlayniumReporter, title = 'poll not awaited', status = 'passed') {
+  const t = fakeTest(title); const res = fakeResult(status);
+  r.onStepBegin(t as never, res as never, step('Expect "poll toBe"', 4) as never);
+  r.onTestEnd(t as never, res as never);
+}
+
+test('default warn: listed in summary.json and the HTML report, the run keeps its status, history keeps none of it', async () => {
+  const { end, summary, html, history } = await run({}, (r) => unawaitedTest(r));
+  assert.equal(end, undefined);
+  assert.deepEqual(summary.unawaited, [{ test: 'poll not awaited', file: 'tests/a.spec.ts', assertion: 'Expect "poll toBe"', location: 'tests/a.spec.ts:4' }]);
+  assert.match(html, /Assertions nobody awaited/);
+  assert.match(html, /tests\/a\.spec\.ts:4/);
+  assert.doesNotMatch(history, /unawaited/);
+});
+
+test("'error' fails the run; 'off' records nothing", async () => {
+  const strict = await run({ unawaited: 'error' }, (r) => unawaitedTest(r));
+  assert.deepEqual(strict.end, { status: 'failed' });
+  const off = await run({ unawaited: 'off' }, (r) => unawaitedTest(r));
+  assert.equal(off.end, undefined);
+  assert.deepEqual(off.summary.unawaited, []);
+  assert.doesNotMatch(off.html, /Assertions nobody awaited/);
+});
+
+test("a timed-out or interrupted attempt's open steps were cut off, not unawaited; nothing listed means no section", async () => {
+  const { end, summary, html } = await run({ unawaited: 'error' }, (r) => { unawaitedTest(r, 'a', 'timedOut'); unawaitedTest(r, 'b', 'interrupted'); });
+  assert.equal(end, undefined);
+  assert.deepEqual(summary.unawaited, []);
+  assert.doesNotMatch(html, /Assertions nobody awaited/);
+});

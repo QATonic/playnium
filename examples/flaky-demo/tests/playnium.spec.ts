@@ -871,96 +871,64 @@ test('runs in the replacement worker', async ({ isolation }) => { expect(isolati
   }
 });
 
-// M1-S07: Playnium's expect notes every assertion that returns a promise; one still pending
-// when the test ends was not awaited. Default 'warn': an attachment naming the line, outcome
-// unchanged. 'error': the test fails. Nested runs, because the outcome under test is the whole
-// test's and the attachment is written in teardown.
+// M1-S07: an assertion that had begun and not finished when its test ended was not awaited.
+// The Playnium reporter sees it through Playwright's step events, for any `expect`, Playwright's
+// own included. Default 'warn': listed in summary.json and the report, outcomes unchanged.
+// 'error': the run fails. Nested runs: the result under test is the whole run's.
 const UNAWAITED_SPEC = `
-import { test, expect } from '@playnium/fixtures';
+import { test, expect } from '@playwright/test';
 test('poll not awaited', async () => {
   expect.poll(() => 1, { timeout: 2000 }).toBe(2);
 });
 test('toPass not awaited', async () => {
   expect(() => { expect(1).toBe(2); }).toPass({ timeout: 2000 });
 });
-test('locator assertion not awaited', async ({ page }) => {
-  await page.setContent('<p id="x" hidden>x</p>');
-  expect(page.locator('#x')).not.toBeHidden();
-});
 test('everything awaited', async ({ page }) => {
   await page.setContent('<p id="x">x</p>');
   await expect(page.locator('#x')).toBeVisible();
   await expect.poll(() => 1).toBe(1);
 });
-test('timed out while awaiting', async () => {
-  test.setTimeout(1000);
-  await expect.poll(() => 1, { timeout: 10_000 }).toBe(2);
+test('an awaited assertion that fails', async () => {
+  await expect.poll(() => 1, { timeout: 500 }).toBe(2);
 });
 `;
 const lineOf = (spec: string, needle: string) => spec.split('\n').findIndex((l) => l.includes(needle)) + 1;
-type JsonResult = { status: string; errors: Array<{ message?: string }>; attachments: Array<{ name: string; body?: string }> };
-function nestedResults(dir: string): Record<string, JsonResult> {
-  const report = JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8'));
-  const out: Record<string, JsonResult> = {};
-  const walk = (suite: { specs?: Array<{ title: string; tests: Array<{ results: JsonResult[] }> }>; suites?: unknown[] }) => {
-    for (const spec of suite.specs ?? []) out[spec.title] = spec.tests[0]!.results[0]!;
-    for (const child of suite.suites ?? []) walk(child as typeof suite);
-  };
-  for (const suite of report.suites) walk(suite);
+type Unawaited = { test: string; file: string; assertion: string; location: string };
+const unawaitedIn = (dir: string): Unawaited[] => JSON.parse(readFileSync(join(dir, 'playnium-report', 'summary.json'), 'utf8')).unawaited;
+const nestedStatuses = (dir: string): Record<string, string> => {
+  const out: Record<string, string> = {};
+  for (const spec of JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8')).suites[0].specs) out[spec.title] = spec.tests[0].results[0].status;
   return out;
-}
-const unawaitedReport = (r: JsonResult) => {
-  const a = r.attachments.find((x) => x.name === 'playnium-unawaited.md');
-  return a?.body === undefined ? undefined : Buffer.from(a.body, 'base64').toString('utf8');
 };
 
-test('unawaited (default warn): the report names each line; outcomes stay Playwright\'s (M1-S07)', async ({ baseURL }, testInfo) => {
+test('unawaited (default warn): the reporter lists each assertion with its line; outcomes stay Playwright\'s (M1-S07)', async ({ baseURL }, testInfo) => {
   test.setTimeout(300_000);
-  const { output, dir } = await nestedRun(testInfo, baseURL, UNAWAITED_SPEC);
+  const { output, dir } = await nestedRun(testInfo, baseURL, UNAWAITED_SPEC, {}, { playniumReport: true });
   try {
-    const r = nestedResults(dir);
-    const poll = r['poll not awaited']!;
-    expect(poll.status, output).toBe('passed'); // warn never changes the outcome
-    expect(unawaitedReport(poll)).toContain(`expect.poll(…).toBe | nested.spec.ts:${lineOf(UNAWAITED_SPEC, 'expect.poll(() => 1, { timeout: 2000 })')}`);
-    expect(unawaitedReport(r['toPass not awaited']!)).toContain(`expect(…).toPass | nested.spec.ts:${lineOf(UNAWAITED_SPEC, '.toPass(')}`);
-    // Playwright itself fails this one ("session closed") once the page is gone; the report says why.
-    const locator = r['locator assertion not awaited']!;
-    expect(locator.status).toBe('failed');
-    expect(unawaitedReport(locator)).toContain(`expect(…).not.toBeHidden | nested.spec.ts:${lineOf(UNAWAITED_SPEC, '.not.toBeHidden()')}`);
-    expect(r['everything awaited']!.status).toBe('passed');
-    expect(unawaitedReport(r['everything awaited']!)).toBeUndefined();
-    // An awaited assertion cut off by the test's timeout is not "not awaited".
-    expect(r['timed out while awaiting']!.status).toBe('timedOut');
-    expect(unawaitedReport(r['timed out while awaiting']!)).toBeUndefined();
+    expect(nestedStatuses(dir), output).toEqual({ 'poll not awaited': 'passed', 'toPass not awaited': 'passed', 'everything awaited': 'passed', 'an awaited assertion that fails': 'failed' });
+    expect(unawaitedIn(dir)).toEqual([
+      { test: 'poll not awaited', file: 'nested.spec.ts', assertion: 'Expect "poll toBe"', location: `nested.spec.ts:${lineOf(UNAWAITED_SPEC, 'expect.poll(() => 1, { timeout: 2000 })')}` },
+      { test: 'toPass not awaited', file: 'nested.spec.ts', assertion: 'Expect "toPass"', location: `nested.spec.ts:${lineOf(UNAWAITED_SPEC, '.toPass(')}` },
+    ]);
+    expect(readFileSync(join(dir, 'playnium-report', 'index.html'), 'utf8')).toContain('Assertions nobody awaited');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('unawaited: \'error\' fails the test and names the line (M1-S07)', async ({ baseURL }, testInfo) => {
+test('unawaited: \'error\' fails a run whose every test passed (M1-S07)', async ({ baseURL }, testInfo) => {
   test.setTimeout(300_000);
   const spec = `
-import { test, expect } from '@playnium/fixtures';
-test.use({ playnium: { unawaited: 'error' } });
+import { test, expect } from '@playwright/test';
 test('poll not awaited', async () => {
   expect.poll(() => 1, { timeout: 2000 }).toBe(2);
 });
-test.describe('off', () => {
-  test.use({ playnium: { unawaited: 'off' } });
-  test('poll not awaited, not tracked', async () => {
-    expect.poll(() => 1, { timeout: 2000 }).toBe(2);
-  });
-});
 `;
-  const { output, dir } = await nestedRun(testInfo, baseURL, spec);
+  const { code, output, dir } = await nestedRun(testInfo, baseURL, spec, {}, { playniumReport: { unawaited: 'error' } });
   try {
-    const poll = nestedResults(dir)['poll not awaited']!;
-    expect(poll.status, output).toBe('failed');
-    expect(poll.errors.map((e) => e.message).join('\n')).toContain(`expect.poll(…).toBe at nested.spec.ts:${lineOf(spec, 'expect.poll(')}`);
-    expect(unawaitedReport(poll)).toContain('nested.spec.ts');
-    const off = nestedResults(dir)['poll not awaited, not tracked']!;
-    expect(off.status).toBe('passed');
-    expect(unawaitedReport(off)).toBeUndefined();
+    expect(nestedStatuses(dir), output).toEqual({ 'poll not awaited': 'passed' });
+    expect(code, output).toBe(1);
+    expect(unawaitedIn(dir).map((u) => u.location)).toEqual([`nested.spec.ts:${lineOf(spec, 'expect.poll(')}`]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
