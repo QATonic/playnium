@@ -27,6 +27,24 @@ export interface TestRecord {
    * unexpected outcome.
    */
   category?: 'infra';
+  /**
+   * Attachments of each failing attempt (M4-S04): references only, never bodies. Set on the
+   * latest run's unexpected, non-infra failures, the tests the report lists; not written to
+   * history.
+   */
+  attachments?: AttachmentRef[];
+}
+
+export interface AttachmentRef {
+  /** The attempt it came from, 0-based. */
+  attempt: number;
+  name: string;
+  contentType: string;
+  /**
+   * Relative to the report folder, `/`-separated (`../test-results/…/trace.zip`). Absent when
+   * Playwright kept the attachment in memory, or the file is on another drive.
+   */
+  path?: string;
 }
 
 export interface RunRecord {

@@ -52,6 +52,12 @@ Paste the table into the PR when a story touches `initScript.ts`, `safeClick.ts`
 
 - `gotoReady`'s React detector scans up to 200 nodes once per navigation (~0.3 ms).
 - The strict-mode explainer re-resolves each candidate locator on failure only.
+- M4-S04 records attachment references for failing attempts only and reads inline bodies in
+  `onEnd`. Manual bench, Windows 11, 5,000 synthetic results with 3 attachments each, 500
+  failing, median of 9: P-2 `onTestEnd` 7.9–8.9 µs per test (was 6.1); P-3 `renderHtml`
+  4–5 ms and 730 KB with 500 inline 2 KB explanations (was 1 ms, 65 KB without them). Inline
+  text is capped at 512 KB of escaped HTML per report, so the HTML stays inside 2 MB whatever
+  the text contains. Attachment references are not written to history: P-8 is unchanged.
 - M4-S10 keeps one record per `--repeat-each` repetition. Manual bench, Windows 11, 4,500
   synthetic results, median of 9: P-2 `onTestEnd` 2.2–2.6 µs per test (was 2.2); the flake
   scores and clusters over 20 runs of 4,500 records 8–10 ms (was 7–8), the repetitions of a

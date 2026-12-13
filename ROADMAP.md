@@ -43,7 +43,8 @@ Only the first two exist as code; the rest are names from their PRDs.
 |---|---|---|
 | default reporter has no history or flake categorization | history with schema version, kept between CI runs; flake score (same-code flips, infra failures set aside); failure clusters by error and locator; HTML report and `summary.json`; redaction | ✅ |
 | `--repeat-each` repetitions overwrite each other | one record per repetition | ✅ |
-| traces and Playnium attachments are hard to find | attachment index (M4-S04), GitHub Actions job summary (M4-S05) | ⏳ |
+| traces and Playnium attachments are hard to find | attachment index: links per failed test, Playnium markdown inline | ✅ |
+| results are not visible in the CI run page | GitHub Actions job summary | ⏳ M4-S05 |
 | sharded runs fragment reports | cross-shard history merge | ⏳ M4-S01 |
 | known-flaky tests block the gate | quarantine | ⏳ M4-S02 |
 | history grows without bound | pruning and size cap | ⏳ M4-S07 |
