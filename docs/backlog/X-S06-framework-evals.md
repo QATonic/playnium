@@ -30,11 +30,30 @@ not when hydration finishes; only a real app can tell us whether that matters.
 
 ## Acceptance criteria
 
-- [ ] `gotoReady` returns `hydrated:react` / `hydrated:vue` and the immediate click works, 10/10 at `--workers=8`
-- [ ] Naive counterparts fail 10/10
-- [ ] If the React detector proves early (click lost after `hydrated:react`), a follow-up story is written and linked, and README Limits say so
+- [x] `gotoReady` returns `hydrated:react` / `hydrated:vue` and the immediate click works, 10/10 at `--workers=8`
+  (`--repeat-each=10 --workers=8`: 60 passed; check-eval PASS, 20 naive reasons matched)
+- [x] Naive counterparts fail 10/10 (20/20 with the declared `Received: 0`)
+- [x] If the React detector proves early (click lost after `hydrated:react`), a follow-up story is written and linked, and README Limits say so
+  (it did not: see Notes; no follow-up needed)
 - [ ] `pnpm gate` green
 
 ## Out of scope
 
 Next.js and Nuxt full builds (too heavy for the gate); Svelte/Angular (M1-S09).
+
+## Notes
+
+- The gate sits in the client entry, not on the bundle: the bundle loads with the page and
+  hydration waits for `GET /api/gate?key=…`. A held `<script>` would hold `load`, so plain
+  `goto` would wait for hydration too and the naive case could not fail. Plain React and
+  Vue SSR leave no fingerprint before their JS runs, so `gotoReady` reaches the detector
+  through its `appIdle` fallback (the held gate is an app request), then reads the fingerprint
+  again: `hydrated:react` / `hydrated:vue`, never `appIdle`.
+- The React detector is not early here. `__reactContainer$` is set by `hydrateRoot` before
+  hydration commits, but React attaches its root listeners at the same moment and hydrates
+  synchronously on a discrete event, replaying the click: 10/10 clicks right after
+  `hydrated:react` worked at `--workers=8`. No follow-up story.
+- No-op proof: `gotoReady` replaced by a plain `goto` that returns the right detector name
+  fails both cases (it has returned before the release).
+- New dependencies, in this private example only: `react`/`react-dom` 19.3.1, `vue` 3.5.47,
+  `esbuild` (already in the tree through tsx), `@types/react(-dom)`. `pnpm audit` covers them.

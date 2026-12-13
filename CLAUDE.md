@@ -177,6 +177,10 @@ the run (M1-S16: the auth session never touches disk). Consequences: the reporte
 that starts passing fails the gate (human decision needed); and the floor in
 `check-eval.mjs` should rise when scenarios are added. Retries are 0 by design.
 
+`pnpm eval` then runs `examples/frameworks` (X-S06): real React and Vue SSR pages for
+`gotoReady`'s detectors, in their own package so flaky-demo stays zero-dependency. Its
+`scripts/check-eval.mjs` reads Playwright's JSON report (no Playnium reporter), same contract.
+
 ### Backlog as data
 
 Stories are `docs/backlog/<id>-*.md` with validated frontmatter (`status`, `agent`,
@@ -194,6 +198,8 @@ with `pnpm backlog set`, not by hand.
   flake scoring, failure clustering, HTML report.
 - `examples/flaky-demo` — a deliberately flaky app plus `naive.spec.ts` (expected to
   fail) and `playnium.spec.ts` (expected to pass). This is the eval harness.
+- `examples/frameworks` — real React/Vue SSR pages (deps: react, react-dom, vue, esbuild)
+  for `gotoReady`'s framework detectors; part of `pnpm eval`.
 - `docs/` — the spec layer. **Read `docs/README.md` first.** PRDs in `docs/prd/`, one
   story per file in `docs/backlog/`, `plan.md`, `testing.md`, `security.md`, `performance.md`.
 - `ROADMAP.md` — the nine modules at a glance. Detail lives in `docs/prd/`.

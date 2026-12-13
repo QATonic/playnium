@@ -1,0 +1,26 @@
+{
+  "name": "@playnium/example-frameworks",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "serve": "tsx server.ts",
+    "test": "playwright test",
+    "eval": "playwright test && node scripts/check-eval.mjs",
+    "eval:stress": "node scripts/stress.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "vue": "3.5.47"
+  },
+  "devDependencies": {
+    "@playnium/fixtures": "workspace:*",
+    "@playwright/test": "1.63.0",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.19.2"
+  }
+}

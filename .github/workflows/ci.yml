@@ -65,4 +65,6 @@ jobs:
             examples/flaky-demo/playnium-report-stress
             examples/flaky-demo/test-results
             examples/flaky-demo/test-results-stress
+            examples/frameworks/test-results
+            examples/frameworks/test-results-stress
           retention-days: 7
