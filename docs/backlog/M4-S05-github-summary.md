@@ -3,7 +3,7 @@ id: M4-S05
 title: GitHub Actions job summary
 module: 4
 epic: ci
-status: in-progress
+status: review
 size: S
 agent: reporter-dev
 blocked-by: []
