@@ -216,7 +216,7 @@ test('ambiguous Save', async ({ page }) => {
   await page.goto('/duplicates');
   await page.getByRole('button', { name: 'Save' }).click({ timeout: 1000 });
 });
-`);
+`, {}, { playniumReport: true });
   try {
     expect(code, output).toBe(1);
     type Result = { errors: Array<{ message?: string }>; attachments: Array<{ name: string; path?: string; body?: string }> };
@@ -243,6 +243,10 @@ test('ambiguous Save', async ({ page }) => {
     expect(verdict).toContain('only one is in the viewport — the other is off-canvas');
     expect(verdict).toContain(['```ts', `page.${inViewAka}`, '```'].join('\n'));
     expect(verdict).not.toContain('Mobile toolbar');
+    // The Playnium report shows the explanation inline under the failed test (M4-S04).
+    const html = readFileSync(join(dir, 'playnium-report', 'index.html'), 'utf8');
+    expect(html).toContain('<summary>playnium-strict-mode.md</summary><pre>');
+    expect(html).toContain('## Verdict');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -544,13 +548,13 @@ test.describe('isolation: one id per worker', () => {
 
 // A one-off Playwright run in a fresh folder inside the demo (so imports resolve), against
 // this run's server. Returns its exit code and output; the caller removes `dir`.
-async function nestedRun(testInfo: { config: { configFile?: string } }, baseURL: string | undefined, spec: string, env: NodeJS.ProcessEnv = {}) {
+async function nestedRun(testInfo: { config: { configFile?: string } }, baseURL: string | undefined, spec: string, env: NodeJS.ProcessEnv = {}, opts: { playniumReport?: boolean } = {}) {
   const demo = dirname(testInfo.config.configFile!);
   const dir = mkdtempSync(join(demo, '.tmp-nested-'));
   try {
     writeFileSync(join(dir, 'playwright.config.ts'), `
 import { defineConfig } from '@playwright/test';
-export default defineConfig({ testDir: '.', outputDir: 'nested-results', workers: 1, timeout: 120000, reporter: [['line'], ['json', { outputFile: 'report.json' }]], use: { baseURL: ${JSON.stringify(baseURL)} } });
+export default defineConfig({ testDir: '.', outputDir: 'nested-results', workers: 1, timeout: 120000, reporter: [['line'], ['json', { outputFile: 'report.json' }]${opts.playniumReport ? ", ['@playnium/reporter', { stdout: false }]" : ''}], use: { baseURL: ${JSON.stringify(baseURL)} } });
 `);
     writeFileSync(join(dir, 'nested.spec.ts'), spec);
   } catch (error) {

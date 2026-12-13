@@ -17,6 +17,7 @@ blob-report/
 packages/reporter/test/.tmp-redact-*/
 packages/reporter/test/.tmp-infra-*/
 packages/reporter/test/.tmp-repeat-*/
+packages/reporter/test/.tmp-attach-*/
 
 # temp Playwright projects of the nested-run eval cases (isolation teardown, strict-mode explainer)
 examples/flaky-demo/.tmp-nested-*/
