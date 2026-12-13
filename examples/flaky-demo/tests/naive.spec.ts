@@ -6,6 +6,9 @@
  */
 import { test, expect, errors } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
+import { readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { nestedRun } from './nestedRun';
 
 /**
  * The failure each case must produce. A test.fail() case passes on *any* failure, so on its
@@ -163,4 +166,24 @@ test('duplicates: strict mode violation from off-canvas mobile control', failsWi
   await page.goto('/duplicates');
   await page.getByRole('button', { name: 'Save' }).click({ timeout: 1000 });
   await expect(page.locator('#saved')).toBeVisible();
+});
+
+// M1-S07: an assertion nobody awaits. expect.poll and toPass then keep running after the
+// test has ended, and the test passes without their result. A nested run, because the
+// outcome under test is the whole test's.
+test('unawaited: a test whose only assertion fails passes when nobody awaits it', failsWith(/Expected: "failed"\s+Received: "passed"/), async ({ baseURL }, testInfo) => {
+  test.fail(true, 'Plain Playwright ends the test before the unawaited expect.poll settles; nothing reports it.');
+  test.setTimeout(300_000);
+  const { output, dir } = await nestedRun(testInfo, baseURL, `
+import { test, expect } from '@playwright/test';
+test('poll not awaited', async () => {
+  expect.poll(() => 1, { timeout: 2000 }).toBe(2);
+});
+`);
+  try {
+    const report = JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8'));
+    expect(report.suites[0].specs[0].tests[0].results[0].status, output).toBe('failed');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
