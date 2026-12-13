@@ -2,8 +2,14 @@ export type Status = 'passed' | 'failed' | 'timedOut' | 'skipped' | 'interrupted
 export type Outcome = 'expected' | 'unexpected' | 'flaky' | 'skipped';
 
 export interface TestRecord {
-  /** Stable id: project + file + title path. */
+  /** Stable id: project + file + title path. The same for every `--repeat-each` repetition. */
   id: string;
+  /**
+   * Which `--repeat-each` repetition this record is (0-based), set only when the project
+   * repeats its tests (M4-S10). Each repetition is its own record; flake scoring reads the
+   * repetitions of one run as extra samples of one test.
+   */
+  repeatEachIndex?: number;
   title: string;
   file: string;
   project: string;
@@ -57,7 +63,12 @@ export interface FlakeScore {
 export interface FailureCluster {
   signature: string;
   head: string;
+  /**
+   * Failing records in the latest run: under `--repeat-each`, each failing repetition counts,
+   * so `count` can exceed `tests.length` (M4-S10).
+   */
   count: number;
+  /** Each failing test once, whatever its number of failing repetitions. */
   tests: { id: string; title: string; file: string }[];
   /** Runs in which this cluster appeared, newest first. */
   runs: string[];

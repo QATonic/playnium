@@ -42,7 +42,8 @@ clear job; nothing ships without the layer that applies.
   (`nestedRun` in `playnium.spec.ts`, used by the explainer and isolation-teardown evals),
   which reads the child's JSON report and attachments; a `test.fail()` case proves nothing about our output. Each
   story PR shows that making the fixture a no-op turns its eval red.
-- **Run:** `pnpm eval`; `pnpm eval:stress` (`--repeat-each=3 --workers=8`, exit code only)
+- **Run:** `pnpm eval`; `pnpm eval:stress` (`--repeat-each=3 --workers=8`, judged by `check-eval.mjs
+  --repeat-each=3`)
   runs in CI after the gate.
 
 ## Layer 3 — Compatibility matrix

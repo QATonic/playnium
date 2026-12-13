@@ -38,6 +38,12 @@ had uncommitted changes** (`git.dirty` is `false`, tracked files only). A flip a
 is a regression or its fix; one next to local edits is an edit loop. A retry-to-pass always
 counts. A test that fails every time is broken, not flaky — it scores 0 and shows in failures.
 
+**`--repeat-each`**: every repetition is its own record (same `id`, `repeatEachIndex` set),
+so totals, `summary.json`, the failure list and clusters count each one. For the flake
+score the repetitions of one run are samples of one test: a pass and a fail among them is
+one flaky event, and the run is one run seen. A cluster's `count` is failing repetitions;
+its test list names each test once.
+
 **Infrastructure failures** — the browser could not launch, its executable is missing, or
 the worker process crashed — are recorded with `category: 'infra'` and set aside: they are
 not runs seen, not flips, not in the trend, and not clustered. The report lists them in their
@@ -229,7 +235,9 @@ how many it met, so a cache shared across a version change never misreads histor
 - **A flip compares a test with the previous run it took part in** (skipped and infra runs
   aside). If that run built another commit, the flip is not counted, even if an older run
   built the same commit.
-- A retry-to-pass counts once; the green runs on either side of it are not flips.
+- A retry-to-pass counts once; the green runs on either side of it are not flips. A run whose
+  `--repeat-each` repetitions mix passes and fails is read the same way: one flaky event that
+  ends green, on a dirty tree too.
 - **Infra classification is by message.** Only the listed launch, remote-browser connect,
   executable, `webServer` and worker-crash messages count; anything else (a dead app server,
   `ERR_CONNECTION_REFUSED`) is a normal failure. A test is infra only when every failing

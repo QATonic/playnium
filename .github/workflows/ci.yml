@@ -41,8 +41,9 @@ jobs:
         env:
           CI: true
       # The eval again at high parallelism: a scenario that only fails on a quiet machine is a
-      # flaky gate (docs/testing.md, Layer 2; X-S04). Exit code only: --reporter=dot keeps
-      # these repeats out of the Playnium history and summary.
+      # flaky gate (docs/testing.md, Layer 2; X-S04). Judged by check-eval.mjs on the Playnium
+      # summary like the gate's eval, with floors × 3 (M4-S10). Its report, JSON and history
+      # are separate (scripts/stress.mjs), so the cached history holds the gate's runs only.
       - run: pnpm eval:stress
         env:
           CI: true
@@ -58,6 +59,7 @@ jobs:
           name: playnium-report
           path: |
             examples/flaky-demo/playnium-report
+            examples/flaky-demo/playnium-report-stress
             examples/flaky-demo/test-results
             examples/flaky-demo/test-results-stress
           retention-days: 7

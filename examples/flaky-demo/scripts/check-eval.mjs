@@ -11,14 +11,31 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 const MIN_PASSED = 59;
 const MIN_REASON_CHECKS = 6; // one per naive case, plus the api-only guard; raise it when you add one
 
-const summary = JSON.parse(readFileSync(new URL('../playnium-report/summary.json', import.meta.url), 'utf8'));
+// `--repeat-each=N` (eval:stress): each repetition is its own record in the Playnium summary
+// (M4-S10) and its own result in Playwright's report, so both floors scale with N. Any other
+// argument, `--repeat-each 3` included, is refused: a floor silently left at × 1 passes.
+let REPEAT = 1;
+for (const arg of process.argv.slice(2)) {
+  const m = /^--repeat-each=([1-9]\d*)$/.exec(arg);
+  if (!m) {
+    console.error(`[eval] FAIL\n - unknown argument ${JSON.stringify(arg)}: the only one is --repeat-each=<positive integer>`);
+    process.exit(1);
+  }
+  REPEAT = Number(m[1]);
+}
+// scripts/stress.mjs sets this; playwright.config.ts then writes to the stress outputs.
+const stress = process.env.PLAYNIUM_EVAL_STRESS === '1';
+const minPassed = MIN_PASSED * REPEAT;
+const minReasonChecks = MIN_REASON_CHECKS * REPEAT;
+
+const summary = JSON.parse(readFileSync(new URL(stress ? '../playnium-report-stress/summary.json' : '../playnium-report/summary.json', import.meta.url), 'utf8'));
 const { totals } = summary;
 
 const problems = [];
 if (totals.failed > 0) problems.push(`${totals.failed} unexpected failure(s) — a playnium fixture regressed or a naive test started passing`);
-if (totals.passed < MIN_PASSED) problems.push(`expected at least ${MIN_PASSED} expected-outcome tests, saw ${totals.passed}`);
+if (totals.passed < minPassed) problems.push(`expected at least ${minPassed} expected-outcome tests${REPEAT > 1 ? ` (${MIN_PASSED} × ${REPEAT} repetitions)` : ''}, saw ${totals.passed}`);
 
-const report = JSON.parse(readFileSync(new URL('../test-results/eval-report.json', import.meta.url), 'utf8'));
+const report = JSON.parse(readFileSync(new URL(stress ? '../test-results-stress/eval-report.json' : '../test-results/eval-report.json', import.meta.url), 'utf8'));
 const ANSI = /\u001b\[[0-9;]*m/g;
 const specs = [];
 const walk = (suite) => { for (const s of suite.specs ?? []) specs.push(s); for (const c of suite.suites ?? []) walk(c); };
@@ -40,7 +57,7 @@ for (const spec of specs) {
     }
   }
 }
-if (checked < MIN_REASON_CHECKS) problems.push(`expected at least ${MIN_REASON_CHECKS} failure-reason checks, ran ${checked}`);
+if (checked < minReasonChecks) problems.push(`expected at least ${minReasonChecks} failure-reason checks, ran ${checked}`);
 
 // 3. The auth session stays in memory (M1-S16, docs/security.md T-5): after the whole run,
 //    teardowns and every worker included, nothing may sit under .playnium/auth.
@@ -55,4 +72,4 @@ if (problems.length) {
   console.error('[eval] FAIL\n - ' + problems.join('\n - '));
   process.exit(1);
 }
-console.log(`[eval] PASS — ${totals.passed} expected outcomes, ${totals.failed} unexpected, ${totals.flaky} flaky; ${checked} naive failures matched their declared reason`);
+console.log(`[eval] PASS${REPEAT > 1 ? ` (--repeat-each=${REPEAT})` : ''} — ${totals.passed} expected outcomes, ${totals.failed} unexpected, ${totals.flaky} flaky; ${checked} naive failures matched their declared reason`);

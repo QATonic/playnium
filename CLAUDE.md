@@ -63,11 +63,10 @@ Things that will trip you up:
   script's request bookkeeping). Anything that needs a real page is covered by the eval harness.
 - Locally the demo server (port 4310) is reused if already running; restart it after
   changing `server.ts` or `public/*.html`.
-- `check-eval.mjs` requires a minimum number of expected outcomes, so `-g` or
-  `--repeat-each` runs only make sense with plain `playwright test`, not `pnpm eval`.
-- `eval:stress` reports through `--reporter=dot` and its exit code only: the Playnium
-  reporter merges `--repeat-each` repetitions into one record (M4-S10), so `summary.json`
-  is not a verdict for repeated runs.
+- `check-eval.mjs` requires a minimum number of expected outcomes, so `-g` runs only make
+  sense with plain `playwright test`, not `pnpm eval`. For `--repeat-each=N`, pass the same
+  `--repeat-each=N` to `check-eval.mjs`: it scales both floors (`eval:stress` does this, via
+  `scripts/stress.mjs`, writing to `playnium-report-stress/` and its own history file).
 - **Known issues:** the review table in `docs/plan.md` ("Review 2026-11-30") lists every
   confirmed defect with its story. Don't fix one in passing; it has a story with
   acceptance criteria.
@@ -132,7 +131,8 @@ X-S01 is `done`, so `check-internals` fails the build on `new Function`/`eval` i
 ### Reporter: collect → append → analyze → render
 
 `index.ts` (the `Reporter` class) builds one `TestRecord` per test across retries in
-`onTestEnd`, keyed `project::file::titlePath`. In `onEnd` it appends a `RunRecord` line to
+`onTestEnd`, keyed `project::file::titlePath` (one record per `--repeat-each` repetition,
+same `id`). In `onEnd` it appends a `RunRecord` line to
 `.playnium/history.jsonl` (`store.ts`, append-only, next to the Playwright config; each line
 carries `schema`, `read` skips newer ones; CI restores and saves it with `actions/cache`), reads
 the last `window` runs, and passes them through pure functions:

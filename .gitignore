@@ -3,6 +3,7 @@ dist/
 test-results/
 playwright-report/
 playnium-report/
+playnium-report-stress/
 .playnium/
 blob-report/
 *.log
@@ -15,6 +16,7 @@ blob-report/
 # temp Playwright project of the reporter redaction test
 packages/reporter/test/.tmp-redact-*/
 packages/reporter/test/.tmp-infra-*/
+packages/reporter/test/.tmp-repeat-*/
 
 # temp Playwright projects of the nested-run eval cases (isolation teardown, strict-mode explainer)
 examples/flaky-demo/.tmp-nested-*/
