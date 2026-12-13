@@ -67,7 +67,7 @@ function unawaitedTest(r: PlayniumReporter, dir: string, title = 'poll not await
 test('default warn: listed in summary.json and the HTML report, the run keeps its status, history keeps none of it', async () => {
   const { end, summary, html, history } = await run({}, (r, d) => unawaitedTest(r, d));
   assert.equal(end, undefined);
-  assert.deepEqual(summary.unawaited, [{ test: 'poll not awaited', file: 'tests/a.spec.ts', assertion: 'Expect "poll toBe"', location: 'tests/a.spec.ts:4' }]);
+  assert.deepEqual(summary.unawaited, [{ test: 'poll not awaited', file: 'tests/a.spec.ts', project: 'p', assertion: 'Expect "poll toBe"', location: 'tests/a.spec.ts:4' }]);
   assert.match(html, /Assertions nobody awaited/);
   assert.match(html, /tests\/a\.spec\.ts:4/);
   assert.doesNotMatch(history, /unawaited/);
@@ -87,4 +87,44 @@ test("a timed-out or interrupted attempt's open steps were cut off, not unawaite
   assert.equal(end, undefined);
   assert.deepEqual(summary.unawaited, []);
   assert.doesNotMatch(html, /Assertions nobody awaited/);
+});
+
+// Cold review: Playwright itself leaves awaited assertions running in a failed attempt (a
+// throw before the await, an outer toPass cut off, a crashed worker). Only a passed attempt's
+// open steps say "nobody awaited this": the silent pass the feature is for.
+function attempt(r: PlayniumReporter, dir: string, status: string, line: number, title = 'Expect "poll toBe"') {
+  const t = fakeTest('retried', dir); const res = fakeResult(status);
+  r.onStepBegin(t as never, res as never, { category: 'expect', title, location: { file: join(dir, 'tests', 'a.spec.ts'), line, column: 3 } } as never);
+  r.onTestEnd(t as never, res as never);
+}
+
+test('a failed attempt is never listed; the passed retry after it is', async () => {
+  const { summary } = await run({}, (r, d) => { attempt(r, d, 'failed', 4); attempt(r, d, 'passed', 6); });
+  assert.deepEqual(summary.unawaited.map((u: { location: string }) => u.location), ['tests/a.spec.ts:6']);
+  const failedOnly = await run({ unawaited: 'error' }, (r, d) => attempt(r, d, 'failed', 4));
+  assert.deepEqual(failedOnly.summary.unawaited, []);
+  assert.equal(failedOnly.end, undefined);
+});
+
+test("'error' only turns a passed run into a failed one: an interrupted run stays interrupted", async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'playnium-unawaited-'));
+  try {
+    const reporter = new PlayniumReporter({ stdout: false, outputDir: join(dir, 'report'), historyFile: join(dir, 'history.jsonl'), unawaited: 'error' });
+    reporter.onBegin({ configFile: join(dir, 'playwright.config.ts'), rootDir: dir } as never, {} as never);
+    unawaitedTest(reporter, dir);
+    assert.equal(await reporter.onEnd({ status: 'interrupted', startTime: new Date(), duration: 10 } as never), undefined);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a custom message as the title is redacted, cleaned of control characters, capped, and escaped in HTML', async () => {
+  const long = `<b>secret</b> Bearer abc123DEF456ghi789\u001b[31m ${'x'.repeat(400)}`;
+  const { summary, html } = await run({}, (r, d) => attempt(r, d, 'passed', 4, long));
+  const shown: string = summary.unawaited[0].assertion;
+  assert.ok(!shown.includes('abc123DEF456ghi789'), shown);
+  assert.ok(!/[\u0000-\u001f]/.test(shown));
+  assert.ok(shown.length <= 201, String(shown.length));
+  assert.ok(html.includes('&lt;b&gt;secret'));
+  assert.equal(summary.unawaited[0].project, 'p');
 });

@@ -177,7 +177,7 @@ test('unawaited: a test whose only assertion fails passes when nobody awaits it'
   const { output, dir } = await nestedRun(testInfo, baseURL, `
 import { test, expect } from '@playwright/test';
 test('poll not awaited', async () => {
-  expect.poll(() => 1, { timeout: 2000 }).toBe(2);
+  expect.poll(() => 1, { timeout: 60_000 }).toBe(2);
 });
 `);
   try {

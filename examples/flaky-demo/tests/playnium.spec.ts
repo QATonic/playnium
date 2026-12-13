@@ -4,11 +4,10 @@
 import { test, expect, pendingRequests, appIdle, installPlaynium, totp, idleDiagnostics } from '@playnium/fixtures';
 import { test as plainTest, errors, type APIRequestContext, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { execFile } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { nestedRun } from './nestedRun';
 import { fileURLToPath } from 'node:url';
+import { nestedRun } from './nestedRun';
 
 const hydrated = (page: Page) => page.evaluate(() => document.documentElement.getAttribute('data-hydrated'));
 // Clicks the demo page counted itself (/double-submit, /busy-dead).
@@ -878,10 +877,10 @@ test('runs in the replacement worker', async ({ isolation }) => { expect(isolati
 const UNAWAITED_SPEC = `
 import { test, expect } from '@playwright/test';
 test('poll not awaited', async () => {
-  expect.poll(() => 1, { timeout: 2000 }).toBe(2);
+  expect.poll(() => 1, { timeout: 60_000 }).toBe(2);
 });
 test('toPass not awaited', async () => {
-  expect(() => { expect(1).toBe(2); }).toPass({ timeout: 2000 });
+  expect(() => { expect(1).toBe(2); }).toPass({ timeout: 60_000 });
 });
 test('everything awaited', async ({ page }) => {
   await page.setContent('<p id="x">x</p>');
@@ -893,7 +892,7 @@ test('an awaited assertion that fails', async () => {
 });
 `;
 const lineOf = (spec: string, needle: string) => spec.split('\n').findIndex((l) => l.includes(needle)) + 1;
-type Unawaited = { test: string; file: string; assertion: string; location: string };
+type Unawaited = { test: string; file: string; project: string; assertion: string; location: string };
 const unawaitedIn = (dir: string): Unawaited[] => JSON.parse(readFileSync(join(dir, 'playnium-report', 'summary.json'), 'utf8')).unawaited;
 const nestedStatuses = (dir: string): Record<string, string> => {
   const out: Record<string, string> = {};
@@ -907,8 +906,8 @@ test('unawaited (default warn): the reporter lists each assertion with its line;
   try {
     expect(nestedStatuses(dir), output).toEqual({ 'poll not awaited': 'passed', 'toPass not awaited': 'passed', 'everything awaited': 'passed', 'an awaited assertion that fails': 'failed' });
     expect(unawaitedIn(dir)).toEqual([
-      { test: 'poll not awaited', file: 'nested.spec.ts', assertion: 'Expect "poll toBe"', location: `nested.spec.ts:${lineOf(UNAWAITED_SPEC, 'expect.poll(() => 1, { timeout: 2000 })')}` },
-      { test: 'toPass not awaited', file: 'nested.spec.ts', assertion: 'Expect "toPass"', location: `nested.spec.ts:${lineOf(UNAWAITED_SPEC, '.toPass(')}` },
+      { test: 'poll not awaited', file: 'nested.spec.ts', project: '', assertion: 'Expect "poll toBe"', location: `nested.spec.ts:${lineOf(UNAWAITED_SPEC, 'expect.poll(() => 1, { timeout: 60_000 })')}` },
+      { test: 'toPass not awaited', file: 'nested.spec.ts', project: '', assertion: 'Expect "toPass"', location: `nested.spec.ts:${lineOf(UNAWAITED_SPEC, '.toPass(')}` },
     ]);
     expect(readFileSync(join(dir, 'playnium-report', 'index.html'), 'utf8')).toContain('Assertions nobody awaited');
   } finally {
@@ -921,7 +920,7 @@ test('unawaited: \'error\' fails a run whose every test passed (M1-S07)', async 
   const spec = `
 import { test, expect } from '@playwright/test';
 test('poll not awaited', async () => {
-  expect.poll(() => 1, { timeout: 2000 }).toBe(2);
+  expect.poll(() => 1, { timeout: 60_000 }).toBe(2);
 });
 `;
   const { code, output, dir } = await nestedRun(testInfo, baseURL, spec, {}, { playniumReport: { unawaited: 'error' } });

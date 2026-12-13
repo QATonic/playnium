@@ -190,10 +190,10 @@ export default class PlayniumReporter implements Reporter {
       (rec.attachments ??= []).push(ref);
     }
     rec.durationMs += result.duration;
-    // A timeout or an interrupt cuts off assertions that were awaited: not unawaited ones.
+    // Only a passed attempt: a failed, timed-out or interrupted one can leave awaited
+    // assertions running (a throw before the `await`, an outer `toPass` cut off, a crash).
     const open = this.steps.take(result, this.rootDir, this.redact);
-    const cutOff = result.status === 'timedOut' || result.status === 'interrupted' || result.status === 'skipped';
-    for (const u of cutOff ? [] : open) {
+    for (const u of result.status === 'passed' ? open : []) {
       const list = (rec.unawaited ??= []);
       if (!list.some((x) => x.assertion === u.assertion && x.location === u.location)) list.push(u);
     }
@@ -275,7 +275,7 @@ export default class PlayniumReporter implements Reporter {
     const { passRates } = summary(runs);
     const infra = infraFailures(run);
 
-    const unawaited = tests.flatMap((t) => (t.unawaited ?? []).map((u) => ({ test: t.title, file: t.file.split(sep).join('/'), ...u })));
+    const unawaited = tests.flatMap((t) => (t.unawaited ?? []).map((u) => ({ test: t.title, file: t.file.split(sep).join('/'), project: t.project, ...(t.repeatEachIndex === undefined ? {} : { repeatEachIndex: t.repeatEachIndex }), ...u })));
     const outDir = this.outDir;
     mkdirSync(outDir, { recursive: true });
     // Playnium's own markdown, shown inline under its failed test, redacted like every other
@@ -304,7 +304,8 @@ export default class PlayniumReporter implements Reporter {
       }
       console.log(`[playnium] report: ${join(outDir, 'index.html')}`);
     }
-    if (this.opts.unawaited === 'error' && unawaited.length) return { status: 'failed' };
+    // Only a passed run: an interrupted one (Ctrl-C, exit 130) or a failed one keeps its status.
+    if (this.opts.unawaited === 'error' && unawaited.length && result.status === 'passed') return { status: 'failed' };
     return undefined;
   }
 }

@@ -1,11 +1,11 @@
 ---
 id: M1-S07
-title: Runtime unawaited-promise detector
+title: Unawaited assertions in the reporter (was runtime unawaited-promise detector)
 module: 1
 epic: hygiene
 status: todo
 size: M
-agent: fixture-author
+agent: reporter-dev
 blocked-by: [M1-S06]
 prd: docs/prd/01-readiness.md
 ---
@@ -84,9 +84,9 @@ Amended per the decisions above (the reporter design; the silent-pass case):
 
 - [x] `playnium.spec.ts`: a run whose test leaves `expect.poll` or `toPass` unawaited gets it listed by `@playnium/reporter` (`summary.json` `unawaited`, the HTML report) with its line; the naive counterpart passes silently with plain Playwright
 - [x] Default `'warn'` leaves every outcome as Playwright reports it; `unawaited: 'error'` fails a run whose tests all passed
-- [x] Overhead ≤ 0.1 ms per tracked call: 0.16 µs per step event, in the reporter process (`performance.md`)
+- [x] Overhead ≤ 0.1 ms per tracked call: 0.12 µs per step event, 8.7 µs per attempt's `take()`, in the reporter process (`bench/unawaited.bench.ts`, `performance.md`)
 - [x] ~~Does not wrap when `page` is already proxied~~: nothing is wrapped (decision)
-- [x] README Limits: only assertions still running at test end; unawaited locator assertions already fail in Playwright; the reporter lists, it does not attach or fail one test
+- [x] README Limits: only passed attempts and assertions still running at test end; unawaited locator assertions already fail in Playwright; `Promise.race`/`any` false positive; the reporter lists, it does not attach or fail one test
 - [ ] `pnpm gate` green
 
 ## Notes
@@ -96,5 +96,10 @@ Amended per the decisions above (the reporter design; the silent-pass case):
   the reporter change both failed (`unawaited` undefined; exit 0), commit c445158.
 - A wrapped `expect` was built first and dropped (see Decision needed): it moved every
   assertion's location to Playnium's `dist`.
+- Cold review: only passed attempts are read (a failed attempt can leave awaited assertions
+  running); `'error'` overrides only a passed run; titles capped and cleaned; `summary.json`
+  entries carry `project` and `repeatEachIndex`; the bench is committed. Kept as a documented
+  false positive: `Promise.race`/`any` losers in a passing test. `blocked-by: [M1-S06]` is at
+  `review` in the same batch.
 - `nestedRun` moved to `examples/flaky-demo/tests/nestedRun.ts` (shared by both specs) and takes
   reporter options.

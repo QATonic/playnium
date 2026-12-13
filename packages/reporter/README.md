@@ -81,11 +81,12 @@ they nor the contents are written to history.
 
 An `expect.poll` or `expect(fn).toPass()` without `await` keeps running after its test has
 ended, and the test passes without its result. Playwright reports every assertion to
-reporters as a step with the test's own line; one still running when its test ends was not
-awaited. The reporter lists those under **Assertions nobody awaited** in the HTML report, in
-`summary.json` (`unawaited: [{ test, file, assertion, location }]`), on stdout and in the job
+reporters as a step with the test's own line. In a test that passed, an assertion still
+running when the test ended was, with one exception (`Promise.race`/`Promise.any`, below),
+not awaited. The reporter lists those under **Assertions nobody awaited** in the HTML report, in
+`summary.json` (`unawaited: [{ test, file, project, repeatEachIndex?, assertion, location }]`), on stdout and in the job
 summary (M1-S07). It works for any `expect`, Playwright's own included, and adds nothing to
-the test process. `unawaited: 'error'` fails the run.
+the test process. `unawaited: 'error'` turns a passed run into a failed one (exit 1).
 
 ```
 [playnium] 1 assertion nobody awaited: Expect "poll toBe" at tests/cart.spec.ts:42
@@ -390,12 +391,19 @@ No failures.
 
 ## Limits
 
-- **Assertions nobody awaited: only ones still running when the test ended.** An unawaited
-  locator or page assertion (`toBeVisible`, `toHaveTitle`) is not listed: Playwright already
-  fails that test when its page closes ("session closed"), at the right line. One that
-  finished before the test ended is not listed either. A test that timed out or was
-  interrupted is skipped (its awaited assertion was cut off). The reporter cannot fail one
-  test, only the run (`'error'`), and it lists, it does not attach to the test.
+- **Assertions nobody awaited: only passed attempts, only ones still running at the end.**
+  - An unawaited locator or page assertion (`toBeVisible`, `toHaveTitle`) is not listed:
+    Playwright already fails that test when its page closes ("session closed"), at the right
+    line. One that finished before the test ended is not listed either.
+  - Failed, timed-out and interrupted attempts are not read: Playwright can leave an awaited
+    assertion running there (a throw before the `await`, an outer `toPass` cut off, a
+    crashed worker).
+  - **False positive:** `await Promise.race([...])` or `Promise.any` over assertions leaves the
+    losers running in a passing test; they are listed, and `'error'` fails the run.
+  - The reporter cannot fail one test, only the run, and it lists, it does not attach to the
+    test. Reporters listed before it in `reporter: [...]` have already printed "passed" when
+    `'error'` changes the run's status; list `@playnium/reporter` first if that matters. An
+    interrupted or failed run keeps its own status.
 - **History in CI needs your cache** ([recipes](#history-in-ci)). Two jobs that run at the
   same time on one branch both restore the same history, and the later save wins, so the
   other job's run is missing from the next restore.
