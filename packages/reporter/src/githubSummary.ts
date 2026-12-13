@@ -88,6 +88,8 @@ function render(args: GithubSummaryArgs, flaky: FlakeScore[], clusterRows: numbe
     : `${plural(runs.length, 'run')} in history`;
   lines.push(`${where ? `${where} · ` : ''}${history}`);
   if (infra.length) lines.push('', `${plural(infra.length, 'infrastructure failure')}, left out of scores and clusters.`);
+  const unawaited = latest.tests.reduce((n, x) => n + (x.unawaited?.length ?? 0), 0);
+  if (unawaited) lines.push('', `${plural(unawaited, 'assertion')} nobody awaited: listed in the report.`);
 
   lines.push('');
   if (clusters.length === 0) lines.push(t.failed === 0 ? 'No failures.' : 'No failure clusters.');

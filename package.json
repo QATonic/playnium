@@ -12,19 +12,22 @@
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
-    "lint": "turbo run lint",
+    "lint": "pnpm --filter @playnium/eslint-config build && eslint .",
     "demo": "pnpm --filter @playnium/example-flaky-demo test",
-    "eval": "pnpm --filter @playnium/example-flaky-demo eval",
-    "eval:stress": "pnpm --filter @playnium/example-flaky-demo eval:stress",
+    "eval": "pnpm --filter @playnium/example-flaky-demo eval && pnpm --filter @playnium/example-frameworks eval",
+    "eval:stress": "pnpm --filter @playnium/example-flaky-demo eval:stress && pnpm --filter @playnium/example-frameworks eval:stress",
     "backlog": "node scripts/backlog.mjs",
     "check-internals": "node scripts/check-internals.mjs",
-    "gate": "pnpm typecheck && pnpm build && pnpm --filter @playnium/fixtures test && pnpm --filter @playnium/reporter test && pnpm check-internals && pnpm backlog validate && pnpm eval",
+    "gate": "pnpm typecheck && pnpm build && pnpm --filter @playnium/fixtures test && pnpm --filter @playnium/reporter test && pnpm --filter @playnium/eslint-config test && pnpm lint && pnpm check-internals && pnpm backlog validate && pnpm eval",
     "clean": "rm -rf packages/*/dist examples/*/test-results examples/*/playnium-report examples/*/.playnium"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-playwright": "^2.12.2",
     "tsup": "^8.3.5",
     "turbo": "^2.3.3",
-    "typescript": "^5.7.2"
+    "typescript": "^5.7.2",
+    "typescript-eslint": "^8.75.0"
   }
 }

@@ -84,10 +84,13 @@ class FakeContext {
 }
 class FakePage {
   gotos: string[] = [];
+  /** Set to hold Playnium's reload open (or reject it) from the test. */
+  gotoResult: Promise<null> | undefined;
+  closed = false;
   constructor(public current: string) {}
   url() { return this.current; }
-  isClosed() { return false; }
-  async goto(u: string) { this.gotos.push(u); return null; }
+  isClosed() { return this.closed; }
+  async goto(u: string) { this.gotos.push(u); return this.gotoResult ?? null; }
 }
 const header = (cookies: Array<{ name: string; value: string }>) => cookies.map((c) => `${c.name}=${c.value}`).join('; ');
 
@@ -204,4 +207,68 @@ test('watch: a failed re-login fails the test with the login error, and nothing 
   const failure = await watch.stop();
   assert.equal(calls, 1);
   assert.match(failure?.message ?? '', /login for role "default" failed: 500/);
+});
+
+test('watch: "reloaded" is noted only once the reload has finished, and stop() never waits for it (M1-S17)', async () => {
+  const { ctx, watch, annotations, release } = setup();
+  const page = new FakePage('about:blank');
+  let finish!: () => void;
+  page.gotoResult = new Promise((r) => { finish = () => r(null); });
+  navigate(ctx, page, { url: 'http://app.test/dashboard?token=s3cret', status: 401, cookie: header(OLD) });
+  release();
+  await settle();
+  assert.deepEqual(page.gotos, ['http://app.test/dashboard?token=s3cret']);
+  assert.match(notes(annotations), /reloading \/dashboard/);
+  assert.doesNotMatch(notes(annotations), /reloaded/, 'not before the reload has finished');
+  finish();
+  await settle();
+  assert.match(notes(annotations), /^reloaded \/dashboard$/m);
+  assert.equal(await watch.stop(), undefined);
+  assert.doesNotMatch(notes(annotations), /s3cret/);
+});
+
+test('watch: a reload that another navigation replaced is noted without its error text (M1-S17)', async () => {
+  const { ctx, watch, annotations, release } = setup();
+  const page = new FakePage('about:blank');
+  let fail!: () => void;
+  page.gotoResult = new Promise((_r, j) => { fail = () => j(new Error('page.goto: Navigation to "http://app.test/dashboard?token=s3cret" is interrupted by another navigation')); });
+  navigate(ctx, page, { url: 'http://app.test/dashboard?token=s3cret', status: 401, cookie: header(OLD) });
+  release();
+  await settle();
+  fail();
+  await settle();
+  assert.equal(await watch.stop(), undefined);
+  assert.match(notes(annotations), /^the reload of \/dashboard did not finish: another navigation replaced it, or it failed$/m);
+  assert.doesNotMatch(notes(annotations), /reloaded|s3cret|interrupted/);
+});
+
+test('watch: a reload cut short by a closing page is not noted (M1-S17)', async () => {
+  const { ctx, watch, annotations, release } = setup();
+  const page = new FakePage('about:blank');
+  let fail!: () => void;
+  page.gotoResult = new Promise((_r, j) => { fail = () => j(new Error('Target page, context or browser has been closed')); });
+  navigate(ctx, page, { url: 'http://app.test/dashboard', status: 401, cookie: header(OLD) });
+  release();
+  await settle();
+  page.closed = true;
+  fail();
+  await settle();
+  assert.equal(await watch.stop(), undefined);
+  assert.doesNotMatch(notes(annotations), /reloaded|did not finish/);
+});
+
+test('watch: a reload that settles after stop() is not noted, whichever way it ends (M1-S17)', async () => {
+  for (const ending of ['resolve', 'reject'] as const) {
+    const { ctx, watch, annotations, release } = setup();
+    const page = new FakePage('about:blank');
+    let end!: () => void;
+    page.gotoResult = new Promise((r, j) => { end = ending === 'resolve' ? () => r(null) : () => j(new Error('context closed')); });
+    navigate(ctx, page, { url: 'http://app.test/dashboard', status: 401, cookie: header(OLD) });
+    release();
+    await settle();
+    assert.equal(await watch.stop(), undefined);
+    end(); // the page still reports open: the context closed first
+    await settle();
+    assert.doesNotMatch(notes(annotations), /reloaded|did not finish/, ending);
+  }
 });

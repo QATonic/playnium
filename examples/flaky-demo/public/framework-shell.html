@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Framework shell</title>
+<style>body{font:16px system-ui;max-width:640px;margin:40px auto;padding:0 16px}</style></head>
+<body>
+<!-- Server-rendered markup with the markers a framework leaves (M1-S09), no framework installed:
+     ?fw=angular: <app-root ng-version ngh> (Angular SSR with hydration; Angular removes ngh from
+     a host when it hydrates it). ?fw=sveltekit: the __sveltekit_<hash> global SvelteKit's inline
+     script sets (no hydrated signal exists, so Playnium has no Svelte detector).
+     Hydration arrives as a dynamic import() after load, held by the server until the test
+     releases ?key=… (POST /api/hydration/release). appIdle does not wait for import(): only a
+     fingerprint can hold gotoReady here.
+     ?fw=angular&route=1: the button sits in a routed page (<page-route ngh>). The root hydrates
+     on the first release and then lazy-loads the route, held under the key <key>-route, like a
+     router's loadComponent: the page's own host keeps ngh until then. -->
+{{markup}}
+<script>
+  const params = new URLSearchParams(location.search);
+  const key = params.get('key') || '';
+  const load = (k) => import('/api/hydration/module.js?key=' + encodeURIComponent(k));
+  // What Angular does to a host it creates: drop ngh (its hydration info is read) and set
+  // __ngContext__.
+  const create = (host) => { host.removeAttribute('ngh'); host.__ngContext__ = 1; };
+  const wire = () => {
+    document.getElementById('add').addEventListener('click', () => {
+      const li = document.createElement('li');
+      li.textContent = 'Item ' + (document.querySelectorAll('#items li').length + 1);
+      document.getElementById('items').appendChild(li);
+    });
+    window.__hydrated = true;
+  };
+  let stage = 0;
+  window.__hydrate = () => {
+    stage++;
+    const root = document.querySelector('app-root');
+    if (!root) return wire(); // sveltekit
+    if (stage === 1) {
+      create(root);
+      const route = document.querySelector('page-route');
+      if (!route) return wire();
+      return load(key + '-route'); // the router lazy-loads the page after bootstrap
+    }
+    create(document.querySelector('page-route'));
+    wire();
+  };
+  addEventListener('load', () => load(key));
+</script>
+</body></html>

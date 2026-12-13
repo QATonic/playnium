@@ -6,6 +6,9 @@
  */
 import { test, expect, errors } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
+import { readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { nestedRun } from './nestedRun';
 
 /**
  * The failure each case must produce. A test.fail() case passes on *any* failure, so on its
@@ -27,8 +30,18 @@ test('hydration: click before listeners attach does nothing', failsWith(/expect\
   await expect(page.locator('#items li')).toHaveCount(1, { timeout: 1000 });
 });
 
+test('angular: a click before an SSR Angular app hydrates is lost', failsWith(/expect\(locator\)\.toHaveCount\(expected\) failed[\s\S]*Locator:\s+locator\('#items li'\)[\s\S]*Received: 0/), async ({ page, request }) => {
+  test.fail(true, 'goto returns at load; the server-rendered button has no handler until Angular hydrates.');
+  const key = randomUUID();
+  await page.goto(`/framework-shell?fw=angular&key=${key}`);
+  await page.getByRole('button', { name: 'Add item' }).click();
+  await request.post(`/api/hydration/release?key=${key}`);
+  await expect(page.locator('#items li')).toHaveCount(1, { timeout: 1000 });
+});
+
 test('busy-network: networkidle never settles', failsWith(/page\.goto: Timeout \d+ms exceeded[\s\S]*waiting until "networkidle"/), async ({ page }) => {
   test.fail(true, 'SSE stream + heartbeat polling keep the network busy forever.');
+  // eslint-disable-next-line playwright/no-networkidle -- the naive case: what the preset bans, failing
   await page.goto('/busy-network', { waitUntil: 'networkidle', timeout: 3000 });
   await expect(page.locator('#status')).toHaveText('loaded');
 });
@@ -37,6 +50,7 @@ test('busy-network: a networkidle timeout does not say what held it open', fails
   test.fail(true, 'Playwright reports the timeout, not the SSE stream that kept the network busy.');
   await page.goto('/busy-network');
   await expect(page.locator('#status')).toHaveText('loaded');
+  // eslint-disable-next-line playwright/no-networkidle -- the naive case: what the preset bans, failing
   const error = await page.waitForLoadState('networkidle', { timeout: 500 }).then(() => null, (e: Error) => e);
   // It did time out (if networkidle ever settles here, this fails with another reason and
   // check-eval flags it); the point is what the message leaves out.
@@ -84,6 +98,48 @@ test('auth: a session that expires between two tests leaves the second one signe
   expect(response?.status()).toBe(200);
 });
 
+test('auth: a test that signs out breaks the shared session for the next test', failsWith(/expect\(received\)\.toBe\(expected\)[\s\S]*Expected: 200[\s\S]*Received: 401/), async ({ browser, playwright, baseURL }) => {
+  test.fail(true, 'One stored session per role is shared by every test; a logout test ends it for all of them.');
+  const user = `naive-logout-${process.pid}-${Date.now()}`;
+  const api = await playwright.request.newContext({ baseURL });
+  await api.post('/api/login', { data: { user, password: 'demo-password' } });
+  const session = await api.storageState();
+  await api.dispose();
+  // Two contexts with the stored session stand in for two tests in one worker.
+  const first = await browser.newContext({ storageState: session });
+  const firstPage = await first.newPage();
+  await firstPage.goto('/dashboard');
+  await firstPage.request.post('/api/logout'); // the first test tests signing out
+  await first.close();
+  const second = await browser.newContext({ storageState: session });
+  const response = await (await second.newPage()).goto('/dashboard');
+  await second.close();
+  expect(response?.status()).toBe(200);
+});
+
+test.describe('auth: one stored session per test', () => {
+  // The usual setup: the suite's storageState is the user's stored session.
+  test.use({
+    storageState: async ({ playwright, baseURL }, use) => {
+      const api = await playwright.request.newContext({ baseURL });
+      await api.post('/api/login', { data: { user: `naive-roles-${process.pid}-${Date.now()}`, password: 'demo-password' } });
+      const state = await api.storageState();
+      await api.dispose();
+      await use(state);
+    },
+  });
+
+  test('auth: a second context for an admin in the same test is the stored user again', failsWith(/expect\(received\)\.toBe\(expected\)[\s\S]*Expected: "admin"[\s\S]*Received: "user"/), async ({ browser }) => {
+    test.fail(true, 'A context a test creates gets the test\'s storageState; a second role needs its own login and wiring.');
+    const context = await browser.newContext(); // meant for the admin
+    const admin = await context.newPage();
+    await admin.goto('/dashboard');
+    const role = await admin.locator('#role').textContent();
+    await context.close();
+    expect(role).toBe('admin');
+  });
+});
+
 test('auth: an API login to a two-factor account with only the password is rejected', failsWith(/expect\(received\)\.toBe\(expected\)[\s\S]*Expected: 200[\s\S]*Received: 401/), async ({ request }) => {
   test.fail(true, 'The account needs a one-time code; Playwright ships no TOTP helper, so teams script the UI or add otpauth.');
   const response = await request.post('/api/login', { data: { user: `2fa-naive-${process.pid}`, password: 'demo-password' } });
@@ -110,4 +166,24 @@ test('duplicates: strict mode violation from off-canvas mobile control', failsWi
   await page.goto('/duplicates');
   await page.getByRole('button', { name: 'Save' }).click({ timeout: 1000 });
   await expect(page.locator('#saved')).toBeVisible();
+});
+
+// M1-S07: an assertion nobody awaits. expect.poll and toPass then keep running after the
+// test has ended, and the test passes without their result. A nested run, because the
+// outcome under test is the whole test's.
+test('unawaited: a test whose only assertion fails passes when nobody awaits it', failsWith(/Expected: "failed"\s+Received: "passed"/), async ({ baseURL }, testInfo) => {
+  test.fail(true, 'Plain Playwright ends the test before the unawaited expect.poll settles; nothing reports it.');
+  test.setTimeout(300_000);
+  const { output, dir } = await nestedRun(testInfo, baseURL, `
+import { test, expect } from '@playwright/test';
+test('poll not awaited', async () => {
+  expect.poll(() => 1, { timeout: 60_000 }).toBe(2);
+});
+`);
+  try {
+    const report = JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8'));
+    expect(report.suites[0].specs[0].tests[0].results[0].status, output).toBe('failed');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

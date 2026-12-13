@@ -69,6 +69,12 @@ const orders: Record<string, number> = Object.create(null);
 // it: POST /api/_expire?user=U ends every session of U, as a token timeout would. Scoped to one
 // user, not all sessions, so parallel workers (each with its own user) never expire each other.
 const sessions = new Map<string, string>(); // token -> user
+const sessionToken = (cookie: string | undefined) => /(?:^|;\s*)session=([\w-]+)/.exec(cookie ?? '')?.[1];
+// Roles (M1-S03): a user whose name starts with `admin-` is an admin; everyone else a user.
+const dashboardFor = (user: string) => page('dashboard.html')
+  .replace('{{user}}', user)
+  .replace('{{role}}', user.startsWith('admin-') ? 'admin' : 'user')
+  .replace('{{panel}}', user.startsWith('admin-') ? '<section id="admin-panel"><h2>Admin panel</h2></section>' : '');
 const sessionUser = (cookie: string | undefined) => {
   const token = /(?:^|;\s*)session=([\w-]+)/.exec(cookie ?? '')?.[1];
   return token === undefined ? undefined : sessions.get(token);
@@ -90,6 +96,11 @@ const server = createServer((req, res) => {
     case '/busy-dead': return html(page('busy-dead.html'));
     case '/long-poll': return html(page('long-poll.html'));
     case '/plain-app': return html(page('plain-app.html').replace('{{id}}', url.searchParams.get('id') === 'root' ? 'root' : 'app'));
+    case '/framework-shell': return html(page('framework-shell.html').replace('{{markup}}', url.searchParams.get('fw') === 'sveltekit'
+      ? '<div style="display: contents"><button id="add">Add item</button><ul id="items"></ul></div><script>__sveltekit_1x2y3z = { base: "" };</script>'
+      : url.searchParams.get('route') === '1'
+        ? '<app-root ng-version="22.3.3" ngh="0" ng-server-context="ssr"><nav>App</nav><page-route ngh="1"><button id="add">Add item</button><ul id="items"></ul></page-route></app-root>'
+        : '<app-root ng-version="22.3.3" ngh="0" ng-server-context="ssr"><button id="add">Add item</button><ul id="items"></ul></app-root>'));
     case '/fingerprint': return html(page('fingerprint.html').replace('{{markup}}', url.searchParams.get('fw') === 'nuxt'
       ? '<div id="__nuxt"><button>Nuxt app</button></div><script>window.__NUXT__ = {};</script>'
       : '<div id="__next"><button>Next app</button></div><script id="__NEXT_DATA__" type="application/json">{"page":"/"}</script>'));
@@ -101,12 +112,20 @@ const server = createServer((req, res) => {
     }
     case '/login': return html(page('login.html'));
     case '/api/hydration/bundle':
+    case '/api/hydration/module.js':
     case '/api/hydration/release': {
       const key = keyOf(url);
       if (!key) { res.writeHead(400); res.end(); return; }
       // A demo server: drop stale keys (a page closed before its release) instead of growing.
       if (hydration.size > 10_000) hydration.clear();
       const entry = hydration.get(key) ?? { released: false };
+      if (url.pathname === '/api/hydration/module.js') {
+        // M1-S09's framework shell: the same gate, answered as the module that hydrates.
+        const sendModule = () => { res.writeHead(200, { 'content-type': 'text/javascript' }); res.end('window.__hydrate();'); };
+        if (entry.released) releaseBundle(key, sendModule);
+        else hydration.set(key, { ...entry, send: sendModule });
+        return;
+      }
       if (url.pathname === '/api/hydration/bundle') {
         const send = () => json({ hydrate: true });
         if (entry.released) releaseBundle(key, send);
@@ -131,7 +150,7 @@ const server = createServer((req, res) => {
     case '/dashboard': {
       const user = sessionUser(req.headers.cookie);
       if (!user) { res.writeHead(401, { 'content-type': 'text/html; charset=utf-8' }); res.end('<h1>Not signed in</h1>'); return; }
-      return html(page('dashboard.html').replace('{{user}}', user));
+      return html(dashboardFor(user));
     }
     case '/api/login': {
       if (req.method !== 'POST') { res.writeHead(405); res.end(); return; }
@@ -154,6 +173,15 @@ const server = createServer((req, res) => {
       }, LOGIN_DELAY_MS));
       return;
     }
+    // Signs the caller out (M1-S03): ends this session and clears the cookie, as apps do.
+    case '/api/logout': {
+      if (req.method !== 'POST') { res.writeHead(405); res.end(); return; }
+      const token = sessionToken(req.headers.cookie);
+      if (token) sessions.delete(token);
+      res.writeHead(200, { 'content-type': 'application/json', 'set-cookie': 'session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0' });
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
     // Ends every session of one user (M1-S02): the next request with their cookie is signed out.
     case '/api/_expire': {
       if (req.method !== 'POST') { res.writeHead(405); res.end(); return; }
@@ -166,7 +194,7 @@ const server = createServer((req, res) => {
     case '/account': {
       const user = sessionUser(req.headers.cookie);
       if (!user) { res.writeHead(302, { location: '/login?next=%2Faccount' }); res.end(); return; }
-      return html(page('dashboard.html').replace('{{user}}', user).replaceAll('Dashboard', 'Account'));
+      return html(dashboardFor(user).replaceAll('Dashboard', 'Account'));
     }
     // A page no signed-in demo user may see: 403 is the app's answer, not an expired session.
     case '/forbidden': {

@@ -1,4 +1,4 @@
-import type { FullConfig, FullResult, Reporter, Suite, TestCase, TestResult } from '@playwright/test/reporter';
+import type { FullConfig, FullResult, Reporter, Suite, TestCase, TestResult, TestStep } from '@playwright/test/reporter';
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dirname, join, relative, resolve, sep } from 'node:path';
@@ -11,9 +11,11 @@ import { combinedOutcome } from './outcome.js';
 import { renderHtml } from './html.js';
 import { githubSummary, writeGithubSummary } from './githubSummary.js';
 import { attachmentRef, collectInline, inlinable, INLINE_MAX_BYTES, INLINE_TOTAL_BYTES } from './attachments.js';
+import { UnawaitedSteps } from './unawaited.js';
 import type { AttachmentRef, RunRecord, Status, TestRecord } from './types.js';
 
 export type { RunRecord, TestRecord, AttachmentRef, FlakeScore, FailureCluster } from './types.js';
+export type { UnawaitedAssertion } from './unawaited.js';
 export { errorSignature, errorHead } from './signature.js';
 export { flakeScores, failureClusters, summary } from './analyze.js';
 export { HistoryStore } from './store.js';
@@ -33,6 +35,13 @@ export interface PlayniumReporterOptions {
    * are on by default; `patterns` adds your own. Best-effort, see the README.
    */
   redact?: RedactOptions;
+  /**
+   * Assertions still running when their test ended, i.e. nobody awaited them (M1-S07): an
+   * unawaited `expect.poll` or `toPass` lets a test pass without its result. `'warn'` (default)
+   * lists them in the report, `summary.json` and stdout; `'error'` also fails the run;
+   * `'off'` ignores them.
+   */
+  unawaited?: 'warn' | 'error' | 'off';
 }
 
 // A single-line error can be megabytes (a dumped response). Redaction runs on a bounded
@@ -120,9 +129,10 @@ export default class PlayniumReporter implements Reporter {
   // a reference only, and history never sees the text (M4-S04).
   private bodies = new Map<AttachmentRef, string>();
   private bodyBytes = 0;
+  private readonly steps = new UnawaitedSteps();
 
   constructor(options: PlayniumReporterOptions = {}) {
-    this.opts = { historyFile: options.historyFile ?? '', outputDir: options.outputDir ?? 'playnium-report', window: options.window ?? 20, stdout: options.stdout ?? true };
+    this.opts = { historyFile: options.historyFile ?? '', outputDir: options.outputDir ?? 'playnium-report', window: options.window ?? 20, stdout: options.stdout ?? true, unawaited: options.unawaited ?? 'warn' };
     this.redact = createRedactor(options.redact);
   }
 
@@ -134,6 +144,14 @@ export default class PlayniumReporter implements Reporter {
     this.startedAt = new Date();
     if (!this.opts.historyFile) this.opts.historyFile = join(this.rootDir, '.playnium', 'history.jsonl');
     this.outDir = resolve(this.rootDir, this.opts.outputDir);
+  }
+
+  onStepBegin(_test: TestCase, result: TestResult, step: TestStep) {
+    if (this.opts.unawaited !== 'off') this.steps.begin(result, step);
+  }
+
+  onStepEnd(_test: TestCase, result: TestResult, step: TestStep) {
+    if (this.opts.unawaited !== 'off') this.steps.end(result, step);
   }
 
   onTestEnd(test: TestCase, result: TestResult) {
@@ -172,6 +190,13 @@ export default class PlayniumReporter implements Reporter {
       (rec.attachments ??= []).push(ref);
     }
     rec.durationMs += result.duration;
+    // Only a passed attempt: a failed, timed-out or interrupted one can leave awaited
+    // assertions running (a throw before the `await`, an outer `toPass` cut off, a crash).
+    const open = this.steps.take(result, this.rootDir, this.redact);
+    for (const u of result.status === 'passed' ? open : []) {
+      const list = (rec.unawaited ??= []);
+      if (!list.some((x) => x.assertion === u.assertion && x.location === u.location)) list.push(u);
+    }
     const byCase = this.cases.get(key) ?? new Map();
     this.cases.set(key, byCase);
     byCase.set(test, { start: Math.max(byCase.get(test)?.start ?? -Infinity, started), outcome: test.outcome() });
@@ -215,7 +240,7 @@ export default class PlayniumReporter implements Reporter {
     this.tests.set(key, rec);
   }
 
-  async onEnd(result: FullResult) {
+  async onEnd(result: FullResult): Promise<{ status?: FullResult['status'] } | undefined> {
     const tests = [...this.tests.values()];
     const totals = { passed: 0, failed: 0, flaky: 0, skipped: 0 };
     for (const t of tests) {
@@ -242,7 +267,7 @@ export default class PlayniumReporter implements Reporter {
     const store = new HistoryStore(this.opts.historyFile);
     // Attachment references are for this run's report only: nothing reads them back from
     // history (security rule 8), and they would grow every line (P-8).
-    const appended = store.append({ ...run, tests: tests.map(({ attachments: _, ...t }) => t) }, { once: named });
+    const appended = store.append({ ...run, tests: tests.map(({ attachments: _, unawaited: __, ...t }) => t) }, { once: named });
     const runs = store.read(this.opts.window);
     const skippedNewer = store.skippedNewer;
     const scores = flakeScores(runs, this.opts.window);
@@ -250,6 +275,7 @@ export default class PlayniumReporter implements Reporter {
     const { passRates } = summary(runs);
     const infra = infraFailures(run);
 
+    const unawaited = tests.flatMap((t) => (t.unawaited ?? []).map((u) => ({ test: t.title, file: t.file.split(sep).join('/'), project: t.project, ...(t.repeatEachIndex === undefined ? {} : { repeatEachIndex: t.repeatEachIndex }), ...u })));
     const outDir = this.outDir;
     mkdirSync(outDir, { recursive: true });
     // Playnium's own markdown, shown inline under its failed test, redacted like every other
@@ -265,7 +291,7 @@ export default class PlayniumReporter implements Reporter {
     // (M4-S05). PLAYNIUM_REPORT_URL, if you set it, links the full report.
     const stepSummary = process.env.GITHUB_STEP_SUMMARY;
     if (stepSummary) writeGithubSummary(stepSummary, () => githubSummary({ latest: run, runs, scores, clusters, infra, window: this.opts.window, reportUrl: process.env.PLAYNIUM_REPORT_URL }));
-    writeFileSync(join(outDir, 'summary.json'), JSON.stringify({ run: run.runId, totals, flakyInHistory: scores.filter((s) => s.score > 0).length, infra: infra.length, clusters: clusters.map((c) => ({ head: c.head, count: c.count })) }, null, 2));
+    writeFileSync(join(outDir, 'summary.json'), JSON.stringify({ run: run.runId, totals, flakyInHistory: scores.filter((s) => s.score > 0).length, infra: infra.length, clusters: clusters.map((c) => ({ head: c.head, count: c.count })), unawaited }, null, 2));
 
     if (this.opts.stdout) {
       const flakyN = scores.filter((s) => s.score > 0).length;
@@ -273,7 +299,13 @@ export default class PlayniumReporter implements Reporter {
       // Says how much history the scores rest on: in CI, 1 means the cache was not restored.
       if (!appended) console.log(`[playnium] run ${run.runId} is already in the history (PLAYNIUM_RUN_ID): not appended again`);
       console.log(`[playnium] ${runs.length === this.opts.window ? `${runs.length}+ runs in history (the last ${runs.length} analyzed)` : `${runs.length} run${runs.length === 1 ? '' : 's'} in history`}${skippedNewer ? ` · skipped ${skippedNewer} line${skippedNewer === 1 ? '' : 's'} written by a newer @playnium/reporter` : ''}`);
+      if (unawaited.length) {
+        console.log(`[playnium] ${unawaited.length} assertion${unawaited.length === 1 ? '' : 's'} nobody awaited${this.opts.unawaited === 'error' ? ' (unawaited: \'error\': the run fails)' : ''}: ${unawaited.slice(0, 5).map((u) => `${u.assertion} at ${u.location}`).join('; ')}${unawaited.length > 5 ? '; …' : ''}`);
+      }
       console.log(`[playnium] report: ${join(outDir, 'index.html')}`);
     }
+    // Only a passed run: an interrupted one (Ctrl-C, exit 130) or a failed one keeps its status.
+    if (this.opts.unawaited === 'error' && unawaited.length && result.status === 'passed') return { status: 'failed' };
+    return undefined;
   }
 }

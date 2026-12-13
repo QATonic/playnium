@@ -34,7 +34,7 @@ lands. This section shrinks as they ship.
 
 | issue | workaround today | story |
 |---|---|---|
-| React/Vue detection has no eval against a real React or Vue app yet. | Prefer the `data-playnium-ready` contract where you can. | X-S06 |
+| React detection is not yet tested during selective hydration: `__reactContainer$` is set at `hydrateRoot()`, before a `<Suspense>` boundary hydrates. | On a Suspense-heavy app (Next App Router, streaming SSR), use `readySignal` or the `data-playnium-ready` contract. | X-S08 |
 
 ## Fixtures
 
@@ -106,17 +106,32 @@ Detection order:
    `data-playnium-ready="false"`) and flip it to `"true"` from your post-hydration
    hook. If the attribute is declared, `gotoReady` waits for it; if absent, the page
    has not opted in and detection continues.
-3. React / Next.js — a mount point or one of its first 200 descendants carries a
+3. Angular — see below. Checked first, so a React or Vue widget on an Angular page cannot
+   stand in for it.
+4. React / Next.js — a mount point or one of its first 200 descendants carries a
    `__reactFiber$` / `__reactContainer$` key. On a Next page only Next's own root counts
    (`#__next`, or the document for the App Router), so a React widget elsewhere on the page
    is not mistaken for the app.
-4. Vue / Nuxt — a mount point has `__vue_app__`; honors `nuxt-delay-hydration`. On a Nuxt
+5. Vue / Nuxt — a mount point has `__vue_app__`; honors `nuxt-delay-hydration`. On a Nuxt
    page React keys are ignored.
-5. Fallback — `appIdle` quiet window.
+6. Fallback — `appIdle` quiet window.
+
+Angular (M1-S09): present when a mount point (usually `<app-root>`, a body child) has
+`ng-version`, which the server renders too. Hydrated when every such root has
+`__ngContext__` (Angular sets it on each host it creates) **and no element on the page still
+has `ngh`**: with SSR hydration the server puts `ngh` on every component host and Angular
+removes it as it creates that component, so a routed page (a lazy `loadComponent`) that
+hydrates after bootstrap keeps `gotoReady` waiting. `ngh` inside an `@defer` block (`ngb`)
+hydrates on its own trigger and is not waited for. A root the server marked
+`ngSkipHydration` (ShadowDom, i18n without i18n hydration) or an SSR page without hydration
+has no `ngh`; it is waited for until Angular creates it. Source: `@angular/core` 22.3,
+`fesm2022/_debug_node-chunk.mjs` (`ng-version` on the root host, `ngh` removed in
+`retrieveHydrationInfo` and `renderComponent`, `__ngContext__` in `attachPatchData`, `ngb`
+for defer blocks). Not on a Next or Nuxt page.
 
 A framework counts as present only on a **fingerprint** it leaves: React keys, Next's
 `__NEXT_DATA__` or `self.__next_f`, Vue's `__vue_app__`, Nuxt's `__NUXT__`,
-`__NUXT_DATA__` or delay-hydration promise. Element ids (`#__next`, `#root`, `#__nuxt`,
+`__NUXT_DATA__` or delay-hydration promise, Angular's `ng-version`. Element ids (`#__next`, `#root`, `#__nuxt`,
 `#app`, plus `<html>`, `<body>` and its first 20 children) are only where to look. A page
 with no fingerprint gets `appIdle` and returns `'appIdle'` without waiting for
 `hydrationTimeout`. A page with a fingerprint is waited on; if it has not hydrated within
@@ -133,8 +148,18 @@ annotation names no URL: paths can carry tokens (`/reset/<token>`).
 | `appIdle` | — | options for the fallback |
 | `waitUntil` | `'load'` | passed to `page.goto` |
 
-Limits: Svelte/SvelteKit, Solid, Qwik, and Angular have no reliable fingerprint yet —
-use `readySignal` or the data attribute. The React heuristic scans the first 200 nodes
+Limits: Svelte/SvelteKit, Solid and Qwik have no detector — use `readySignal` or the data
+attribute. SvelteKit marks its presence (a `__sveltekit_<hash>` global) but exposes no
+hydrated signal: `hydrated` is module-local in `@sveltejs/kit` 3.5
+(`src/runtime/client/client.js`), and Svelte 5 keeps its handlers under a `Symbol` and its
+delegation roots in a module `Map`. So `gotoReady` returns `'appIdle'` on a SvelteKit page,
+possibly before hydration (M1-S09). Angular: the root must be a mount point or one of `<body>`'s first 20
+children; `getAllAngularRootElements` is not used (standalone apps do not install it);
+clicks inside an `@defer` block that hydrates later are Angular's event replay's to keep,
+not the detector's; an `ngh` that never goes (an Angular fragment no app hydrates) holds
+`gotoReady` until `hydrationTimeout`, then it falls back and annotates; client-only routes
+that load after bootstrap leave no `ngh` to wait on (Playwright's auto-waiting covers their
+elements). Checked against static pages only; a real Angular app eval is X-S09. The React heuristic scans the first 200 nodes
 under the root; a page whose hydrated subtree starts deeper will fall back to `appIdle`.
 A client-rendered app (no SSR) leaves no fingerprint until it mounts. With the default
 `waitUntil: 'load'` an app mounted by its entry module has mounted by then. One that mounts
@@ -144,8 +169,12 @@ returns `'appIdle'` before it mounts. Playwright's auto-waiting assertions and a
 wait for its elements; for a synchronous read right after `gotoReady`, use `readySignal` or
 the `data-playnium-ready` contract. A `gotoReady` called outside a running test (a script,
 global setup) cannot annotate and just falls back. The React detector fires on `__reactContainer$`, which React sets
-when `hydrateRoot()` is called, not when hydration finishes; React replays early clicks,
-but no eval against a real React app proves it yet (X-S06).
+when `hydrateRoot()` is called, not when hydration finishes. `examples/frameworks` checks it
+against real React 19 and Vue 3.5 SSR roots (X-S06), but only where hydration commits right
+away: a click inside a `<Suspense>` boundary that is still dehydrated can be dropped, and
+that case is not tested yet (X-S08). A plain (non-Next/Nuxt) SSR page has no fingerprint
+before `hydrateRoot()`/`mount()`: if that waits on a dynamic `import()`, `gotoReady` returns
+`'appIdle'` first.
 
 ### `safeClick(locator, options?)`
 
@@ -192,8 +221,8 @@ Limits:
   `click()` you would have had. Listeners on `window` are not counted, because they say
   nothing about one control (Playwright adds its own there).
 - React 17+ attaches its listeners to the root container at `hydrateRoot()`; before that a
-  button is unhandled and `safeClick` waits. No eval against a real React app proves it yet
-  (X-S06).
+  button is unhandled and `safeClick` waits. No `safeClick` eval runs against a real React
+  app yet (the X-S08 page is where one belongs).
 - A listener added with `{ once: true }` that already fired, or removed through an
   `AbortSignal`, still counts. Again the safe direction: one click, no wait.
 - `reaction` is page-wide. A ticking clock or a polling request next to a dead button
@@ -273,8 +302,10 @@ test('dashboard', async ({ page }) => {
 | option | default | meaning |
 |---|---|---|
 | `auth.login` | none (auth is off) | `({ request }) => Promise<StorageState \| void>`. `request` is a fresh API request context bound to your `baseURL` that throws on a 4xx/5xx response. The cookies it holds when `login` returns become the session. Return a storage state yourself to use that instead. |
-| `auth.expiry.statuses` | `[401, 403]` | Statuses of a page navigation that mean the session has expired. `[]` turns status detection off. |
+| `auth.expiry.statuses` | `[401, 403]` | Statuses of a page navigation that mean the session has expired. `[]` turns status detection off. `auth.expiry` is for `auth.login` only: a named role sets `roles.<name>.expiry`, and `auth.expiry` without `auth.login` is an error. |
 | `auth.expiry.loginUrlPattern` | none | A navigation redirected to a URL matching this pattern (the full URL) means the session has expired. |
+| `auth.roles` | none | Named roles, `{ [name]: { login, expiry? } }`, each signed in once per worker (see [Several roles](#several-roles-authroles-and-authas)). `auth.login` is the role `"default"`. |
+| `auth.role` | `"default"` if `auth.login` is set, else none | The role the test signs in as. None: the test starts signed out. |
 
 How it behaves:
 
@@ -305,7 +336,9 @@ to `expiry.loginUrlPattern`, means the server has ended the session. Playnium th
 3. repeats the navigation if it started as a GET and the page is still where the expired
    one left it, so the test's next auto-waiting step sees the signed-in page. The test's own
    `goto` already returned the 401 response: assert on the page, not on that status. A form
-   POST is never repeated.
+   POST is never repeated. The reload is noted as `reloading /path`, then `reloaded /path`
+   once it has finished, or `the reload of /path did not finish: …` when another navigation
+   replaced it. Navigating again while it is in flight can fail (see Limits).
 
 It signs in again at most once per test. After that, only navigations that carry the new
 session are judged, page by page (URL path):
@@ -341,17 +374,23 @@ Limits:
   re-login, expiry is still seen (cookie names are checked); after it, a second expiry is
   not, so the test is never failed for it.
 - Playnium's reload is skipped if the page has started another navigation that Playwright
-  has seen. A navigation the page starts in the same instant as the reload (a link the test
-  clicks just then) can be replaced by it.
+  has seen. A navigation the test or the page starts while the reload is in flight can lose
+  to it: the test's `page.goto` then fails with "interrupted by another navigation", and a
+  link the test clicks just then can be replaced. Before navigating again after an expiry,
+  wait for something only the signed-in page shows
+  (`await expect(page.locator('#user')).toBeVisible()`) or, when the page looks the same
+  either way (a 403 the test expects), for the `reloaded /path` annotation. Wait for that
+  annotation only after a `reloading /path` one: when no reload runs (a POST, a closed page,
+  a page that has navigated since) it never comes. Playnium cannot make `page.goto` wait for
+  its reload without patching Playwright (M1-S17).
 - Path-only descriptions can still hold an id or a token that lives in the path
   (`/reset/<token>`); they appear in annotations and in the second-expiry error.
 - Only cookies are put back into the live context; a session in `localStorage` (a storage
   state you return) applies from the next test.
-- Only for contexts that start from the worker's session (Playwright's `context`, and
-  pages from it). A context you create yourself is not watched.
-- One role. Suites that need an admin and a customer in the same run are not covered yet
-  (planned).
-- The first test of a worker triggers `login` even if that test never opens a page.
+- Only for contexts that start from the worker's session (Playwright's `context` and
+  pages from it, and `authAs` pages). A context you create yourself is not watched.
+- The first test of a worker that uses a role triggers that role's `login`, even if the
+  test never opens a page.
 - `login` runs inside that first test, so its time counts against that test's timeout. A
   login slower than your test timeout fails the test, and the new worker Playwright starts
   will log in again.
@@ -364,9 +403,91 @@ Limits:
 - The 4xx/5xx check uses Playwright's `failOnStatusCode` context option. On a Playwright
   version without it, a rejected login shows up as the "left no cookies" error instead.
 - On Windows the file mode is not enforced by the operating system.
-- `test.use({ playnium: { auth } })` in a test file replaces the whole `playnium` object
-  from your config (Playwright does not merge option objects), so repeat your other
-  `playnium` settings there or keep `auth` in the config.
+- `test.use({ playnium: { auth } })` in a test file is deep-merged over the project's
+  `playnium` (M1-S14), but a function such as `login` replaces the config's whole: see
+  [the merge rule](#overriding-in-a-file-the-merge-rule).
+
+#### Several roles: `auth.roles` and `authAs`
+
+Give each role its own login. A test signs in as `auth.role`; `authAs(role)` opens a second
+role beside it in the same test (M1-S03).
+
+```ts
+// playwright.config.ts
+const signIn = (user: string) => async ({ request }) => {
+  await request.post('/api/login', { data: { user, password: process.env.E2E_PASSWORD } });
+};
+
+export default defineConfig<{ playnium: PlayniumOptions }>({
+  use: {
+    playnium: {
+      auth: {
+        roles: { admin: { login: signIn('e2e-admin') }, user: { login: signIn('e2e-user') } },
+        role: 'user', // the suite's default
+      },
+    },
+  },
+});
+```
+
+```ts
+test('a user sees no admin panel', async ({ page }) => {
+  await page.goto('/dashboard'); // signed in as user
+});
+
+test.describe('admin area', () => {
+  test.use({ playnium: { auth: { role: 'admin' } } }); // merged over the config (M1-S14)
+  test('sees the admin panel', async ({ page }) => { await page.goto('/dashboard'); });
+});
+
+test('an admin approves what a user submitted', async ({ page, authAs }) => {
+  const admin = await authAs('admin'); // a Page in its own signed-in context
+  await page.goto('/requests/new');    // the test's own role: user
+  await admin.goto('/approvals');
+});
+```
+
+| role matrix | `page` | `authAs('admin')` | `authAs('user')` |
+|---|---|---|---|
+| `role: 'user'` | user | admin, own context | user, own context |
+| `role: 'admin'` | admin | admin, own context | user, own context |
+| no `role`, no `login` | signed out | admin | user |
+
+- Each role is signed in once per worker, the first time a test needs it, and has its own
+  `expiry` handling (`roles.admin.expiry`). Its failures name it:
+  `login for role "admin" failed: …`.
+- An unknown role fails the test during setup (or the `authAs` call) with
+  `[playnium] auth: unknown role "admn"; known roles: admin, user`.
+- `auth.login` is shorthand for a role named `"default"`; it can sit beside `roles`, but not
+  together with a `roles.default`.
+- **Signing out is per test.** When a test ends and its context has lost a cookie the
+  role's login set (the test signed out, and the app cleared the cookie), Playnium forgets
+  that role's session: the role's next test signs in again, other roles keep theirs. A
+  `playnium:auth` annotation says so. A sign-out in an `authAs` page counts the same way.
+- `authAs` pages get the test's context options (Playwright applies `use` options such as
+  `viewport` and `locale` to every context a test creates), the role's session, and
+  Playnium's instrumentation. Playnium closes them after the test; `page.context()` gives
+  you the context.
+
+Limits:
+
+- Roles share one browser per worker: their contexts are isolated (cookies, storage), the
+  browser process is not.
+- A sign-out the server records but that leaves the cookie in place is not seen at the end
+  of the test. The expiry handling above treats the next 401 (or `loginUrlPattern`
+  redirect) navigation as an expiry: in the signing-out test itself, which is then signed
+  in again (see its Limits), or else in the role's next test, at the cost of that test's
+  first response.
+- Only a cleared cookie counts as a sign-out. A cookie with a new value (an app that
+  re-issues its cookies on every response) keeps the session; a test that signs out and
+  then signs in as someone else in the same context hands that session to the role's next
+  test, so sign out last.
+- A cookie from the login that expires during a test (a short `Max-Age`) looks like a
+  sign-out: one extra login for that role's next test.
+- A role chosen in a nested `describe` replaces the `playnium` value of the `describe`
+  around it (only the project's value is merged in, see the merge rule below): set the
+  roles in the config, or repeat them.
+- The strict-mode explainer looks at the test's own context only, not at `authAs` pages.
 
 #### Two-factor accounts: `totp(secret, options?)`
 
@@ -555,7 +676,7 @@ Limits, all from how Playwright passes options:
 `@playnium/fixtures` injects one script with `addInitScript`, on the test's `context`
 when it is created: every page of that context gets it, the `page` fixture's and any from
 `context.newPage()`. A test that uses nothing that needs a browser (no `page`, `context`,
-`browser`, `appIdle` or `gotoReady`; an API-only test that uses `request`) launches none.
+`browser`, `appIdle`, `gotoReady` or `authAs`; an API-only test that uses `request`) launches none.
 
 - A context you create with `browser.newContext()` is yours: call `installPlaynium(page)`
   on it.

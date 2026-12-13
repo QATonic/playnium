@@ -25,3 +25,4 @@ examples/flaky-demo/.tmp-nested-*/
 
 # output of `pnpm eval:stress`, kept apart so it does not wipe the gate's traces
 examples/flaky-demo/test-results-stress/
+examples/frameworks/test-results-stress/

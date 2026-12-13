@@ -4,10 +4,10 @@
 import { test, expect, pendingRequests, appIdle, installPlaynium, totp, idleDiagnostics } from '@playnium/fixtures';
 import { test as plainTest, errors, type APIRequestContext, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { execFile } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { nestedRun } from './nestedRun';
 
 const hydrated = (page: Page) => page.evaluate(() => document.documentElement.getAttribute('data-hydrated'));
 // Clicks the demo page counted itself (/double-submit, /busy-dead).
@@ -223,6 +223,48 @@ for (const [fw, detector] of [['next', 'react'], ['nuxt', 'vue']] as const) {
     expect(gotoReadyNotes(testInfo)).toEqual([]);
   });
 }
+
+// M1-S09: Angular SSR with hydration. Hydration comes as a dynamic import() after load, which
+// appIdle does not see: only the ng-version + ngh fingerprint can hold gotoReady.
+test('angular: gotoReady waits for ngh to go, returns hydrated:angular, and the next click works (M1-S09)', async ({ page, request, gotoReady }) => {
+  const key = randomUUID();
+  const loaded = page.waitForEvent('load');
+  let returned = false;
+  const ready = gotoReady(`/framework-shell?fw=angular&key=${key}`).finally(() => { returned = true; });
+  ready.catch(() => {});
+  await loaded;
+  await page.evaluate(() => 0);
+  expect(returned).toBe(false); // weak on its own: the detector name and the click below carry the proof
+  await request.post(`/api/hydration/release?key=${key}`);
+  expect(await ready).toBe('hydrated:angular');
+  await page.getByRole('button', { name: 'Add item' }).click();
+  expect(await page.locator('#items li').count()).toBe(1); // synchronous: the first click worked
+});
+
+// The cold review's case: the root hydrates at bootstrap, the routed page later. Its host
+// keeps ngh until then, so gotoReady must still wait after the root is done. A root-only rule
+// returns at the first release, and the click lands 300 ms before the route's module arrives.
+test('angular: a routed page that hydrates after the root is waited for too (M1-S09)', async ({ page, request, gotoReady }) => {
+  const key = randomUUID();
+  const ready = gotoReady(`/framework-shell?fw=angular&route=1&key=${key}`);
+  ready.catch(() => {});
+  await request.post(`/api/hydration/release?key=${key}`);
+  await page.waitForFunction(() => !document.querySelector('app-root')?.hasAttribute('ngh')); // the root has hydrated
+  await request.post(`/api/hydration/release?key=${key}-route`);
+  expect(await ready).toBe('hydrated:angular');
+  await page.getByRole('button', { name: 'Add item' }).click();
+  expect(await page.locator('#items li').count()).toBe(1); // synchronous: the routed page had hydrated
+});
+
+// Characterization, decision B: SvelteKit exposes no hydrated signal, so gotoReady claims none. This pins the
+// documented limit: it returns 'appIdle' while hydration is still held back.
+test('sveltekit: no detector — gotoReady returns appIdle and does not claim hydration (M1-S09)', async ({ page, request, gotoReady }) => {
+  const key = randomUUID();
+  expect(await gotoReady(`/framework-shell?fw=sveltekit&key=${key}`)).toBe('appIdle');
+  expect(await page.evaluate(() => (window as unknown as { __hydrated?: boolean }).__hydrated ?? false)).toBe(false);
+  await request.post(`/api/hydration/release?key=${key}`);
+  await page.waitForFunction(() => (window as unknown as { __hydrated?: boolean }).__hydrated === true); // the page itself works
+});
 
 test('duplicates: scoped locator passes', async ({ page, gotoReady }) => {
   await gotoReady('/duplicates');
@@ -469,6 +511,7 @@ test.describe('auth: one API login serves every test in the worker', () => {
 
   test.describe('opt out', () => {
     test.use({ storageState: { cookies: [], origins: [] } });
+
     test('a storageState set with test.use() wins, so a test can start signed out', async ({ page }) => {
       const response = await page.goto('/dashboard');
       expect(response?.status()).toBe(401);
@@ -491,6 +534,7 @@ test.describe('auth: a rejected login', () => {
         },
       },
     });
+
     // Setup fails before the test body runs, so the error is collected here and checked
     // by the passing test below: an assertion inside a test.fail() case proves nothing.
     test.afterEach(async ({}, testInfo) => { errors.push(testInfo.error?.message); });
@@ -498,7 +542,7 @@ test.describe('auth: a rejected login', () => {
     for (const n of [1, 2]) {
       // Deliberate: the login is rejected, so there is no session to start from. Declared
       // with test.fail(title, …) because the body, and a test.fail() inside it, never runs.
-      test.fail(`test ${n} of 2 fails during setup`, async ({ page }) => {
+      test.fail(`${n} of 2: fails during setup`, async ({ page }) => {
         await page.goto('/dashboard');
       });
     }
@@ -529,7 +573,7 @@ test.describe('auth: a session that expires between two tests (M1-S02)', () => {
   let loginsBefore = 0;
   test.use({ playnium: { auth: { login: signInAs(user) } } });
 
-  test('test 1 of 2 is signed in; then the server ends the session', async ({ page, request }) => {
+  test('1 of 2: is signed in; then the server ends the session', async ({ page, request }) => {
     await page.goto('/dashboard');
     await expect(page.locator('#user')).toHaveText(user);
     loginsBefore = await loginCount(request, user);
@@ -537,12 +581,14 @@ test.describe('auth: a session that expires between two tests (M1-S02)', () => {
     expect(ended.expired).toBeGreaterThan(0);
   });
 
-  test('test 2 of 2 signs in again once and gets the page it asked for', async ({ page, request }, testInfo) => {
+  test('2 of 2: signs in again once and gets the page it asked for', async ({ page, request }, testInfo) => {
     const response = await page.goto('/dashboard');
     // The test's own goto saw the expired session; the reload after the new login is what
     // its next (auto-waiting) assertion sees.
     expect(response?.status()).toBe(401);
     await expect(page.locator('#user')).toHaveText(user);
+    // The README's advice (M1-S17): once the signed-in page shows, navigating again is safe.
+    expect((await page.goto('/account'))?.status()).toBe(200);
     expect(await loginCount(request, user)).toBe(loginsBefore + 1);
     expect(testInfo.annotations.find((a) => a.type === 'playnium:auth')?.description).toContain('GET /dashboard → 401');
   });
@@ -573,8 +619,10 @@ test.describe('auth: a 403 the test expects is not an expiry (M1-S02)', () => {
     const before = await loginCount(request, user); // the session exists: setup signed in
     const auth = (text: string) => () => testInfo.annotations.some((a) => a.type === 'playnium:auth' && a.description?.includes(text));
     expect((await page.goto('/forbidden'))?.status()).toBe(403);
-    await expect.poll(auth('signed in again')).toBe(true);
-    // With the new session the page still says 403 (Playnium's reload, or this goto).
+    // A goto issued while Playnium's reload is in flight can be interrupted by it (M1-S17):
+    // the test waits for the reload to finish, which is what the README tells users to do.
+    await expect.poll(() => testInfo.annotations.some((a) => a.type === 'playnium:auth' && a.description === 'reloaded /forbidden')).toBe(true);
+    // With the new session the page still says 403.
     expect((await page.goto('/forbidden'))?.status()).toBe(403);
     await expect(page.locator('h1')).toHaveText('Forbidden');
     await expect.poll(auth('not an expiry')).toBe(true);
@@ -587,6 +635,7 @@ test.describe('auth: a test that sets its own storageState never runs login (M1-
     playnium: { auth: { login: async () => { throw new Error('this login must not run'); } } },
     storageState: { cookies: [], origins: [] },
   });
+
   test('a signed-out test passes even though login would throw', async ({ page }) => {
     expect((await page.goto('/dashboard'))?.status()).toBe(401);
   });
@@ -621,6 +670,96 @@ test('expires twice', async ({ page, request }) => {
 // --- TOTP (M1-S04): a two-factor account signs in through the API with a computed code.
 // The demo server checks the code with its own HMAC code and the raw key bytes.
 const DEMO_TOTP_SECRET = 'JBSWY3DPEHPK3PXP';
+
+// M1-S03: roles. Users named admin-… are admins on the demo server. Login counts are
+// relative, as above: with --repeat-each, repeats in one worker share the worker's sessions.
+const ROLES = { admin: { login: signInAs(`admin-${AUTH_USER}-roles`) }, user: { login: signInAs(`${AUTH_USER}-roles`) } };
+
+test.describe('auth: roles, one per test (M1-S03)', () => {
+  test.use({ playnium: { auth: { roles: ROLES, role: 'user' } } });
+
+  test('the suite role is user: no admin panel', async ({ page }) => {
+    expect((await page.goto('/dashboard'))?.status()).toBe(200);
+    expect(await page.locator('#role').textContent()).toBe('user');
+    expect(await page.locator('#admin-panel').count()).toBe(0);
+  });
+
+  test('authAs: a user and an admin in the same test', async ({ page, authAs }) => {
+    const admin = await authAs('admin');
+    expect(admin.context()).not.toBe(page.context());
+    expect((await admin.goto('/dashboard'))?.status()).toBe(200);
+    expect(await admin.locator('#role').textContent()).toBe('admin');
+    expect(await admin.locator('#admin-panel').count()).toBe(1);
+    // The extra page is instrumented like the test's own.
+    expect(await admin.evaluate(() => (window as unknown as { __playnium?: { __v: number } }).__playnium?.__v)).toBe(1);
+    expect((await page.goto('/dashboard'))?.status()).toBe(200);
+    expect(await page.locator('#role').textContent()).toBe('user');
+  });
+
+  test('authAs rejects an unknown role, naming the known ones', async ({ authAs }) => {
+    await expect(authAs('nope')).rejects.toThrow('[playnium] auth: unknown role "nope"; known roles: admin, user');
+  });
+});
+
+test.describe('auth: a describe that picks the admin role (M1-S03)', () => {
+  // A nested or separate test.use replaces the playnium value it is given (only the project's
+  // use.playnium is merged in, M1-S14), so roles come along.
+  test.use({ playnium: { auth: { roles: ROLES, role: 'admin' } } });
+
+  test('an admin sees the admin panel', async ({ page }) => {
+    expect((await page.goto('/dashboard'))?.status()).toBe(200);
+    expect(await page.locator('#role').textContent()).toBe('admin');
+    expect(await page.locator('#admin-panel').count()).toBe(1);
+  });
+});
+
+test.describe('auth: an unknown role in test.use fails setup (M1-S03)', () => {
+  test.describe.configure({ mode: 'serial' });
+  const errors: Array<string | undefined> = [];
+
+  test.describe('with role "admn"', () => {
+    test.use({ playnium: { auth: { roles: ROLES, role: 'admn' } } });
+
+    // Setup fails before the body runs: collected here, checked by the passing test below.
+    test.afterEach(async ({}, testInfo) => { errors.push(testInfo.error?.message); });
+
+    // Declared as test.fail(title, body): a test.fail() inside the body would never run.
+    test.fail('setup fails before the body runs', async ({ page }) => {
+      await page.goto('/dashboard');
+    });
+  });
+
+  test('the setup error names the unknown role and lists the known ones', async () => {
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('[playnium] auth: unknown role "admn"; known roles: admin, user');
+  });
+});
+
+test.describe('auth: a test that signs out does not sign out the next one (M1-S03)', () => {
+  test.describe.configure({ mode: 'serial' });
+  const user = `${AUTH_USER}-logout`;
+  const admin = `admin-${AUTH_USER}-logout`;
+  let before = { user: 0, admin: 0 };
+  test.use({ playnium: { auth: { roles: { user: { login: signInAs(user) }, admin: { login: signInAs(admin) } }, role: 'user' } } });
+
+  test('1 of 2: signs out', async ({ page, request, authAs }) => {
+    await authAs('admin'); // the admin session exists in this worker too
+    expect((await page.goto('/dashboard'))?.status()).toBe(200);
+    before = { user: await loginCount(request, user), admin: await loginCount(request, admin) };
+    expect((await page.request.post('/api/logout')).ok()).toBe(true);
+    expect((await page.goto('/dashboard'))?.status()).toBe(401); // really signed out
+  });
+
+  test('2 of 2: starts signed in: one new login, for that role only', async ({ page, request, authAs }, testInfo) => {
+    // The first navigation already works: no expired session, no sign-in again mid-test.
+    expect((await page.goto('/dashboard'))?.status()).toBe(200);
+    expect(await page.locator('#user').textContent()).toBe(user);
+    expect(await loginCount(request, user)).toBe(before.user + 1);
+    expect((await (await authAs('admin')).goto('/dashboard'))?.status()).toBe(200);
+    expect(await loginCount(request, admin)).toBe(before.admin);
+    expect(testInfo.annotations.filter((a) => a.type === 'playnium:auth')).toEqual([]);
+  });
+});
 
 test.describe('auth: a two-factor account signs in with totp() (M1-S04)', () => {
   const user = `2fa-${AUTH_USER}`;
@@ -701,32 +840,6 @@ test.describe('isolation: one id per worker', () => {
   });
 });
 
-// A one-off Playwright run in a fresh folder inside the demo (so imports resolve), against
-// this run's server. Returns its exit code and output; the caller removes `dir`.
-async function nestedRun(testInfo: { config: { configFile?: string } }, baseURL: string | undefined, spec: string, env: NodeJS.ProcessEnv = {}, opts: { playniumReport?: boolean } = {}) {
-  const demo = dirname(testInfo.config.configFile!);
-  const dir = mkdtempSync(join(demo, '.tmp-nested-'));
-  try {
-    writeFileSync(join(dir, 'playwright.config.ts'), `
-import { defineConfig } from '@playwright/test';
-export default defineConfig({ testDir: '.', outputDir: 'nested-results', workers: 1, timeout: 120000, reporter: [['line'], ['json', { outputFile: 'report.json' }]${opts.playniumReport ? ", ['@playnium/reporter', { stdout: false }]" : ''}], use: { baseURL: ${JSON.stringify(baseURL)} } });
-`);
-    writeFileSync(join(dir, 'nested.spec.ts'), spec);
-  } catch (error) {
-    rmSync(dir, { recursive: true, force: true });
-    throw error;
-  }
-  const childEnv: NodeJS.ProcessEnv = { ...process.env, ...env };
-  // Set by the outer runner for this worker, or debug switches that would make the
-  // nested run wait for a human. GITHUB_STEP_SUMMARY: in CI, the nested run's Playnium reporter
-  // would add its own block to the job summary.
-  for (const key of ['TEST_WORKER_INDEX', 'TEST_PARALLEL_INDEX', 'PLAYWRIGHT_TEST_BASE_URL', 'PWDEBUG', 'GITHUB_STEP_SUMMARY']) delete childEnv[key];
-  const cli = join(demo, 'node_modules', '@playwright', 'test', 'cli.js');
-  const result = await new Promise<{ code: number | null; output: string }>((resolve) => {
-    const child = execFile(process.execPath, [cli, 'test', '--config', join(dir, 'playwright.config.ts')], { cwd: dir, env: childEnv, timeout: 240_000, killSignal: 'SIGKILL' }, (_error, stdout, stderr) => resolve({ code: child.exitCode, output: stdout + stderr }));
-  });
-  return { ...result, dir };
-}
 
 test('isolation: teardown runs when a test in the worker fails', async ({ request, baseURL }, testInfo) => {
   // An expected failure does not end a worker, so this needs a real one: a nested
@@ -756,6 +869,69 @@ test('runs in the replacement worker', async ({ isolation }) => { expect(isolati
       expect(created[tag], `setup for ${tag}`).toBe(1);
       expect(cleaned[tag], `teardown for ${tag}`).toBe(1);
     }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// M1-S07: an assertion that had begun and not finished when its test ended was not awaited.
+// The Playnium reporter sees it through Playwright's step events, for any `expect`, Playwright's
+// own included. Default 'warn': listed in summary.json and the report, outcomes unchanged.
+// 'error': the run fails. Nested runs: the result under test is the whole run's.
+const UNAWAITED_SPEC = `
+import { test, expect } from '@playwright/test';
+test('poll not awaited', async () => {
+  expect.poll(() => 1, { timeout: 60_000 }).toBe(2);
+});
+test('toPass not awaited', async () => {
+  expect(() => { expect(1).toBe(2); }).toPass({ timeout: 60_000 });
+});
+test('everything awaited', async ({ page }) => {
+  await page.setContent('<p id="x">x</p>');
+  await expect(page.locator('#x')).toBeVisible();
+  await expect.poll(() => 1).toBe(1);
+});
+test('an awaited assertion that fails', async () => {
+  await expect.poll(() => 1, { timeout: 500 }).toBe(2);
+});
+`;
+const lineOf = (spec: string, needle: string) => spec.split('\n').findIndex((l) => l.includes(needle)) + 1;
+type Unawaited = { test: string; file: string; project: string; assertion: string; location: string };
+const unawaitedIn = (dir: string): Unawaited[] => JSON.parse(readFileSync(join(dir, 'playnium-report', 'summary.json'), 'utf8')).unawaited;
+const nestedStatuses = (dir: string): Record<string, string> => {
+  const out: Record<string, string> = {};
+  for (const spec of JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8')).suites[0].specs) out[spec.title] = spec.tests[0].results[0].status;
+  return out;
+};
+
+test('unawaited (default warn): the reporter lists each assertion with its line; outcomes stay Playwright\'s (M1-S07)', async ({ baseURL }, testInfo) => {
+  test.setTimeout(300_000);
+  const { output, dir } = await nestedRun(testInfo, baseURL, UNAWAITED_SPEC, {}, { playniumReport: true });
+  try {
+    expect(nestedStatuses(dir), output).toEqual({ 'poll not awaited': 'passed', 'toPass not awaited': 'passed', 'everything awaited': 'passed', 'an awaited assertion that fails': 'failed' });
+    expect(unawaitedIn(dir)).toEqual([
+      { test: 'poll not awaited', file: 'nested.spec.ts', project: '', assertion: 'Expect "poll toBe"', location: `nested.spec.ts:${lineOf(UNAWAITED_SPEC, 'expect.poll(() => 1, { timeout: 60_000 })')}` },
+      { test: 'toPass not awaited', file: 'nested.spec.ts', project: '', assertion: 'Expect "toPass"', location: `nested.spec.ts:${lineOf(UNAWAITED_SPEC, '.toPass(')}` },
+    ]);
+    expect(readFileSync(join(dir, 'playnium-report', 'index.html'), 'utf8')).toContain('Assertions nobody awaited');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('unawaited: \'error\' fails a run whose every test passed (M1-S07)', async ({ baseURL }, testInfo) => {
+  test.setTimeout(300_000);
+  const spec = `
+import { test, expect } from '@playwright/test';
+test('poll not awaited', async () => {
+  expect.poll(() => 1, { timeout: 60_000 }).toBe(2);
+});
+`;
+  const { code, output, dir } = await nestedRun(testInfo, baseURL, spec, {}, { playniumReport: { unawaited: 'error' } });
+  try {
+    expect(nestedStatuses(dir), output).toEqual({ 'poll not awaited': 'passed' });
+    expect(code, output).toBe(1);
+    expect(unawaitedIn(dir).map((u) => u.location)).toEqual([`nested.spec.ts:${lineOf(spec, 'expect.poll(')}`]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

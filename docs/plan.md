@@ -61,15 +61,18 @@ Priority = milestone, then this order. Blocked stories are skipped.
 **M-C′ Auth complete**
 
 16. M1-S02, M1-S03, M1-S04 auth completion
+16b. M1-S17 expiry reload interrupts the test's next goto — CI red on `main` since #38
 17. M1-S08 appIdle diagnostics
 18. M4-S01 shard merge (try `playwright merge-reports` first)
 
 **M-D′ Module 1+4 done**
 
 19. X-S06 real React/Vue evals (blocked by X-S04, M1-S13)
-20. M1-S09 Svelte/Angular fingerprints
-21. M1-S06, M1-S07 hygiene
-22. M4-S02, M4-S07, X-S03
+20. X-S08 React detector during selective hydration (Suspense; blocked by X-S06)
+21. M1-S09 Svelte/Angular fingerprints
+21b. X-S09 real Angular SSR eval with a lazy route (blocked by M1-S09)
+22. M1-S06, M1-S07 hygiene
+23. M4-S02, M4-S07, X-S03
 
 ### Done
 

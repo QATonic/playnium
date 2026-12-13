@@ -16,7 +16,7 @@ clear job; nothing ships without the layer that applies.
 
 ## Layer 2 — Eval harness (the contract)
 
-- **Where:** `examples/flaky-demo`.
+- **Where:** `examples/flaky-demo`; real React/Vue pages in `examples/frameworks` (X-S06).
 - **What:** every fixture has a scenario page, a `test.fail()` case in `naive.spec.ts`
   proving plain Playwright breaks, and a passing case in `playnium.spec.ts`.
 - **Contract enforced by `scripts/check-eval.mjs`:** zero unexpected outcomes. A naive

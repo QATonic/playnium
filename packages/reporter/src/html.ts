@@ -50,6 +50,7 @@ export function renderHtml(args: {
   const t = latest.totals;
   const flaky = scores.filter((s) => s.score > 0).slice(0, 50);
   const failed = latest.tests.filter((x) => x.outcome === 'unexpected' && x.category !== 'infra');
+  const unawaited = latest.tests.filter((x) => x.unawaited?.length);
 
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -104,6 +105,11 @@ ${infra.length === 0 ? '<p class="muted">None.</p>' : `<p class="muted">The envi
   .map((x) => `<tr><td>${esc(x.title)}<br><span class="muted">${esc(x.file)} · ${esc(x.project)}${repetition(x)}</span></td><td><code>${esc(x.errorHead ?? '')}</code></td></tr>`)
   .join('')}</table>`}
 
+${unawaited.length === 0 ? '' : `<h2>Assertions nobody awaited</h2>
+<p class="muted">Still running when their test ended (M1-S07). An unawaited <code>expect.poll</code> or <code>toPass</code> lets a test pass without its result: add <code>await</code>.</p><table><tr><th>test</th><th>assertion</th><th>at</th></tr>${unawaited
+  .flatMap((x) => x.unawaited!.map((u) => `<tr><td>${esc(x.title)}<br><span class="muted">${esc(x.file)} · ${esc(x.project)}${repetition(x)}</span></td><td><code>${esc(u.assertion)}</code></td><td><code>${esc(u.location)}</code></td></tr>`))
+  .join('')}</table>
+`}
 <h2>Failed tests</h2>
 ${failed.length === 0 ? '<p class="muted">None.</p>' : `<table><tr><th>test</th><th>error</th></tr>${failed
   .map((x) => `<tr><td>${esc(x.title)}<br><span class="muted">${esc(x.file)} · ${esc(x.project)}${repetition(x)} · attempts: ${x.attempts.join(', ')}</span></td><td><code>${esc(x.errorHead ?? '')}</code>${attachmentList(x, inline, args.reportDir)}</td></tr>`)

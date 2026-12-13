@@ -6,7 +6,8 @@ import type { AuthExpiryOptions } from './authExpiry.js';
 
 type StorageState = Awaited<ReturnType<APIRequestContext['storageState']>>;
 
-export interface AuthOptions {
+/** One role: how to sign in as it, and how to tell its session has expired. */
+export interface AuthRole {
   /**
    * Sign in once per worker. Use `request` (bound to the suite's `baseURL`, throws on a
    * 4xx/5xx response) to call your login API; the cookies it receives are reused by every
@@ -22,8 +23,70 @@ export interface AuthOptions {
   expiry?: AuthExpiryOptions;
 }
 
-/** The only role until multi-role support (M1-S03) adds a way to name one. */
+export interface AuthOptions {
+  /** Shorthand for a single role named `"default"` (see `AuthRole.login`). */
+  login?: AuthRole['login'];
+  /** Expiry handling for the `login` shorthand role only; a named role sets its own (`roles.<name>.expiry`). */
+  expiry?: AuthExpiryOptions;
+  /** Named roles, each with its own login, session and expiry handling (M1-S03). */
+  roles?: Record<string, AuthRole>;
+  /**
+   * The role this test signs in as. Default: `"default"` when `login` is set, otherwise
+   * none: the test starts signed out.
+   */
+  role?: string;
+}
+
+/** The role name of the `login` shorthand. */
 export const DEFAULT_ROLE = 'default';
+
+/** Every role the options define: `roles`, plus `login` as `"default"`. */
+export function resolveRoles(auth: AuthOptions | undefined): Map<string, AuthRole> {
+  const roles = new Map<string, AuthRole>();
+  for (const [name, role] of Object.entries(auth?.roles ?? {})) {
+    if (typeof role?.login !== 'function') throw new Error(`[playnium] auth: role "${name}" has no login function`);
+    roles.set(name, role);
+  }
+  if (auth?.expiry && !auth.login) {
+    // With roles alone it would apply to none of them, and each would silently get the defaults.
+    throw new Error('[playnium] auth: auth.expiry applies to auth.login only; set roles.<name>.expiry for a named role');
+  }
+  if (auth?.login) {
+    if (roles.has(DEFAULT_ROLE)) throw new Error('[playnium] auth: both auth.login and auth.roles.default are set; use one of them');
+    roles.set(DEFAULT_ROLE, { login: auth.login, ...(auth.expiry ? { expiry: auth.expiry } : {}) });
+  }
+  return roles;
+}
+
+/** The role a test signs in as, or undefined for a signed-out test. Throws on an unknown role. */
+export function selectedRole(auth: AuthOptions | undefined): string | undefined {
+  const name = auth?.role ?? (auth?.login ? DEFAULT_ROLE : undefined);
+  if (name === undefined) return undefined;
+  requireRole(auth, name);
+  return name;
+}
+
+/** The role called `name`, or an error that lists the roles there are. */
+export function requireRole(auth: AuthOptions | undefined, name: string): AuthRole {
+  const roles = resolveRoles(auth);
+  const role = roles.get(name);
+  if (role) return role;
+  const known = [...roles.keys()].sort();
+  throw new Error(`[playnium] auth: unknown role "${name}"; known roles: ${known.length ? known.join(', ') : 'none (set playnium.auth.roles)'}`);
+}
+
+type Cookie = { name: string; value: string; domain: string; path: string };
+
+/**
+ * True if every cookie the login issued is still in `current` (same name, domain and path).
+ * False after a sign-out that cleared one of them. A new value is not a sign-out: apps that
+ * re-issue their cookies on every response would otherwise cost a login per test, and a
+ * session that really died is caught by expiry handling (M1-S02). A session kept outside
+ * cookies cannot be judged here and counts as signed in.
+ */
+export function stillSignedIn(issued: { cookies?: Cookie[] }, current: Cookie[]): boolean {
+  return (issued.cookies ?? []).every((c) => current.some((x) => x.name === c.name && x.domain === c.domain && x.path === c.path));
+}
 
 /** Cache file for a role: `<dir>/<role>-<hash of baseURL>.json`, so two environments never share a session. */
 export function authCachePath(dir: string, role: string, baseURL: string | undefined): string {
@@ -58,6 +121,8 @@ export function writeSessionFile(file: string, state: StorageState): void {
 
 export interface WorkerSessionArgs {
   auth: AuthOptions;
+  /** The role to sign in as; must be one of `resolveRoles(auth)`. */
+  role: string;
   /** Playwright's `playwright.request`. */
   request: APIRequest;
   /**
@@ -71,7 +136,9 @@ export interface WorkerSessionArgs {
 
 // Module state lives as long as the worker process, which is exactly "once per worker".
 // Keyed by the login function first: two suites with different logins must not share a session.
-const sessions = new WeakMap<AuthOptions['login'], Map<string, Promise<StorageState>>>();
+const sessions = new WeakMap<AuthRole['login'], Map<string, Promise<StorageState>>>();
+// The promise each session came from, so a sign-out can drop exactly that memo entry.
+const promiseOf = new WeakMap<object, Promise<StorageState>>();
 // Every storage state a login produced. The `context` fixture checks its `storageState`
 // against this without running `login`, so a test that sets its own `storageState` with
 // test.use() never triggers one (M1-S01's opt-out).
@@ -94,6 +161,18 @@ export function workerSession(args: WorkerSessionArgs): Promise<StorageState> {
 }
 
 /**
+ * The test signed out (M1-S03): forget `state` so the role's next test signs in again.
+ * Only if it is still the role's session: a renewed one is left alone. Returns whether it forgot.
+ */
+export function forgetWorkerSession(args: WorkerSessionArgs, state: StorageState): boolean {
+  const { byFile, file } = memo(args);
+  const promise = promiseOf.get(state);
+  if (!promise || byFile.get(file) !== promise) return false;
+  byFile.delete(file);
+  return true;
+}
+
+/**
  * The session expired (M1-S02): run `login` again and make the result this worker's session,
  * so later tests start from it too. A failed re-login is remembered like a failed first one.
  */
@@ -105,13 +184,21 @@ export function renewWorkerSession(args: WorkerSessionArgs): Promise<StorageStat
 }
 
 function memo(args: WorkerSessionArgs) {
-  const file = authCachePath(args.dir, DEFAULT_ROLE, args.baseURL);
-  let byFile = sessions.get(args.auth.login);
-  if (!byFile) sessions.set(args.auth.login, (byFile = new Map()));
+  const { login } = requireRole(args.auth, args.role);
+  const file = authCachePath(args.dir, args.role, args.baseURL);
+  let byFile = sessions.get(login);
+  if (!byFile) sessions.set(login, (byFile = new Map()));
   return { byFile, file };
 }
 
-async function signIn(args: WorkerSessionArgs): Promise<StorageState> {
+function signIn(args: WorkerSessionArgs): Promise<StorageState> {
+  const promise = login(args);
+  promise.then((state) => promiseOf.set(state, promise), () => {});
+  return promise;
+}
+
+async function login(args: WorkerSessionArgs): Promise<StorageState> {
+  const { login: run } = requireRole(args.auth, args.role);
   const request = await args.request.newContext({
     baseURL: args.baseURL,
     ignoreHTTPSErrors: args.ignoreHTTPSErrors,
@@ -120,15 +207,15 @@ async function signIn(args: WorkerSessionArgs): Promise<StorageState> {
   });
   let state: StorageState;
   try {
-    state = (await args.auth.login({ request })) ?? (await request.storageState());
+    state = (await run({ request })) ?? (await request.storageState());
   } catch (error) {
-    throw loginFailure(DEFAULT_ROLE, error);
+    throw loginFailure(args.role, error);
   } finally {
     await request.dispose();
   }
   if (!state.cookies?.length && !state.origins?.length) {
     throw new Error(
-      `[playnium] auth: login for role "${DEFAULT_ROLE}" succeeded but left no cookies. ` +
+      `[playnium] auth: login for role "${args.role}" succeeded but left no cookies. ` +
       'If your app keeps its session outside cookies, return a storage state from login().',
     );
   }

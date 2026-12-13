@@ -1,0 +1,75 @@
+/**
+ * Real React and Vue server rendering for gotoReady's framework detectors (X-S06). A separate
+ * example from flaky-demo, which stays zero-dependency. Each page is rendered on the server
+ * and hydrated by its framework once the test releases the gate (apps/gate.ts).
+ */
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
+import { createElement } from 'react';
+import { renderToString as renderReact } from 'react-dom/server';
+import { renderToString as renderVue } from 'vue/server-renderer';
+import { App } from './apps/react.js';
+import { createApp } from './apps/vue.js';
+
+const PORT = Number(process.env.PORT ?? 4320);
+
+async function bundle(entry: string): Promise<string> {
+  const result = await build({
+    entryPoints: [fileURLToPath(new URL(entry, import.meta.url))],
+    bundle: true, write: false, format: 'esm', platform: 'browser', minify: true, target: 'es2022',
+    define: {
+      'process.env.NODE_ENV': '"production"',
+      __VUE_OPTIONS_API__: 'true', __VUE_PROD_DEVTOOLS__: 'false', __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'false',
+    },
+  });
+  return result.outputFiles[0]!.text;
+}
+const scripts = { '/react.js': await bundle('./apps/react.client.ts'), '/vue.js': await bundle('./apps/vue.client.ts') };
+
+const page = (title: string, mount: string, markup: string, script: string) => `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>${title}</title>
+<script type="module" src="${script}"></script></head>
+<body><div id="${mount}">${markup}</div></body></html>`;
+
+// Per-test gates, so parallel workers never share one.
+const gates = new Map<string, { released: boolean; send?: () => void }>();
+
+createServer((req, res) => {
+  handle(req, res).catch((error: unknown) => {
+    // A render bug answers 500 instead of an unhandled rejection that stops the server.
+    console.error(error);
+    if (!res.headersSent) res.writeHead(500);
+    res.end();
+  });
+}).listen(PORT, '127.0.0.1', () => console.log(`frameworks demo on http://127.0.0.1:${PORT}`));
+
+async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const url = new URL(req.url ?? '/', `http://127.0.0.1:${PORT}`);
+  const key = url.searchParams.get('key') ?? '';
+  const send = (status: number, type: string, body: string) => { res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' }); res.end(body); };
+  switch (url.pathname) {
+    case '/': return send(200, 'text/html', '<a href="/react">React</a> <a href="/vue">Vue</a>');
+    case '/react': return send(200, 'text/html', page('React SSR', 'root', renderReact(createElement(App)), '/react.js'));
+    case '/vue': return send(200, 'text/html', page('Vue SSR', 'app', await renderVue(createApp()), '/vue.js'));
+    case '/react.js':
+    case '/vue.js': return send(200, 'text/javascript', scripts[url.pathname]);
+    case '/api/gate':
+    case '/api/release': {
+      if (!key) return send(400, 'text/plain', 'key required');
+      if (gates.size > 10_000) gates.clear(); // a demo server: drop keys of pages closed before release
+      const entry = gates.get(key) ?? { released: false };
+      const open = () => { gates.delete(key); send(200, 'application/json', '{"hydrate":true}'); };
+      if (url.pathname === '/api/gate') {
+        if (entry.released) return open();
+        gates.set(key, { ...entry, send: open });
+        return;
+      }
+      if (req.method !== 'POST') return send(405, 'text/plain', 'POST only');
+      if (entry.send) entry.send();
+      else gates.set(key, { released: true });
+      return send(200, 'application/json', JSON.stringify({ released: key }));
+    }
+    default: return send(404, 'text/plain', 'not found');
+  }
+}
