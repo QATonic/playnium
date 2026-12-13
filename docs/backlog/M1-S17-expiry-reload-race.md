@@ -3,7 +3,7 @@ id: M1-S17
 title: auth expiry — the repeated navigation interrupts the test's next goto
 module: 1
 epic: auth
-status: in-progress
+status: review
 size: S
 agent: fixture-author
 blocked-by: []
@@ -54,11 +54,27 @@ race, but it turns the HTTP cache off and routes every request through Node).
 Amended after the decision (the first draft asked for a goto right after the re-login to
 never fail, which only option A could give):
 
-- [ ] Playnium notes `reloaded /path` only once its reload has finished; a reload that another
+- [x] Playnium notes `reloaded /path` only once its reload has finished; a reload that another
       navigation replaced is noted without its error text (it holds the full URL); a closed page
       is not noted; teardown still never waits on the reload (unit tests)
-- [ ] The 403 eval waits for `reloaded /forbidden` before its own goto: red on the old build
+- [x] The 403 eval waits for `reloaded /forbidden` before its own goto: red on the old build
       (the note never came), then 50/50 at `--repeat-each=50 --workers=8`, three times
-- [ ] The existing M1-S02 evals keep passing; the README's expiry section and Limits say that
+- [x] The existing M1-S02 evals keep passing; the README's expiry section and Limits say that
       a goto issued while the reload is in flight can fail, and what to wait for instead
-- [ ] `pnpm gate` and `pnpm eval:stress` green
+- [x] `pnpm gate` and `pnpm eval:stress` green
+
+## Notes
+
+- Red: on the build before the fix, the 403 eval failed at the `reloaded /forbidden` poll
+  (`Expected: true, Received: false`); the two new unit tests failed (`reloaded`, `did not finish`).
+- 403 eval at `--repeat-each=50 --workers=8`: 50/50 three times. After the review fixes, the
+  403 and 401 (now navigating again after `#user` shows) describes together: 150/150 twice.
+  One earlier 50-run on a loaded machine (5 min instead of 45 s) had 8 poll timeouts, none of
+  them "interrupted"; not reproduced since.
+- Gate: fixtures 164/0, reporter 155/0, eslint-config 6/0; eval 88 + 13; frameworks 6 + 2.
+  Stress: 264 + 39; frameworks 18 + 6. CI is the final check (the race only showed on Linux).
+- Cold review: no BLOCK. Fixed: README said to wait for `reloaded` even when no reload runs;
+  the `#user` advice had no eval; notes could land after `stop()`; a test created its
+  rejection early; the eval matched the annotation by substring. Open, for the next API
+  review: `playnium:auth` descriptions are now something users match on.
+
