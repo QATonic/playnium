@@ -1,0 +1,38 @@
+{
+  "name": "@playnium/eslint-config",
+  "version": "0.1.0",
+  "description": "ESLint flat config for Playwright suites: eslint-plugin-playwright's recommended rules, the race-prone ones as errors, and a rule that bans Playwright internals.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/QATonic/playnium.git",
+    "directory": "packages/eslint-config"
+  },
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    }
+  },
+  "files": ["dist", "README.md", "LICENSE"],
+  "scripts": {
+    "build": "tsup src/index.ts --format esm,cjs --dts --clean",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --test --import tsx test/*.test.ts"
+  },
+  "peerDependencies": {
+    "eslint": ">=9",
+    "eslint-plugin-playwright": ">=2"
+  },
+  "devDependencies": {
+    "eslint": "^10.17.0",
+    "eslint-plugin-playwright": "^2.12.2",
+    "tsx": "^4.19.2"
+  },
+  "keywords": ["playwright", "eslint", "eslintconfig", "lint", "e2e"]
+}
