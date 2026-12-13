@@ -96,6 +96,58 @@ The ESLint preset's `missing-playwright-await` (`@playnium/eslint-config`) catch
 mistakes before the run; this catches the ones lint cannot see, such as a helper that
 returns an assertion's promise and a caller that drops it.
 
+## Quarantine
+
+A known-flaky test turns every run red until someone fixes it, so it gets a `.skip` that
+nobody removes. Quarantine is the reviewable version (M4-S02): `.playnium/quarantine.json`,
+next to your Playwright config, lists tests by the id the report shows
+(`project::file::title › path`). A quarantined test **still runs** and still goes into
+history; a failure of one counts in `totals.quarantined`, not `totals.failed`, is not
+clustered, and by default does not fail the run.
+
+1. **Suggest.** The report's Quarantine section (and `playnium quarantine list --suggested`)
+   lists tests with a flake score of at least 30% over at least 5 runs, each with the command
+   that quarantines it. Playnium never adds a test itself.
+2. **A human adds it**, with a reason, and commits the change for review:
+   ```bash
+   pnpm exec playnium quarantine add "chromium::checkout.spec.ts::checkout › applies coupon" --reason "coupon service flakes, PAY-9" --owner payments
+   ```
+   `add` refuses an id that is in no run of `.playnium/history.jsonl` (a typo) and lists the
+   nearest ids; `--force` adds it anyway (a test that has not run yet).
+3. **Release.** A quarantined test that passed its last 10 runs (every `--repeat-each`
+   repetition, retries-to-pass not counted) is marked **ready to release** in the report and
+   in `list`. Fix the cause, then `pnpm exec playnium quarantine remove "<id>"`.
+
+The report shows each entry's since-date, reason, owner, its last 10 runs and this run's
+outcome, and ids no recent run has (a renamed or deleted test). `summary.json` carries
+`totals.quarantined` and `quarantine: { active, failed, readyToRelease, suggested, unknown }`.
+
+**The exit code.** When every reason a run failed is a quarantined test, the reporter turns
+the run's status into passed (exit 0), and prints so. Not when an error happened outside any
+test (global setup, a worker crash, no tests found), not for an interrupted or timed-out run,
+not with `failOnFlakyTests` and a flaky test that is not quarantined, and not when
+`unawaited: 'error'` fails the run. `quarantine: { gate: false }` keeps Playwright's exit
+code and still splits the totals, for teams that gate on `summary.json` themselves.
+
+**The CLI** is the `playnium` bin of this package, so run it with your package manager:
+`pnpm exec playnium`, `yarn playnium` or `npx --no-install playnium`. A bare
+`npx playnium` in a project without `@playnium/reporter` would download whatever npm package
+is named `playnium` and run it.
+
+```
+playnium quarantine add <test id> --reason <text> [--owner <name>] [--force]
+playnium quarantine remove <test id>
+playnium quarantine list [--suggested]
+  --dir <path>      folder of playwright.config (default: current folder)
+  --file <path>     quarantine file (default: <dir>/.playnium/quarantine.json)
+  --history <path>  run history (default: <dir>/.playnium/history.jsonl)
+```
+
+Exit codes: 0 done, 1 refused (typo guard, already quarantined, not quarantined, a malformed
+file), 2 wrong usage. The file is written sorted, with a fixed field order, through a temp
+file and a rename; a file that is not valid is refused, never overwritten. The CLI reads and
+writes only those two files: no shell, no network.
+
 ## Options
 
 | option | default | meaning |
@@ -106,8 +158,10 @@ returns an assertion's promise and a caller that drops it.
 | `stdout` | `true` | one-line summary at the end |
 | `redact` | `{ builtins: true }` | scrub secrets and personal data from error text, see below |
 | `unawaited` | `'warn'` | assertions nobody awaited: `'warn'` lists them, `'error'` also fails the run, `'off'` ignores them |
+| `quarantine` | `{ file: '.playnium/quarantine.json', gate: true }` | known-flaky tests, see [Quarantine](#quarantine); `gate: false` keeps Playwright's exit code |
 
-`summary.json` is for CI: `{ run, totals, flakyInHistory, infra, clusters, unawaited }`. `infra` is
+`summary.json` is for CI: `{ run, totals, flakyInHistory, infra, clusters, unawaited, quarantine }`.
+`totals.failed` leaves out quarantined tests; `totals.quarantined` counts those that failed. `infra` is
 the number of infrastructure failures in this run; they are also counted in `totals.failed`.
 
 ## Redaction
@@ -390,6 +444,15 @@ No failures.
 ```
 
 ## Limits
+
+- **Quarantine does not skip execution, only gating.** A quarantined test runs, takes its
+  time, and can still break things it shares (data, a server); `test.skip` is the tool for
+  that. A renamed test no longer matches its entry: the report lists the old id as not in
+  recent history, and the new one fails the run until it is quarantined again. An entry
+  quarantines the test in one project only; a test flaky on two browsers needs two entries.
+  A malformed `quarantine.json` quarantines nothing (said once on stderr), so the run gates
+  as if there were no file. Reporters listed before this one have already printed the failed
+  status when quarantine changes it.
 
 - **Assertions nobody awaited: only passed attempts, only ones still running at the end.**
   - An unawaited locator or page assertion (`toBeVisible`, `toHaveTitle`) is not listed:
