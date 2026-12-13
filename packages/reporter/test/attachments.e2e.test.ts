@@ -49,7 +49,7 @@ test('fails with attachments', async ({}, testInfo) => {
     // Playwright copies a path attachment under `attachments/<name>-<hash>`; the link follows it.
     assert.match(html, /<a href="\.\.\/test-results\/[^"]+\.md">playnium-big\.md<\/a>/);
     assert.match(html, /<summary>playnium-memo\.md<\/summary><pre>## From memory/);
-    assert.match(html, /<code>npx playwright show-trace "test-results\/[^"]+\/trace\.zip"<\/code>/);
+    assert.match(html, /<code>npx playwright show-trace test-results\/[^<\s]+\/trace\.zip<\/code>/);
 
     // Move the report and test-results together: every link still resolves.
     cpSync(join(dir, 'playnium-report'), join(moved, 'playnium-report'), { recursive: true });
@@ -61,11 +61,11 @@ test('fails with attachments', async ({}, testInfo) => {
       assert.ok(existsSync(join(moved, 'playnium-report', href)), `resolves after the move: ${href}`);
     }
 
-    // History keeps the references, never the bodies.
-    const run = JSON.parse(readFileSync(join(dir, '.playnium', 'history.jsonl'), 'utf8').trim()) as { tests: Array<{ attachments?: Array<{ name: string; path?: string }> }> };
-    const names = run.tests[0]!.attachments!.map((a) => a.name);
-    for (const n of ['trace', 'playnium-note.md', 'playnium-big.md', 'playnium-memo.md']) assert.ok(names.includes(n), `${n} in ${names.join(', ')}`);
-    assert.ok(!readFileSync(join(dir, '.playnium', 'history.jsonl'), 'utf8').includes('From memory'));
+    // History keeps neither the references nor the bodies: only this run's report uses them.
+    const line = readFileSync(join(dir, '.playnium', 'history.jsonl'), 'utf8');
+    const run = JSON.parse(line.trim()) as { tests: Array<{ attachments?: unknown }> };
+    assert.equal(run.tests[0]!.attachments, undefined);
+    assert.ok(!line.includes('From memory') && !line.includes('trace.zip'));
   } finally {
     rmSync(dir, { recursive: true, force: true });
     rmSync(moved, { recursive: true, force: true });

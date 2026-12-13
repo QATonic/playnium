@@ -28,8 +28,9 @@ export interface TestRecord {
    */
   category?: 'infra';
   /**
-   * Attachments of each attempt (M4-S04): references only, never bodies. Kept on unexpected
-   * failures only, the tests the report lists, so history stays small.
+   * Attachments of each failing attempt (M4-S04): references only, never bodies. Set on the
+   * latest run's unexpected, non-infra failures, the tests the report lists; not written to
+   * history.
    */
   attachments?: AttachmentRef[];
 }

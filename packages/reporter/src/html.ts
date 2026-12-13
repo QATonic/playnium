@@ -1,7 +1,7 @@
 import { posix } from 'node:path';
 import type { AttachmentRef, FailureCluster, FlakeScore, RunRecord, TestRecord } from './types.js';
 import { signatureTarget } from './signature.js';
-import { attachmentHref, isTrace } from './attachments.js';
+import { attachmentHref, esc, isTrace, shellSafePath } from './attachments.js';
 
 // Two clusters can share a headline (`expect(locator).toBeVisible() failed`) and differ only
 // in the locator, which lives in the signature (M4-S03). Shown normalized, as clustered.
@@ -20,15 +20,16 @@ function attachmentList(t: TestRecord, inline: Map<AttachmentRef, string>, repor
     const body = inline.get(a);
     if (body !== undefined) return `<li>${label(a)}<details open><summary>${esc(a.name)}</summary><pre>${esc(body)}</pre></details></li>`;
     const href = a.path === undefined ? null : attachmentHref(a.path);
-    if (href === null) return `<li>${label(a)}${esc(a.name)} <span class="muted">(${a.path === undefined ? 'not saved to a file' : esc(a.path)})</span></li>`;
+    if (href === null) return `<li>${label(a)}${esc(a.name)} <span class="muted">(${a.path === undefined ? 'not linked: kept in memory, or on another drive' : esc(a.path)})</span></li>`;
     const link = `<a href="${esc(href)}">${esc(a.name)}</a>`;
-    // `show-trace` runs from the config folder, where the report folder lives.
-    const cmd = isTrace(a) ? ` · <code>npx playwright show-trace "${esc(reportDir ? posix.normalize(posix.join(reportDir, a.path!)) : a.path!)}"</code>` : '';
+    // `show-trace` runs from the config folder, where the report folder lives. Shown only for
+    // a plain path: people paste it into a shell, and test code chooses attachment paths.
+    const tracePath = isTrace(a) ? (reportDir ? posix.normalize(posix.join(reportDir, a.path!)) : a.path!) : '';
+    const cmd = tracePath && shellSafePath(tracePath) ? ` · <code>npx playwright show-trace ${esc(tracePath)}</code>` : '';
     return `<li>${label(a)}${link}${cmd}</li>`;
   });
   return `<ul class="att">${items.join('')}</ul>`;
 }
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
 export function renderHtml(args: {
   latest: RunRecord;

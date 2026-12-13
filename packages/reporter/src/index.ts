@@ -8,7 +8,7 @@ import { createRedactor, type RedactOptions } from './redact.js';
 import { failureClusters, flakeScores, infraFailures, summary } from './analyze.js';
 import { isInfraFailure } from './infra.js';
 import { renderHtml } from './html.js';
-import { attachmentRef, collectInline, inlinable, INLINE_MAX_BYTES } from './attachments.js';
+import { attachmentRef, collectInline, inlinable, INLINE_MAX_BYTES, INLINE_TOTAL_BYTES } from './attachments.js';
 import type { AttachmentRef, RunRecord, Status, TestRecord } from './types.js';
 
 export type { RunRecord, TestRecord, AttachmentRef, FlakeScore, FailureCluster } from './types.js';
@@ -102,6 +102,7 @@ export default class PlayniumReporter implements Reporter {
   // Bodies of in-memory Playnium markdown attachments small enough to inline: the record keeps
   // a reference only, and history never sees the text (M4-S04).
   private bodies = new Map<AttachmentRef, string>();
+  private bodyBytes = 0;
 
   constructor(options: PlayniumReporterOptions = {}) {
     this.opts = { historyFile: options.historyFile ?? '', outputDir: options.outputDir ?? 'playnium-report', window: options.window ?? 20, stdout: options.stdout ?? true };
@@ -136,7 +137,12 @@ export default class PlayniumReporter implements Reporter {
     const failing = result.status !== 'passed' && result.status !== 'skipped';
     for (const a of failing ? result.attachments : []) {
       const ref = attachmentRef(a, attempt, this.outDir);
-      if (!a.path && a.body && inlinable(ref) && a.body.length <= INLINE_MAX_BYTES) this.bodies.set(ref, a.body.toString('utf8'));
+      // No more than the report can show inline: past the total, they would only be held.
+      if (!a.path && a.body && inlinable(ref) && a.body.length <= INLINE_MAX_BYTES && this.bodyBytes + a.body.length <= INLINE_TOTAL_BYTES) {
+        const text = a.body.toString('utf8');
+        this.bodies.set(ref, text);
+        this.bodyBytes += Buffer.byteLength(text);
+      }
       (rec.attachments ??= []).push(ref);
     }
     rec.durationMs += result.duration;
@@ -163,7 +169,15 @@ export default class PlayniumReporter implements Reporter {
     // An expected outcome (including test.fail() cases) is not a failure to cluster.
     if (rec.outcome === 'expected') { rec.errorSignature = null; rec.errorHead = null; }
     // Only an unexpected failure is set aside as infra; a retry-to-pass stays a flaky event.
-    if (rec.outcome !== 'unexpected') { delete rec.category; delete rec.attachments; }
+    if (rec.outcome !== 'unexpected') delete rec.category;
+    // Attachments are listed for failed tests only (not flaky, expected or infra ones).
+    if ((rec.outcome !== 'unexpected' || rec.category === 'infra') && rec.attachments) {
+      for (const ref of rec.attachments) {
+        const body = this.bodies.get(ref);
+        if (body !== undefined) { this.bodyBytes -= Buffer.byteLength(body); this.bodies.delete(ref); }
+      }
+      delete rec.attachments;
+    }
     // A test.fail() case that passed is unexpected but carries no error object.
     if (rec.outcome === 'unexpected' && !rec.errorSignature && result.status === 'passed') {
       rec.errorHead = 'Expected to fail, but passed';
@@ -192,7 +206,9 @@ export default class PlayniumReporter implements Reporter {
     };
 
     const store = new HistoryStore(this.opts.historyFile);
-    store.append(run);
+    // Attachment references are for this run's report only: nothing reads them back from
+    // history (security rule 8), and they would grow every line (P-8).
+    store.append({ ...run, tests: tests.map(({ attachments: _, ...t }) => t) });
     const runs = store.read(this.opts.window);
     const skippedNewer = store.skippedNewer;
     const scores = flakeScores(runs, this.opts.window);
@@ -202,11 +218,12 @@ export default class PlayniumReporter implements Reporter {
 
     const outDir = this.outDir;
     mkdirSync(outDir, { recursive: true });
-    // Playnium's own markdown, shown inline under its failed test, redacted line by line like
-    // every other text the report shows. Read now, not stored: history keeps references.
+    // Playnium's own markdown, shown inline under its failed test, redacted like every other
+    // text the report shows. Read now, not stored: history keeps references.
     const inline = collectInline(tests, (ref) => {
       const text = ref.path ? readSmall(resolve(outDir, ref.path)) : this.bodies.get(ref);
-      return text == null ? null : text.split('\n').map(this.redact).join('\n');
+      // Whole text, not line by line: "Bearer" and its token can sit on two lines.
+      return text == null ? null : this.redact(text);
     });
     const reportDir = relative(this.rootDir, outDir).split(sep).join('/');
     writeFileSync(join(outDir, 'index.html'), renderHtml({ latest: run, runs, scores, clusters, passRates, infra, inline, reportDir }), 'utf8');

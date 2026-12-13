@@ -69,11 +69,13 @@ flagged separately as flaky).
 per attempt. A file is a link relative to the report folder, so the links keep working when
 the report moves together with `test-results/` (a CI artifact with both, say). A trace also
 shows the command that opens it, from the folder of your Playwright config:
-`npx playwright show-trace "test-results/…/trace.zip"`. Playnium's own markdown
-(`text/markdown` attachments named `playnium-*`, such as the strict-mode explainer's
-`playnium-strict-mode.md`) is shown inline, as plain text, up to 64 KB each and 512 KB per
-report; past that it is a link. History keeps the references (`TestRecord.attachments`: name,
-content type, path), never the contents, and only for failed tests.
+`npx playwright show-trace test-results/…/trace.zip` (only for a path of letters, digits and
+`._/-`; any other path gets the link alone, since the command is meant to be pasted into a
+shell). Playnium's own markdown (`text/markdown` attachments named `playnium-*`, such as the
+strict-mode explainer's `playnium-strict-mode.md`) is shown inline, as plain text, up to
+64 KB each and 512 KB of escaped HTML per report; past that it is a link. The references
+(`TestRecord.attachments`: name, content type, path) are for this run's report only; neither
+they nor the contents are written to history.
 
 ## Options
 
@@ -120,9 +122,11 @@ Add your own patterns; they run after the builtins and produce `[redacted:custom
 
 `redact: { builtins: false }` switches the builtin rules off (custom patterns still apply).
 
-The same rules run, line by line, on Playnium markdown attachments shown inline in the
-report. Linked attachments (traces, screenshots, other files) are not read, so not redacted:
-they are Playwright's files, next to the report.
+The same rules run on Playnium markdown attachments shown inline in the report, on the whole
+text at once (a token on the line after `Bearer` is still caught). Those can be 64 KB where
+an error line is at most 4,000 characters, so keep your own patterns linear. Linked
+attachments (traces, screenshots, other files) are not read, so not redacted: they are
+Playwright's files, next to the report.
 
 **Redaction is best-effort.** It matches known shapes, so check `summary.json` before you
 share it. What it does not do:
@@ -272,7 +276,7 @@ how many it met, so a cache shared across a version change never misreads histor
   the next run: an old report's links break after that. Copy both folders to keep them. A file
   on another drive than the report (Windows) is listed without a link, and an in-memory
   attachment (`testInfo.attach(name, { body })`) is shown inline only if it is Playnium
-  markdown within the limits; otherwise it is listed as not saved to a file.
+  markdown within the limits; otherwise it is listed by name, without a link.
 - Attachments are listed for failed tests only, not for flaky ones or infrastructure failures.
 - Scores need at least two runs of history before anything is flagged flaky.
 - Error normalization is heuristic. If two different failures cluster together, add

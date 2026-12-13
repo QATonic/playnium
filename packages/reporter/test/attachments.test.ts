@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
-import { attachmentHref, attachmentRef, collectInline, INLINE_MAX_BYTES, inlinable, isTrace } from '../src/attachments.js';
+import { attachmentHref, attachmentRef, collectInline, INLINE_MAX_BYTES, inlinable, isTrace, shellSafePath } from '../src/attachments.js';
 import { renderHtml } from '../src/html.js';
 import type { AttachmentRef, RunRecord, TestRecord } from '../src/types.js';
 
@@ -36,15 +36,33 @@ test('inlinable: only text/markdown named playnium-*; isTrace: the zip named tra
 const md = (name: string): AttachmentRef => ({ attempt: 0, name, contentType: 'text/markdown', path: `../r/${name}` });
 const failed = (attachments: AttachmentRef[]): TestRecord => ({ id: 'p::a.spec.ts::t', title: 't', file: 'a.spec.ts', project: 'p', outcome: 'unexpected', attempts: ['failed'], durationMs: 1, errorSignature: 's', errorHead: 'Error: x', attachments });
 
+test('shellSafePath: Playwright output paths pass; quotes, $, spaces and backticks do not', () => {
+  assert.equal(shellSafePath('test-results/a-chromium-retry1/trace.zip'), true);
+  assert.equal(shellSafePath('../test-results/a/trace.zip'), true);
+  for (const p of ['test-results/x"$(touch pwned)"/trace.zip', 'a b/trace.zip', 'a`id`/trace.zip', "a'b/trace.zip", 'a;b/trace.zip']) assert.equal(shellSafePath(p), false, p);
+});
+
 test('collectInline: reads only inlinable refs of failed tests, skips what is too big, stops at the total', () => {
   const a = md('playnium-a.md'), big = md('playnium-big.md'), b = md('playnium-b.md'), other = md('notes.md');
   const sizes: Record<string, number> = { 'playnium-a.md': 300, 'playnium-big.md': INLINE_MAX_BYTES + 1, 'playnium-b.md': 300 };
   const reads: string[] = [];
   const read = (ref: AttachmentRef) => { reads.push(ref.name); const n = sizes[ref.name]!; return n > INLINE_MAX_BYTES ? null : 'x'.repeat(n); };
   const passing: TestRecord = { ...failed([md('playnium-passing.md')]), outcome: 'expected' };
-  const inline = collectInline([failed([a, big, other, b]), passing], read, 500);
+  const infra: TestRecord = { ...failed([md('playnium-infra.md')]), category: 'infra' };
+  const c = md('playnium-c.md');
+  sizes['playnium-c.md'] = 10;
+  const inline = collectInline([failed([a, big, other, b, c]), passing, infra], read, 500);
+  // a (300) fits; big is over 64 KB; b (300) would take the total to 600 > 500, so reading
+  // stops there: c is never read, though it would fit. Passing and infra tests are not read.
   assert.deepEqual(reads, ['playnium-a.md', 'playnium-big.md', 'playnium-b.md']);
-  assert.deepEqual([...inline.keys()].map((r) => r.name), ['playnium-a.md']); // b would pass the 500 total
+  assert.deepEqual([...inline.keys()].map((r) => r.name), ['playnium-a.md']);
+});
+
+test('collectInline: the total counts escaped HTML, so markup-heavy text cannot blow the budget', () => {
+  const q = md('playnium-quotes.md');
+  // 100 quotes are 600 bytes once escaped (&quot;): over a 500 total, though 100 raw.
+  assert.equal(collectInline([failed([q])], () => '"'.repeat(100), 500).size, 0);
+  assert.equal(collectInline([failed([q])], () => 'y'.repeat(100), 500).size, 1);
 });
 
 const run = (tests: TestRecord[]): RunRecord => ({ runId: 'r', startedAt: '2026-12-13T00:00:00Z', durationMs: 1, totals: { passed: 0, failed: tests.length, flaky: 0, skipped: 0 }, tests });
@@ -52,9 +70,15 @@ const html = (tests: TestRecord[], inline = new Map<AttachmentRef, string>()) =>
   renderHtml({ latest: run(tests), runs: [run(tests)], scores: [], clusters: [], passRates: [], inline, reportDir: 'playnium-report' });
 
 test('renderHtml: a trace gets a relative link and the show-trace command from the config folder', () => {
-  const out = html([failed([{ attempt: 0, name: 'trace', contentType: 'application/zip', path: '../test-results/a b/trace.zip' }])]);
-  assert.match(out, /<a href="\.\.\/test-results\/a%20b\/trace\.zip">trace<\/a>/);
-  assert.match(out, /<code>npx playwright show-trace "test-results\/a b\/trace\.zip"<\/code>/);
+  const out = html([failed([{ attempt: 0, name: 'trace', contentType: 'application/zip', path: '../test-results/a-chromium/trace.zip' }])]);
+  assert.match(out, /<a href="\.\.\/test-results\/a-chromium\/trace\.zip">trace<\/a>/);
+  assert.match(out, /<code>npx playwright show-trace test-results\/a-chromium\/trace\.zip<\/code>/);
+});
+
+test('renderHtml: a trace path a shell would interpret gets a link but no command', () => {
+  const out = html([failed([{ attempt: 0, name: 'trace', contentType: 'application/zip', path: '../test-results/x"$(touch pwned)"/trace.zip' }])]);
+  assert.match(out, /<a href="\.\.\/test-results\/x%22%24\(touch%20pwned\)%22\/trace\.zip">trace<\/a>/);
+  assert.ok(!out.includes('show-trace'));
 });
 
 test('renderHtml: inline markdown is escaped; one too big to inline is a link; an in-memory one says so', () => {
@@ -64,7 +88,7 @@ test('renderHtml: inline markdown is escaped; one too big to inline is a link; a
   assert.match(out, /<details open><summary>playnium-strict-mode\.md<\/summary><pre>## Verdict\n&lt;script&gt;alert\(1\)&lt;\/script&gt;<\/pre><\/details>/);
   assert.ok(!out.includes('<script>alert(1)'));
   assert.match(out, /<a href="\.\.\/r\/playnium-big\.md">playnium-big\.md<\/a>/);
-  assert.match(out, /playnium-memo\.md <span class="muted">\(not saved to a file\)<\/span>/);
+  assert.match(out, /playnium-memo\.md <span class="muted">\(not linked: kept in memory, or on another drive\)<\/span>/);
 });
 
 test('renderHtml: attachments of a retried test are labelled by attempt', () => {
@@ -87,7 +111,8 @@ test('renderHtml at 5,000 tests with attachments on 500 failures stays under 2 M
     // collectInline's default total is what the reporter uses.
     tests.push({ ...failed(refs), id: `p::a::t${i}`, title: `t${i}` });
   }
-  const read = () => 'y'.repeat(8 * 1024);
+  // Escapes heavily (&quot; is 6 bytes): the budget counts the escaped size (review F-1).
+  const read = () => '"<'.repeat(4 * 1024);
   const out = html(tests, collectInline(tests, read));
   assert.ok(Buffer.byteLength(out) <= 2 * 1024 * 1024, `${Buffer.byteLength(out)} bytes`);
 });
