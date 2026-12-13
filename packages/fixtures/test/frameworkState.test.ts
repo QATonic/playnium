@@ -113,6 +113,26 @@ test('a rejected nuxt-delay-hydration promise releases the app too', async () =>
   assert.deepEqual(frameworkState(d, w), { status: 'ready', detector: 'vue' });
 });
 
+test('Angular: ng-version with ngh means "wait"; without ngh, hydrated (M1-S09)', () => {
+  // SSR with hydration: the server's root carries ngh until Angular reads its hydration info.
+  const ssr = node({ attrs: { 'ng-version': '22.3.3', ngh: '0', 'ng-server-context': 'ssr' } });
+  assert.deepEqual(frameworkState(doc({ body: node({ children: [ssr] }) }), {}), { status: 'waiting', detector: 'angular', fingerprint: 'ngh' });
+  const hydrated = node({ attrs: { 'ng-version': '22.3.3' } });
+  assert.deepEqual(frameworkState(doc({ body: node({ children: [node(), hydrated] }) }), {}), { status: 'ready', detector: 'angular' });
+  // ngh alone (a stray attribute, an Angular fragment in another app) is not the app's root.
+  assert.deepEqual(frameworkState(doc({ body: node({ children: [node({ attrs: { ngh: '0' } })] }) }), {}), { status: 'none' });
+});
+
+test('SvelteKit has no detector: its global alone is not a fingerprint (M1-S09, decision B)', () => {
+  assert.deepEqual(frameworkState(doc({ body: node({ children: [node()] }) }), { __sveltekit_1x2y3z: { base: '' } }), { status: 'none' });
+});
+
+test('on a Next or Nuxt page an ng-version element is not the app', () => {
+  const ng = node({ attrs: { 'ng-version': '22.3.3' } });
+  assert.deepEqual(frameworkState(doc({ ids: { __next: node(), __NEXT_DATA__: node() }, body: node({ children: [ng] }) }), {}),
+    { status: 'waiting', detector: 'react', fingerprint: '__NEXT_DATA__' });
+});
+
 test('scan caps: 20 body children, 200 descendants per root', () => {
   const late = Array.from({ length: 20 }, () => node());
   assert.deepEqual(frameworkState(doc({ body: node({ children: [...late, node({ __reactContainer$x: {} })] }) }), {}), { status: 'none' });

@@ -27,6 +27,15 @@ test('hydration: click before listeners attach does nothing', failsWith(/expect\
   await expect(page.locator('#items li')).toHaveCount(1, { timeout: 1000 });
 });
 
+test('angular: a click before an SSR Angular app hydrates is lost', failsWith(/expect\(locator\)\.toHaveCount\(expected\) failed[\s\S]*Locator:\s+locator\('#items li'\)[\s\S]*Received: 0/), async ({ page, request }) => {
+  test.fail(true, 'goto returns at load; the server-rendered button has no handler until Angular hydrates.');
+  const key = randomUUID();
+  await page.goto(`/framework-shell?fw=angular&key=${key}`);
+  await page.getByRole('button', { name: 'Add item' }).click();
+  await request.post(`/api/hydration/release?key=${key}`);
+  await expect(page.locator('#items li')).toHaveCount(1, { timeout: 1000 });
+});
+
 test('busy-network: networkidle never settles', failsWith(/page\.goto: Timeout \d+ms exceeded[\s\S]*waiting until "networkidle"/), async ({ page }) => {
   test.fail(true, 'SSE stream + heartbeat polling keep the network busy forever.');
   await page.goto('/busy-network', { waitUntil: 'networkidle', timeout: 3000 });

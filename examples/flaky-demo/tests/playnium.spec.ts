@@ -224,6 +224,33 @@ for (const [fw, detector] of [['next', 'react'], ['nuxt', 'vue']] as const) {
   });
 }
 
+// M1-S09: Angular SSR with hydration. Hydration comes as a dynamic import() after load, which
+// appIdle does not see: only the ng-version + ngh fingerprint can hold gotoReady.
+test('angular: gotoReady waits for ngh to go, returns hydrated:angular, and the next click works (M1-S09)', async ({ page, request, gotoReady }) => {
+  const key = randomUUID();
+  const loaded = page.waitForEvent('load');
+  let returned = false;
+  const ready = gotoReady(`/framework-shell?fw=angular&key=${key}`).finally(() => { returned = true; });
+  ready.catch(() => {});
+  await loaded;
+  await page.evaluate(() => 0); // a plain goto has resolved by now
+  expect(returned).toBe(false);
+  await request.post(`/api/hydration/release?key=${key}`);
+  expect(await ready).toBe('hydrated:angular');
+  await page.getByRole('button', { name: 'Add item' }).click();
+  expect(await page.locator('#items li').count()).toBe(1); // synchronous: the first click worked
+});
+
+// Decision B: SvelteKit exposes no hydrated signal, so gotoReady claims none. This pins the
+// documented limit: it returns 'appIdle' while hydration is still held back.
+test('sveltekit: no detector — gotoReady returns appIdle and does not claim hydration (M1-S09)', async ({ page, request, gotoReady }) => {
+  const key = randomUUID();
+  expect(await gotoReady(`/framework-shell?fw=sveltekit&key=${key}`)).toBe('appIdle');
+  expect(await page.evaluate(() => (window as unknown as { __hydrated?: boolean }).__hydrated ?? false)).toBe(false);
+  await request.post(`/api/hydration/release?key=${key}`);
+  await page.waitForFunction(() => (window as unknown as { __hydrated?: boolean }).__hydrated === true); // the page itself works
+});
+
 test('duplicates: scoped locator passes', async ({ page, gotoReady }) => {
   await gotoReady('/duplicates');
   // exact: true — otherwise 'Toolbar' substring-matches 'Mobile toolbar' as well.

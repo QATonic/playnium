@@ -96,6 +96,9 @@ const server = createServer((req, res) => {
     case '/busy-dead': return html(page('busy-dead.html'));
     case '/long-poll': return html(page('long-poll.html'));
     case '/plain-app': return html(page('plain-app.html').replace('{{id}}', url.searchParams.get('id') === 'root' ? 'root' : 'app'));
+    case '/framework-shell': return html(page('framework-shell.html').replace('{{markup}}', url.searchParams.get('fw') === 'sveltekit'
+      ? '<div style="display: contents"><button id="add">Add item</button><ul id="items"></ul></div><script>__sveltekit_1x2y3z = { base: "" };</script>'
+      : '<app-root ng-version="22.3.3" ngh="0" ng-server-context="ssr"><button id="add">Add item</button><ul id="items"></ul></app-root>'));
     case '/fingerprint': return html(page('fingerprint.html').replace('{{markup}}', url.searchParams.get('fw') === 'nuxt'
       ? '<div id="__nuxt"><button>Nuxt app</button></div><script>window.__NUXT__ = {};</script>'
       : '<div id="__next"><button>Next app</button></div><script id="__NEXT_DATA__" type="application/json">{"page":"/"}</script>'));
@@ -107,12 +110,20 @@ const server = createServer((req, res) => {
     }
     case '/login': return html(page('login.html'));
     case '/api/hydration/bundle':
+    case '/api/hydration/module.js':
     case '/api/hydration/release': {
       const key = keyOf(url);
       if (!key) { res.writeHead(400); res.end(); return; }
       // A demo server: drop stale keys (a page closed before its release) instead of growing.
       if (hydration.size > 10_000) hydration.clear();
       const entry = hydration.get(key) ?? { released: false };
+      if (url.pathname === '/api/hydration/module.js') {
+        // M1-S09's framework shell: the same gate, answered as the module that hydrates.
+        const module = () => { res.writeHead(200, { 'content-type': 'text/javascript' }); res.end('window.__hydrate();'); };
+        if (entry.released) releaseBundle(key, module);
+        else hydration.set(key, { ...entry, send: module });
+        return;
+      }
       if (url.pathname === '/api/hydration/bundle') {
         const send = () => json({ hydrate: true });
         if (entry.released) releaseBundle(key, send);

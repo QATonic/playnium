@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Framework shell</title>
+<style>body{font:16px system-ui;max-width:640px;margin:40px auto;padding:0 16px}</style></head>
+<body>
+<!-- Server-rendered markup with the markers a framework leaves (M1-S09), no framework installed:
+     ?fw=angular: <app-root ng-version ngh> (Angular SSR with hydration; Angular removes ngh from
+     a host when it hydrates it). ?fw=sveltekit: the __sveltekit_<hash> global SvelteKit's inline
+     script sets (no hydrated signal exists, so Playnium has no Svelte detector).
+     Hydration arrives as a dynamic import() after load, held by the server until the test
+     releases ?key=… (POST /api/hydration/release). appIdle does not wait for import(): only a
+     fingerprint can hold gotoReady here. -->
+{{markup}}
+<script>
+  const params = new URLSearchParams(location.search);
+  window.__hydrate = () => {
+    document.getElementById('add').addEventListener('click', () => {
+      const li = document.createElement('li');
+      li.textContent = 'Item ' + (document.querySelectorAll('#items li').length + 1);
+      document.getElementById('items').appendChild(li);
+    });
+    window.__hydrated = true;
+    // Angular reads the root's hydration info as it hydrates it, and drops ngh then.
+    if (params.get('fw') === 'angular') document.querySelector('app-root').removeAttribute('ngh');
+  };
+  addEventListener('load', () => import('/api/hydration/module.js?key=' + encodeURIComponent(params.get('key') || '')));
+</script>
+</body></html>

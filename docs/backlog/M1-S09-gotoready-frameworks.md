@@ -25,7 +25,7 @@ fingerprint exists; otherwise unchanged.
 ## Acceptance criteria
 
 - [ ] Demo app gets two static pages mimicking each framework's markers with a delayed flip (no framework install)
-- [ ] `playnium.spec.ts` asserts `gotoReady` returns `hydrated:svelte` and `hydrated:angular`
+- [ ] `playnium.spec.ts` asserts `gotoReady` returns `hydrated:angular`, and `appIdle` (no claim) on a SvelteKit page (decision B)
 - [ ] A page with neither marker still returns `appIdle` (regression test)
 - [ ] README detector table updated; Limits updated
 - [ ] `pnpm gate` green
@@ -71,3 +71,7 @@ Options:
 - **SvelteKit, B:** no Svelte detector. The global is noted, `gotoReady` keeps returning
   `appIdle`, README Limits say why. Plain Svelte (no Kit) has no fingerprint at all either way.
 - **SvelteKit, C:** drop Svelte from this story; Angular only.
+
+**Decided (human, 2026-12-13): B** — no Svelte detector; README Limits say why. Angular as
+above (the only option offered): `ng-version` + `ngh` waits, `ng-version` without `ngh` is
+hydrated.
