@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { ESLint, RuleTester } from 'eslint';
+import tseslint from 'typescript-eslint';
 import playnium, { plugin } from '../src/index.js';
 
 const fixture = (name: string) => fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url));
@@ -36,6 +37,8 @@ new RuleTester({ languageOptions: { sourceType: 'module', ecmaVersion: 'latest' 
     "import x from './playwright-core/lib'",
     'const m = await import(name)', // not a literal: not judged
     "const r = require.resolve('@playwright/test')",
+    "const x = require(`playwright-core/${dir}`)", // the fixed prefix does not reach lib/
+    "const x = require('playwright-core/libx')",
   ],
   invalid: [
     { code: "import x from 'playwright-core/lib'", errors: [{ messageId: 'internal' }] },
@@ -44,6 +47,20 @@ new RuleTester({ languageOptions: { sourceType: 'module', ecmaVersion: 'latest' 
     { code: "const x = require('playwright-core/lib/utils')", errors: [{ messageId: 'internal' }] },
     { code: "const x = require.resolve('playwright-core/lib/cli')", errors: [{ messageId: 'internal' }] },
     { code: "const x = await import(`@playwright/test/lib/y`)", errors: [{ messageId: 'internal' }] },
+    { code: "const x = require(`playwright-core/lib/${name}`)", errors: [{ messageId: 'internal' }] },
+    { code: "const x = module.require('playwright/lib/x')", errors: [{ messageId: 'internal' }] },
+    { code: "const x = import.meta.resolve('playwright-core/lib/cli')", errors: [{ messageId: 'internal' }] },
+    { code: "import x from '../node_modules/playwright-core/lib/server'", errors: [{ messageId: 'internal' }] },
+  ],
+});
+
+// TypeScript's own import forms.
+new RuleTester({ languageOptions: { parser: tseslint.parser, sourceType: 'module' } }).run('no-playwright-internals (TypeScript)', plugin.rules!['no-playwright-internals']!, {
+  valid: ["import x = require('@playwright/test')", "type P = typeof import('playwright-core')", "import type { Page } from '@playwright/test'"],
+  invalid: [
+    { code: "import x = require('playwright-core/lib/server')", errors: [{ messageId: 'internal' }] },
+    { code: "type T = typeof import('@playwright/test/lib/x')", errors: [{ messageId: 'internal' }] },
+    { code: "import type { TestInfoImpl } from '@playwright/test/lib/worker/testInfo'", errors: [{ messageId: 'internal' }] },
   ],
 });
 

@@ -33,7 +33,7 @@ pnpm install
 pnpm --filter @playnium/example-flaky-demo exec playwright install chromium   # once
 
 pnpm gate              # the merge bar; exactly what CI runs
-pnpm build             # tsup, both packages -> dist/ (ESM + CJS + d.ts)
+pnpm build             # tsup, all three packages -> dist/ (ESM + CJS + d.ts)
 pnpm typecheck
 pnpm eval              # run flaky-demo, then enforce the red-to-green contract
 pnpm eval:stress       # the same suite at --repeat-each=3 --workers=8; CI runs it after the gate

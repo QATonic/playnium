@@ -33,9 +33,9 @@ plus a custom rule `playnium/no-playwright-internals` banning `playwright-core/l
 
 ## Notes
 
-- Scope: the internals rule runs on every file; the Playwright rules on `examples/*/tests`
-  only. The packages' unit tests use `node:test`, where `expect-expect` and friends report
-  every test (284 warnings on a first run). Evals turn off `prefer-web-first-assertions` and
+- Scope: the internals rule runs on every file; the preset on `examples/*/tests` and
+  `packages/*/src` (5 `no-nth-methods` warnings, no errors). The packages' unit tests use `node:test`, where `expect-expect` and friends report
+  every test (284 warnings on a first run). The flaky-demo eval specs turn off `prefer-web-first-assertions` and
   `prefer-to-have-count` in `eslint.config.mjs`: they assert a fixture's post-condition once,
   and a retrying assertion would let a no-op fixture pass.
 - Found by the first run and fixed: four eval titles began with "test" (`valid-title`); the two
@@ -43,5 +43,10 @@ plus a custom rule `playnium/no-playwright-internals` banning `playwright-core/l
 - Exports: `default` (the config) and `plugin` (the rule alone, for non-test code). `plugin`
   is beyond the story's text; flagged in the PR.
 - No-op proof: with the rule's pattern matching nothing, 3 of 7 tests fail.
+- Cold review: TypeScript forms (`import x = require`, `typeof import`), `module.require`,
+  `import.meta.resolve`, `node_modules/` paths and template prefixes added with tests;
+  `.claude/**` ignored (agent worktrees); the `/release` skill bumps all three packages.
+- Tested with ESLint 10.17 and the plugin 2.12 only; ESLint 10 needs Node ^20.19, while the
+  root `engines` says >=20 (CI runs 22 and 24).
 - The release workflow packs and publishes the package with the other two (same version).
 - `lint` is part of `pnpm gate`.

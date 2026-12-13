@@ -39,6 +39,9 @@ export default [
 ];
 ```
 
+From CommonJS: `require('@playnium/eslint-config').default` is the config, `.plugin` the
+plugin.
+
 To use only the internals rule, for example on helper code that is not a test, take the
 plugin:
 
@@ -55,7 +58,7 @@ export default [
 Every rule of `eslint-plugin-playwright`'s `flat/recommended` stays on at its own level.
 These differ from it, or are added:
 
-| Rule | Level | Plugin default | Why |
+| Rule | Level | Plugin default (2.12) | Why |
 |---|---|---|---|
 | `playwright/missing-playwright-await` | error | error | A missing `await` on an action or a web-first assertion lets the test finish before it runs. Kept as an error explicitly, so a later change to the plugin's defaults does not lower it. |
 | `playwright/no-wait-for-timeout` | error | warn | A fixed sleep is too short on a slow CI machine and wasted time on a fast one. Wait for the condition instead (`expect(...).toBeVisible()`, or Playnium's `appIdle`). |
@@ -64,8 +67,11 @@ These differ from it, or are added:
 | `playwright/prefer-web-first-assertions` | error | error | `expect(await locator.isVisible()).toBe(true)` checks once; `await expect(locator).toBeVisible()` retries until the page gets there. Kept explicit. |
 | `playnium/no-playwright-internals` | error | (new) | Bans `playwright-core/lib`, `playwright/lib` and `@playwright/test/lib` in `import`, `export … from`, `import()`, `require()` and `require.resolve()`. Those folders are unversioned and change between minor releases; use the public API, or propose the change upstream. |
 
-`no-playwright-internals` judges only string literals (and template literals with no
-`${}`): `import(name)` with a variable is not checked.
+`no-playwright-internals` checks `import`, `import type`, `export … from`, `import()`,
+`require()`, `require.resolve()`, `module.require()`, `import.meta.resolve()`, and with
+`typescript-eslint`'s parser `import x = require(…)` and `typeof import(…)`; a path through
+`node_modules/` counts too. It judges string literals, and template literals by their fixed
+prefix: `import(name)` with a variable is not checked.
 
 ## How it is tested
 

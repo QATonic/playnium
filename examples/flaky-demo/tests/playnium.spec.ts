@@ -542,7 +542,7 @@ test.describe('auth: a rejected login', () => {
     for (const n of [1, 2]) {
       // Deliberate: the login is rejected, so there is no session to start from. Declared
       // with test.fail(title, …) because the body, and a test.fail() inside it, never runs.
-      test.fail(`test ${n} of 2 fails during setup`, async ({ page }) => {
+      test.fail(`${n} of 2: fails during setup`, async ({ page }) => {
         await page.goto('/dashboard');
       });
     }

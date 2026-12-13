@@ -1,5 +1,5 @@
 name: release
-# Publishes @playnium/fixtures and @playnium/reporter when a `vX.Y.Z` tag is pushed. This is the
+# Publishes @playnium/fixtures, @playnium/reporter and @playnium/eslint-config when a `vX.Y.Z` tag is pushed. This is the
 # only place packages are published from: never from a laptop (docs/security.md T-6).
 #
 # Two jobs, so publish credentials never meet a dependency: `build` installs, audits, runs the
@@ -48,7 +48,7 @@ jobs:
         with:
           node-version: 24
 
-      - name: Tag is on main and matches both package versions
+      - name: Tag is on main and matches all three package versions
         run: |
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
             || { echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
@@ -68,8 +68,8 @@ jobs:
       - run: pnpm gate
         env:
           CI: true
-      # npm pack, not pnpm pack: the tarball npm publishes is exactly the one npm packed. Neither
-      # package has workspace: dependencies, so nothing needs rewriting.
+      # npm pack, not pnpm pack: the tarball npm publishes is exactly the one npm packed. None
+      # of the packages has workspace: dependencies, so nothing needs rewriting.
       - name: Pack
         run: |
           mkdir -p tarballs
