@@ -3,7 +3,7 @@ id: M4-S01
 title: playnium merge — combine per-shard history and summaries
 module: 4
 epic: ci
-status: review
+status: done
 size: M
 agent: reporter-dev
 blocked-by: []
