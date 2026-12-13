@@ -22,12 +22,24 @@ We should not add a runtime dependency, so implement RFC 6238 with Node's `crypt
 
 ## Acceptance criteria
 
-- [ ] Unit tests against RFC 6238 Appendix B vectors (SHA-1, 8 digits) — all pass
-- [ ] Base32 secrets with and without padding accepted; whitespace stripped
-- [ ] Demo server `/api/login` accepts an optional `code` validated with the same algorithm; a `playnium.spec.ts` case logs in with TOTP
-- [ ] Secret is never logged; the function never reads env vars itself (caller passes the secret)
+- [x] Unit tests against RFC 6238 Appendix B vectors (SHA-1, 8 digits) — all pass (SHA-256 and SHA-512
+  vectors too; `packages/fixtures/test/totp.test.ts`)
+- [x] Base32 secrets with and without padding accepted; whitespace stripped (and dashes, any case)
+- [x] Demo server `/api/login` accepts an optional `code` validated with the same algorithm; a `playnium.spec.ts` case logs in with TOTP
+  (required for users named `2fa-…`; the server has its own HMAC code and the raw key, so the
+  eval does not check `totp` against itself; naive: password-only login gets 401)
+- [x] Secret is never logged; the function never reads env vars itself (caller passes the secret) (unit tests:
+  errors never quote the secret; the source has no `process.env` or `console.`)
 - [ ] `pnpm gate` green
 
 ## Out of scope
 
 HOTP, WebAuthn/passkeys (Module 5 adapter work).
+
+## Notes
+
+- Public API: `totp` with the Scope's signature, plus its options type `TotpOptions` (as
+  `AppIdleOptions` is exported for `appIdle`); flagged in the PR. The testable core
+  `totpAt(secret, unixSeconds, options)` stays internal.
+- `digits` is limited to 6–10 (a 31-bit truncation cannot fill more), `period` to a
+  positive integer; a bad option throws an error naming the option, never the secret.

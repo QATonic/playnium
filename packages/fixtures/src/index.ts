@@ -15,6 +15,7 @@ export { appIdle, pendingRequests, APP_IDLE_DEFAULTS, type AppIdleOptions } from
 export { gotoReady, GOTO_READY_DEFAULTS, type GotoReadyOptions } from './gotoReady.js';
 export { safeClick, SAFE_CLICK_DEFAULTS, type SafeClickOptions, type SafeClickResult } from './safeClick.js';
 export type { AuthOptions } from './auth.js';
+export { totp, type TotpOptions } from './totp.js';
 export type { Isolation, IsolationOptions } from './isolation.js';
 export { explainStrictModeError, renderStrictReport, attachStrictModeExplanation, type StrictCandidate } from './strictMode.js';
 

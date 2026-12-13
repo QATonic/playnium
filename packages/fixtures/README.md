@@ -341,6 +341,41 @@ Limits:
   from your config (Playwright does not merge option objects), so repeat your other
   `playnium` settings there or keep `auth` in the config.
 
+#### Two-factor accounts: `totp(secret, options?)`
+
+For an account that asks for a one-time code, compute it in your `login` from the account's
+TOTP secret (the base32 `secret=` value of its `otpauth://` link, as shown when 2FA is set
+up). RFC 6238, built on `node:crypto`; no dependency.
+
+```ts
+import { test, totp } from '@playnium/fixtures';
+
+test.use({
+  playnium: {
+    auth: {
+      login: async ({ request }) => {
+        await request.post('/api/login', {
+          data: { user: 'e2e-admin', password: process.env.E2E_PASSWORD, code: totp(process.env.E2E_TOTP_SECRET!) },
+        });
+      },
+    },
+  },
+});
+```
+
+| option | default | meaning |
+|---|---|---|
+| `digits` | `6` | code length, 6 to 10 |
+| `period` | `30` | seconds per code |
+| `algorithm` | `'sha1'` | `'sha1'`, `'sha256'` or `'sha512'`; most authenticator apps use SHA-1 |
+
+The secret may be upper or lower case, with or without `=` padding, spaces or dashes.
+`totp` reads no environment variable (you pass the secret) and its errors never quote the
+secret. Treat the secret like a password: it signs in as that account for as long as it
+exists. Limits: a code is valid for one period, so a login that runs across a period
+boundary can send a code the server has just stopped accepting if it allows no skew; most
+servers accept one step either side. HOTP and passkeys are not covered.
+
 ### One tenant per worker: `isolation`
 
 **Problem.** Playwright gives every test a fresh browser context, but your backend is

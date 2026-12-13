@@ -33,7 +33,7 @@ Only the first two exist as code; the rest are names from their PRDs.
 | strict-mode violations on duplicate/hidden elements | strict-mode explainer | ✅ |
 | parallel workers corrupt shared backend state | per-worker isolation fixture | ✅ |
 | every test launches a browser, API-only ones too | lazy instrumentation | ✅ |
-| auth tax: per-test login, rate limits, storageState expiry | auth-provider fixture: API login, session in memory only, re-auth on expiry ✅; multi-role pool (M1-S03), TOTP (M1-S04) ⏳ | 🔨 |
+| auth tax: per-test login, rate limits, storageState expiry | auth-provider fixture: API login, session in memory only, re-auth on expiry, TOTP for 2FA ✅; multi-role pool (M1-S03) ⏳ | 🔨 |
 | hydration detection beyond React/Vue | Svelte/SvelteKit and Angular fingerprints | ⏳ M1-S09 |
 | missing `await` footgun | ESLint preset (M1-S06) + runtime detector (M1-S07) | ⏳ |
 

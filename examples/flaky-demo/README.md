@@ -21,6 +21,7 @@ must keep the keys they do not set, or switch one off explicitly (story M1-S14).
 | `/duplicates` | strict-mode violation | an off-canvas mobile drawer duplicates the desktop "Save" button (note: `display:none` would *not* reproduce it — role locators skip hidden elements). The explainer eval triggers it in a nested Playwright run and checks the attached `playnium-strict-mode.md` |
 | `/login`, `/dashboard` | per-test UI login | `/api/login` takes a fixed 700 ms; three tests that sign in through the form pay for it three times. `/api/_stats` counts login calls per user |
 | `/api/_expire?user=…`, `/account`, `/forbidden` | session expiring mid-suite | a session is a server-side token; `POST /api/_expire?user=U` ends U's sessions, so the next page load with the old cookie gets a 401 (`/dashboard`) or a redirect to `/login` (`/account`). `/forbidden` answers 403 to any signed-in user, the case that is not an expiry (M1-S02) |
+| `/api/login` for `2fa-…` users | two-factor login | the login also needs `code`, an RFC 6238 code for the demo secret `JBSWY3DPEHPK3PXP`, checked by the server with its own HMAC code (one step of clock skew either side). A password-only API login gets 401 (M1-S04) |
 | `/api/items`, `/api/tenants` | shared backend state | rows live per tenant (`X-Tenant` header); without the header every worker writes to one shared tenant and sees the others' rows. `/api/_stats` counts tenant creation and cleanup |
 
 Two more pages have no plain-Playwright counterpart. They check that the page under test
