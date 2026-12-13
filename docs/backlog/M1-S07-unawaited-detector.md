@@ -3,7 +3,7 @@ id: M1-S07
 title: Unawaited assertions in the reporter (was runtime unawaited-promise detector)
 module: 1
 epic: hygiene
-status: todo
+status: review
 size: M
 agent: reporter-dev
 blocked-by: [M1-S06]
@@ -87,7 +87,8 @@ Amended per the decisions above (the reporter design; the silent-pass case):
 - [x] Overhead ≤ 0.1 ms per tracked call: 0.12 µs per step event, 8.7 µs per attempt's `take()`, in the reporter process (`bench/unawaited.bench.ts`, `performance.md`)
 - [x] ~~Does not wrap when `page` is already proxied~~: nothing is wrapped (decision)
 - [x] README Limits: only passed attempts and assertions still running at test end; unawaited locator assertions already fail in Playwright; `Promise.race`/`any` false positive; the reporter lists, it does not attach or fail one test
-- [ ] `pnpm gate` green
+- [x] `pnpm gate` green
+  (gate: reporter 155/0, eval 88 + frameworks 6, 13 + 2 naive reasons; stress 264 + 18 passed)
 
 ## Notes
 
