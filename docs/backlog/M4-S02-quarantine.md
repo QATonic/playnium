@@ -3,7 +3,7 @@ id: M4-S02
 title: Quarantine — exclude known-flaky tests from the pass/fail gate
 module: 4
 epic: governance
-status: todo
+status: in-progress
 size: M
 agent: reporter-dev
 blocked-by: []
