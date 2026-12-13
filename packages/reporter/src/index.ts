@@ -145,6 +145,7 @@ export default class PlayniumReporter implements Reporter {
   // Errors outside any test (global setup, a worker crash, no tests found): the run failed for
   // something quarantine cannot excuse.
   private globalErrors = 0;
+  private suite: Suite | undefined;
   private readonly redact: (text: string) => string;
   private outDir = '';
   // Bodies of in-memory Playnium markdown attachments small enough to inline: the record keeps
@@ -162,7 +163,8 @@ export default class PlayniumReporter implements Reporter {
 
   printsToStdio() { return false; }
 
-  onBegin(config: FullConfig, _suite: Suite) {
+  onBegin(config: FullConfig, suite: Suite) {
+    this.suite = suite;
     // `config.rootDir` is the test directory; outputs belong next to the config file.
     this.rootDir = config.configFile ? dirname(config.configFile) : config.rootDir;
     this.startedAt = new Date();
@@ -329,7 +331,9 @@ export default class PlayniumReporter implements Reporter {
     const stepSummary = process.env.GITHUB_STEP_SUMMARY;
     if (stepSummary) writeGithubSummary(stepSummary, () => githubSummary({ latest: run, runs, scores, clusters, infra, window: this.opts.window, reportUrl: process.env.PLAYNIUM_REPORT_URL }));
     writeFileSync(join(outDir, 'summary.json'), JSON.stringify({ run: run.runId, totals, flakyInHistory: scores.filter((s) => s.score > 0).length, infra: infra.length, clusters: clusters.map((c) => ({ head: c.head, count: c.count })), unawaited, quarantine: { active: this.quarantined.size, failed: quarantine.failed, readyToRelease: quarantine.readyToRelease, suggested: quarantine.suggested.map((s) => s.id), unknown: quarantine.unknown } }, null, 2));
-    const quarantinePasses = shouldPass({ status: result.status, gate: this.quarantineGate, quarantined: this.quarantined, tests, failOnFlakyTests: this.failOnFlakyTests, globalErrors: this.globalErrors });
+    // Counted only when it can matter: one walk over the suite, once per run.
+    const didNotRun = this.quarantined.size && result.status === 'failed' ? (this.suite?.allTests() ?? []).filter(notRun).length : 0;
+    const quarantinePasses = shouldPass({ status: result.status, gate: this.quarantineGate, quarantined: this.quarantined, tests, failOnFlakyTests: this.failOnFlakyTests, globalErrors: this.globalErrors, didNotRun });
     // A run quarantine passes counts as passed here: an unawaited assertion still fails it.
     const unawaitedFails = this.opts.unawaited === 'error' && unawaited.length > 0 && (result.status === 'passed' || quarantinePasses);
 
@@ -342,16 +346,26 @@ export default class PlayniumReporter implements Reporter {
       if (unawaited.length) {
         console.log(`[playnium] ${unawaited.length} assertion${unawaited.length === 1 ? '' : 's'} nobody awaited${this.opts.unawaited === 'error' ? ' (unawaited: \'error\': the run fails)' : ''}: ${unawaited.slice(0, 5).map((u) => `${u.assertion} at ${u.location}`).join('; ')}${unawaited.length > 5 ? '; …' : ''}`);
       }
-      if (quarantinePasses && !unawaitedFails) console.log(`[playnium] every failure is a quarantined test: the run passes (quarantine.gate)`);
       const q = [quarantine.readyToRelease.length ? `${quarantine.readyToRelease.length} ready to release` : '', quarantine.suggested.length ? `${quarantine.suggested.length} suggested` : '', quarantine.unknown.length ? `${quarantine.unknown.length} not in recent history` : ''].filter(Boolean);
       if (q.length) console.log(`[playnium] quarantine: ${q.join(' · ')} (see the report)`);
       console.log(`[playnium] report: ${join(outDir, 'index.html')}`);
     }
+    // Said whatever `stdout` is: the exit code changes here.
+    if (quarantinePasses && !unawaitedFails) console.error(`[playnium] every failure is a quarantined test (${totals.quarantined}): the run passes (quarantine.gate)`);
     // Only a passed run: an interrupted one (Ctrl-C, exit 130) or a failed one keeps its status.
     if (unawaitedFails) return { status: 'failed' };
     if (quarantinePasses) return { status: 'passed' };
     return undefined;
   }
+}
+
+// Playwright's own rule (`didNotRun`, runner/lastRun.ts): skipped, not interrupted, and either
+// never given a result (a project whose dependency failed, max failures reached) or not
+// skipped on purpose (the rest of a serial group, tests after a failed beforeAll).
+function notRun(test: TestCase): boolean {
+  if (test.outcome() !== 'skipped') return false;
+  if (test.results.some((r) => r.status === 'interrupted')) return false;
+  return test.results.length === 0 || test.expectedStatus !== 'skipped';
 }
 
 // Read once per run. Missing: nothing quarantined. Unreadable or malformed: nothing quarantined

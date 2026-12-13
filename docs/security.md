@@ -14,7 +14,7 @@ from it. Items marked **D-n** are decisions; **T-n** are threats; open items lin
 | Test process | fixtures | `test.extend`, `page.evaluate`, `page.waitForFunction`, attachments |
 | Test process | reporter | reads `TestCase`/`TestResult`, runs `git rev-parse`, reads env vars, writes files |
 | Disk | reporter | `.playnium/history.jsonl`, `playnium-report/`; reads `.playnium/quarantine.json` (M4-S02) |
-| Disk | reporter CLI (`playnium`) | reads `.playnium/history.jsonl`, reads and writes `.playnium/quarantine.json` (through a temp file next to it, then a rename); no shell, no network. Run by a human, whose diff is reviewed |
+| Disk | reporter CLI (`playnium`) | reads `.playnium/history.jsonl`, reads and writes `.playnium/quarantine.json` (through a temp file next to it, then a rename) and refuses any write outside a `.playnium` folder (`--file`); no shell, no network. Run by a human, whose diff is reviewed. The add command it and the report print is shown only for an id safe to paste in double quotes |
 | Disk | fixtures | no secrets: `playnium-strict-mode.md` under `testInfo.outputPath()` (strict-mode explainer); the auth session stays in memory (M1-S16, T-5) |
 | Browser main world | fixtures (M1-S11) | wraps `EventTarget.prototype.add/removeEventListener` (Proxies) to record which nodes have click-type listeners: per node, a `WeakSet` per (type, capture). Listeners are held weakly, never called, read or exposed; `window.__playnium.handled(el)` returns a boolean only |
 | Network | none | no package makes outbound requests. Ever. Telemetry, if added, is opt-in and a separate story with its own review. |

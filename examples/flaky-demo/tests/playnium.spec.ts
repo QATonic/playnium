@@ -981,6 +981,28 @@ test.describe('quarantine (M4-S02)', () => {
     }
   });
 
+  // Review BLOCK: a quarantined failure that stops other tests from running (a serial group, a
+  // failed beforeAll, a setup project a project depends on) must not pass the run: those tests
+  // never ran. Playwright's own didNotRun rule decides.
+  test('a quarantined failure that kept other tests from running still fails the run', async ({ baseURL }, testInfo) => {
+    test.setTimeout(300_000);
+    const spec = `
+import { test, expect } from '@playwright/test';
+test.describe.serial('checkout', () => {
+  test('known flaky: rounding', () => { expect(0.1 + 0.2).toBe(0.3); });
+  test('pays', () => {});
+});
+`;
+    const files = { '.playnium/quarantine.json': JSON.stringify({ '::nested.spec.ts::checkout › known flaky: rounding': { since: '2026-12-01T00:00:00.000Z', reason: 'r' } }) };
+    const { code, output, dir } = await nestedRun(testInfo, baseURL, spec, {}, { playniumReport: true, files });
+    try {
+      expect(code, output).toBe(1);
+      expect(qSummary(dir).totals).toMatchObject({ failed: 0, quarantined: 1, skipped: 1 });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test('quarantine: { gate: false } keeps Playwright\'s exit code and still splits the totals', async ({ baseURL }, testInfo) => {
     test.setTimeout(300_000);
     const { code, output, dir } = await nestedRun(testInfo, baseURL, QUARANTINE_SPEC, {}, { playniumReport: { quarantine: { gate: false } }, files: QUARANTINE_FILE });

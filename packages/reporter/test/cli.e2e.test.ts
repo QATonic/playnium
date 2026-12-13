@@ -153,6 +153,32 @@ test('usage errors exit 2: no command, an unknown command, an unknown flag, add 
   }
 });
 
+test('writes only into a .playnium folder (security rule 4); --force still needs a test id', () => {
+  const dir = workspace();
+  try {
+    const outside = playnium(dir, 'quarantine', 'add', FLAKY, '--reason', 'r', '--file', join(dir, 'quarantine.json'));
+    assert.equal(outside.code, 1);
+    assert.match(outside.err, /not in a \.playnium folder/);
+    assert.equal(existsSync(join(dir, 'quarantine.json')), false);
+    const other = playnium(dir, 'quarantine', 'add', FLAKY, '--reason', 'r', '--file', join(dir, 'sub', '.playnium', 'q.json'));
+    assert.equal(other.code, 0, other.err);
+
+    const notAnId = playnium(dir, 'quarantine', 'add', 'applies coupon', '--reason', 'r', '--force');
+    assert.equal(notAnId.code, 1);
+    assert.match(notAnId.err, /not a test id/);
+    assert.equal(existsSync(file(dir)), false, 'nothing written that the reporter would reject');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the built bin (dist/cli.js, as pnpm exec runs it) answers --help', { skip: !existsSync(join(pkg, 'dist', 'cli.js')) && 'run pnpm build first' }, () => {
+  const res = spawnSync(process.execPath, [join(pkg, 'dist', 'cli.js'), '--help'], { encoding: 'utf8', timeout: 60_000 });
+  assert.equal(res.status, 0, res.stderr);
+  assert.match(res.stdout, /playnium quarantine add/);
+  assert.match(readFileSync(join(pkg, 'dist', 'cli.js'), 'utf8'), /^#!\/usr\/bin\/env node/);
+});
+
 function readdir(dir: string): string[] {
   return readdirSync(join(dir, '.playnium')).sort();
 }

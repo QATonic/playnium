@@ -24,6 +24,21 @@ export const RELEASE_AFTER_RUNS = 10;
 export const SUGGEST_MIN_SCORE = 0.3;
 export const SUGGEST_MIN_RUNS = 5;
 
+/** A test id as history writes it: `project::file::title` (the project may be empty). */
+export const isTestId = (id: string) => id.split('::').length >= 3 && !/[\x00-\x1f\x7f]/.test(id);
+
+/**
+ * The id as one double-quoted shell argument, or `null` when quoting cannot make it safe to
+ * paste: inside double quotes, POSIX shells still expand `$`, backticks, `\\` and (bash,
+ * interactive) `!`; PowerShell expands `$` and backticks; cmd.exe expands `%VAR%`. Test
+ * titles come from test code and, through a shared history, from other branches.
+ */
+export function shellArg(id: string): string | null {
+  if (/[$`"\\!%\x00-\x1f\x7f]/.test(id)) return null;
+  const quoted = JSON.stringify(id);
+  return quoted === `"${id}"` ? quoted : null;
+}
+
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 
 /**
@@ -37,7 +52,7 @@ export function parseQuarantine(text: string): { entries: Map<string, Quarantine
   if (typeof data !== 'object' || data === null || Array.isArray(data)) return fail('must be an object of test id → { since, reason, owner? }');
   const entries = new Map<string, QuarantineEntry>();
   for (const [id, raw] of Object.entries(data)) {
-    if (id.split('::').length < 3) return fail(`${JSON.stringify(id)} is not a test id (project::file::title)`);
+    if (!isTestId(id)) return fail(`${JSON.stringify(id)} is not a test id (project::file::title)`);
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return fail(`${JSON.stringify(id)}: the entry must be an object`);
     const { since, reason, owner } = raw as Record<string, unknown>;
     if (typeof since !== 'string' || !ISO.test(since) || Number.isNaN(Date.parse(since))) return fail(`${JSON.stringify(id)}: "since" must be an ISO 8601 time`);
@@ -72,7 +87,7 @@ export interface QuarantinedTest extends QuarantineEntry {
   trend: string;
   /** Its outcome in the latest run, `null` if it did not run there. */
   thisRun: Outcome | null;
-  /** Passed the last `RELEASE_AFTER_RUNS` runs that ran it. */
+  /** Passed the last `RELEASE_AFTER_RUNS` runs that ran it since it was quarantined. */
   ready: boolean;
 }
 
@@ -101,28 +116,46 @@ function runOutcome(tests: TestRecord[]): Outcome | null {
 }
 const glyph = (o: Outcome) => (o === 'expected' ? '✓' : o === 'flaky' ? '~' : o === 'skipped' ? '·' : '✗');
 
-/** `runs` oldest → newest, the latest last; read at least `RELEASE_AFTER_RUNS` of them. */
+/**
+ * `runs` oldest → newest, the latest last; read at least `RELEASE_AFTER_RUNS` of them. One pass
+ * over the runs' records (P-5: `onEnd` work grows with history, not with entries × history).
+ */
 export function quarantineReport(runs: RunRecord[], quarantined: Map<string, QuarantineEntry>, scores: FlakeScore[]): QuarantineReport {
   const latest = runs[runs.length - 1];
+  const byId = new Map<string, Array<{ run: RunRecord; tests: TestRecord[] }>>();
+  for (const run of runs) {
+    let here: Map<string, TestRecord[]> | undefined;
+    for (const t of run.tests) {
+      if (!quarantined.has(t.id)) continue;
+      here ??= new Map();
+      const list = here.get(t.id);
+      if (list) list.push(t);
+      else here.set(t.id, [t]);
+    }
+    for (const [id, tests] of here ?? []) {
+      const list = byId.get(id);
+      if (list) list.push({ run, tests });
+      else byId.set(id, [{ run, tests }]);
+    }
+  }
   const entries: QuarantinedTest[] = [];
   const unknown: string[] = [];
   for (const [id, entry] of quarantined) {
-    let meta: TestRecord | undefined;
-    const outcomes: Outcome[] = [];
-    for (const run of runs) {
-      const mine = run.tests.filter((t) => t.id === id);
-      if (mine.length) meta = mine[mine.length - 1];
-      const o = runOutcome(mine);
-      if (o) outcomes.push(o);
-    }
-    if (!meta) { unknown.push(id); continue; }
-    const last = outcomes.slice(-RELEASE_AFTER_RUNS);
-    const mineNow = latest ? latest.tests.filter((t) => t.id === id) : [];
+    const seen = byId.get(id);
+    if (!seen) { unknown.push(id); continue; }
+    const meta = seen[seen.length - 1]!.tests[seen[seen.length - 1]!.tests.length - 1]!;
+    const outcomes = seen.map((x) => runOutcome(x.tests)).filter((o): o is Outcome => o !== null);
+    // Only runs since it was quarantined count toward release: the passes that got it suggested
+    // before it was added say nothing about the fix.
+    const since = Date.parse(entry.since);
+    const sinceAdded = seen.filter((x) => Date.parse(x.run.startedAt) >= since).map((x) => runOutcome(x.tests)).filter((o): o is Outcome => o !== null).slice(-RELEASE_AFTER_RUNS);
+    const now = seen[seen.length - 1]!.run === latest ? seen[seen.length - 1]!.tests : [];
     entries.push({
       id, title: meta.title, file: meta.file, project: meta.project, ...entry,
-      trend: last.map(glyph).join(''),
-      thisRun: mineNow.length ? (runOutcome(mineNow) ?? 'skipped') : null,
-      ready: last.length === RELEASE_AFTER_RUNS && last.every((o) => o === 'expected'),
+      trend: outcomes.slice(-RELEASE_AFTER_RUNS).map(glyph).join(''),
+      // An infrastructure failure is still a failure this run (it is in totals.quarantined).
+      thisRun: now.length === 0 ? null : now.some((t) => t.outcome === 'unexpected') ? 'unexpected' : (runOutcome(now) ?? 'skipped'),
+      ready: sinceAdded.length === RELEASE_AFTER_RUNS && sinceAdded.every((o) => o === 'expected'),
     });
   }
   return {
@@ -138,7 +171,10 @@ export function quarantineReport(runs: RunRecord[], quarantined: Map<string, Qua
  * Whether the reporter turns a failed run into a passed one (the `onEnd` status override):
  * only when every reason it failed is a quarantined test. Not when it was interrupted or hit
  * the global timeout, not after an error outside any test (global setup, a worker crash, no
- * tests found), and not when no test failed at all (the run failed for something else).
+ * tests found, max failures reached), not when no test failed at all (the run failed for
+ * something else), and not when any test did not run (`didNotRun`, Playwright's own rule): a
+ * quarantined failure in a serial group, a `beforeAll` or a setup project another project
+ * depends on keeps tests from running, and those are not quarantined.
  */
 export function shouldPass(args: {
   status: FullResult['status'];
@@ -147,9 +183,11 @@ export function shouldPass(args: {
   tests: TestRecord[];
   failOnFlakyTests: boolean;
   globalErrors: number;
+  /** Tests that did not run: outcome skipped, not interrupted, and no result or not skipped on purpose. */
+  didNotRun: number;
 }): boolean {
   const { status, gate, quarantined, tests } = args;
-  if (!gate || status !== 'failed' || args.globalErrors > 0 || quarantined.size === 0) return false;
+  if (!gate || status !== 'failed' || args.globalErrors > 0 || args.didNotRun > 0 || quarantined.size === 0) return false;
   const unexpected = tests.filter((t) => t.outcome === 'unexpected');
   const flaky = args.failOnFlakyTests ? tests.filter((t) => t.outcome === 'flaky') : [];
   const reasons = [...unexpected, ...flaky];

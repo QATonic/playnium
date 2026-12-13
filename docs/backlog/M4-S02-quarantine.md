@@ -68,5 +68,31 @@ quarantine for tests with score ≥ 0.3 over ≥ 5 runs; it never auto-adds.
 - **Naive:** a plain Playwright run whose known-flaky test fails exits 1.
 - **The pass-rate chart** still counts quarantined failures: suite health is unchanged; only
   the gate excuses them.
+- **Cold review (DO NOT MERGE), all three BLOCKs fixed:**
+  1. **Tests that never ran.** The override passed runs where a quarantined failure had
+     stopped other tests (a serial group, a failed `beforeAll`, a setup project). It now
+     refuses whenever any test did not run, using Playwright's own `didNotRun` rule. The new
+     eval (a quarantined failure in a `describe.serial`) went red first (exit 0, expected 1).
+     This also covers `maxFailures`.
+  2. **Shell injection in the add command** shown in the report and `list`. It is now shown
+     only for an id with no shell-expanded characters (`shellArg`, unit-tested with
+     `$(…)`, backticks, `%`, `!`, quotes and control characters).
+  3. **CLI writes outside `.playnium/`.** It now refuses any write outside a `.playnium`
+     folder (security rule 4).
+- **FLAGs fixed:**
+  - `--force` still validates the id;
+  - the override is announced on stderr whatever `stdout` is;
+  - ready to release counts only runs since `since`;
+  - `quarantineReport` is one pass over the records (7.6 ms at 20 × 5,000 tests with 100 entries;
+    in `docs/performance.md`);
+  - the eval floor is 93.
+- **FLAGs documented:** list the reporter first; sharded runs; un-ignoring the file in git;
+  the typo guard reads local history (`--history`); `maxFailures`.
+- **NITs:**
+  - fixed: a quarantined failure stays in the failed list, tagged, with its trace; an infra
+    failure counts in `quarantine.failed`; the CLI strips control characters; new
+    `--window`; a test runs the built `dist/cli.js`; README wording on worker crashes and
+    infra totals;
+  - documented: no lock in the CLI.
 - **PRD 04's open question** (config list or file) is answered by this story's scope (a file).
   PRD edits are left to the human: proposed in the PR description.
