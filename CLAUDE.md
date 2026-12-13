@@ -201,14 +201,20 @@ with `pnpm backlog set`, not by hand.
 - **Sync first:** `git fetch && git switch main && git merge --ff-only origin/main`. A local
   `main` once sat 5 merged PRs behind `origin/main`, and work was reviewed against stale code.
 - **Start every coding session with `/pick-story`.** It picks the next unblocked story,
-  branches, and walks the acceptance criteria. One session = one story.
+  branches, and walks the acceptance criteria. Stories are batched: several on one branch,
+  one PR (see below).
 - A story with a **Decision needed** section touches the public API: present the options in
   plan mode and wait for the human's pick before implementing.
 - Use **plan mode** for any change touching more than one package or any exported API.
 - Before marking a story done: `pnpm gate` must pass (typecheck, build, unit tests,
   internals check, backlog validation, eval).
-- Keep PRs small: one story per PR. Story status changes in the same PR, and the PR is
-  merged only once the file says `done` (`docs/plan.md`, session protocol step 6).
+- **Batch stories, one PR per batch** (human decision, 2026-12-13): finish several stories on
+  one `batch/<…>` branch, by default the rest of a milestone in Story order, then open one PR.
+  Each story still gets its own commits, red tests first, gate + `eval:stress`, cold review and
+  `status: review`. Stop the batch early when a story needs a human decision (a **Decision
+  needed** section or a public API change). After approval, one last commit sets every story
+  in the batch to `done`, and the PR is merged only once they all say `done`
+  (`docs/plan.md`, session protocol step 6).
 - Docs live next to code (`packages/*/README.md`). Update them in the same PR.
 - Releases: `/release` prepares the commit and the `vX.Y.Z` tag; a human pushes the tag and
   `.github/workflows/release.yml` publishes with provenance. Nobody publishes from a laptop.

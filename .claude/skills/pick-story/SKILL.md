@@ -5,7 +5,9 @@ description: Pick the next unblocked backlog story, branch, implement it to its 
 
 # /pick-story [story-id]
 
-One session = one story. This skill is the loop that makes the repo self-driving.
+The loop that makes the repo self-driving. Stories are batched (human decision, 2026-12-13):
+run steps 1–4 for each story on one `batch/<…>` branch, by default the rest of a milestone,
+and step 5 once for the batch. Stop the batch early when a story needs a human decision.
 
 ## 1. Pick
 
@@ -17,7 +19,8 @@ One session = one story. This skill is the loop that makes the repo self-driving
 
 - Sync first: `git fetch && git switch main && git merge --ff-only origin/main`. Never branch
   from a stale `main`.
-- `git checkout -b story/<id>` from `main`.
+- `git checkout -b batch/<first-id>-…` from `main` for the first story of a batch; later
+  stories of the batch continue on that branch.
 - `node scripts/backlog.mjs set <id> in-progress`; commit that alone: `chore(backlog): start <id>`.
 - Read, in order: the story's `prd`, `docs/testing.md`, `docs/security.md`, and
   `docs/performance.md` if the story touches a hot path listed there.
@@ -48,11 +51,11 @@ If a story cannot reach green in this session, split it (step 3) and leave this 
 ## 5. Hand off
 
 - `node scripts/backlog.mjs set <id> review`; commit.
-- Open a PR titled `<id>: <title>`; body = the story's Why + the ticked criteria + the
-  `pnpm gate` output + bench table if applicable.
-- Run `cold-reviewer` on the diff. Fix BLOCKs in this branch. Report FLAGs in the PR.
-- After the human approves, set `node scripts/backlog.mjs set <id> done` in a last commit on
-  the branch (`chore(backlog): <id> done`), then stop. The human merges. Never leave a merged
+- Run `cold-reviewer` on each story's diff as the story finishes. Fix BLOCKs in this branch.
+- At the end of the batch, open one PR titled with the story ids; body = per story: Why,
+  ticked criteria, `pnpm gate` output, bench table if applicable, FLAGs from its review.
+- After the human approves, set every story in the batch to `done` in a last commit on the
+  branch (`chore(backlog): <ids> done`), then stop. The human merges. Never leave a merged
   story at `review`: blocked stories stay blocked and `allowUntil` guards stay in warn mode.
 
 ## Never
