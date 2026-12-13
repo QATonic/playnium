@@ -11,6 +11,7 @@ import { renderToString as renderReact } from 'react-dom/server';
 import { renderToString as renderVue } from 'vue/server-renderer';
 import { App } from './apps/react.js';
 import { createApp } from './apps/vue.js';
+import { AddButton, SuspenseApp } from './apps/reactSuspense.js';
 
 const PORT = Number(process.env.PORT ?? 4320);
 
@@ -25,7 +26,11 @@ async function bundle(entry: string): Promise<string> {
   });
   return result.outputFiles[0]!.text;
 }
-const scripts = { '/react.js': await bundle('./apps/react.client.ts'), '/vue.js': await bundle('./apps/vue.client.ts') };
+const scripts = {
+  '/react.js': await bundle('./apps/react.client.ts'),
+  '/vue.js': await bundle('./apps/vue.client.ts'),
+  '/react-suspense.js': await bundle('./apps/reactSuspense.client.ts'),
+};
 
 const page = (title: string, mount: string, markup: string, script: string) => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>${title}</title>
@@ -52,19 +57,21 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     case '/': return send(200, 'text/html', '<a href="/react">React</a> <a href="/vue">Vue</a>');
     case '/react': return send(200, 'text/html', page('React SSR', 'root', renderReact(createElement(App)), '/react.js'));
     case '/vue': return send(200, 'text/html', page('Vue SSR', 'app', await renderVue(createApp()), '/vue.js'));
+    // X-S08: the root hydrates at once, the button's Suspense boundary waits for /chunk.js.
+    case '/react-suspense': return send(200, 'text/html', page('React SSR with Suspense', 'root', renderReact(createElement(SuspenseApp, { Button: AddButton })), '/react-suspense.js'));
     case '/react.js':
-    case '/vue.js': return send(200, 'text/javascript', scripts[url.pathname]);
+    case '/vue.js':
+    case '/react-suspense.js': return send(200, 'text/javascript', scripts[url.pathname]);
+    // The lazy boundary's chunk: held like /api/gate until /api/release (no key: at once).
+    case '/chunk.js':
+      if (!key) return send(200, 'text/javascript', 'export {};');
+      return hold(key, () => send(200, 'text/javascript', 'export {};'));
     case '/api/gate':
+      if (!key) return send(400, 'text/plain', 'key required');
+      return hold(key, () => send(200, 'application/json', '{"hydrate":true}'));
     case '/api/release': {
       if (!key) return send(400, 'text/plain', 'key required');
-      if (gates.size > 10_000) gates.clear(); // a demo server: drop keys of pages closed before release
       const entry = gates.get(key) ?? { released: false };
-      const open = () => { gates.delete(key); send(200, 'application/json', '{"hydrate":true}'); };
-      if (url.pathname === '/api/gate') {
-        if (entry.released) return open();
-        gates.set(key, { ...entry, send: open });
-        return;
-      }
       if (req.method !== 'POST') return send(405, 'text/plain', 'POST only');
       if (entry.send) entry.send();
       else gates.set(key, { released: true });
@@ -72,4 +79,13 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     }
     default: return send(404, 'text/plain', 'not found');
   }
+}
+
+/** Answer now if the key was released already, else when it is. */
+function hold(key: string, answer: () => void): void {
+  if (gates.size > 10_000) gates.clear(); // a demo server: drop keys of pages closed before release
+  const entry = gates.get(key) ?? { released: false };
+  const open = () => { gates.delete(key); answer(); };
+  if (entry.released) return open();
+  gates.set(key, { ...entry, send: open });
 }

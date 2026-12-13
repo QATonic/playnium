@@ -18,3 +18,16 @@ for (const framework of ['react', 'vue'] as const) {
     await expect(page.locator('#items li')).toHaveCount(1, { timeout: 1000 });
   });
 }
+
+// X-S08: React hydrates the root at once; the button's Suspense boundary waits for its lazy
+// chunk (/chunk.js, held until the release). React 19 does not replay a click that reached a
+// dehydrated boundary: it is gone.
+test('react-suspense: a click inside a dehydrated Suspense boundary is lost', failsWith(/expect\(locator\)\.toHaveCount\(expected\) failed[\s\S]*Locator:\s+locator\('#items li'\)[\s\S]*Received: 0/), async ({ page, request }) => {
+  test.fail(true, 'goto returns at load; the root is hydrated but the boundary is not, so the click is dropped.');
+  const key = randomUUID();
+  await page.goto(`/react-suspense?key=${key}`);
+  await page.getByRole('button', { name: 'Add item' }).click();
+  await request.post(`/api/release?key=${key}`); // the boundary hydrates now; the click is already gone
+  await page.waitForFunction(() => Object.keys(document.getElementById('add') ?? {}).some((k) => k.startsWith('__reactFiber$')));
+  await expect(page.locator('#items li')).toHaveCount(1, { timeout: 1000 });
+});
