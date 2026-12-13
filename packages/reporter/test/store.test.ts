@@ -87,3 +87,29 @@ test('a limit of 0 reads every run, as before versioning', () => {
     assert.deepEqual(store.read(0).map((r) => r.runId), ['a', 'b', 'c']);
   });
 });
+
+// M4-S01: a merge step re-run with the same PLAYNIUM_RUN_ID must not count the run twice.
+test('append skips a run whose runId is already in the file, and says so', () => {
+  withFile(line('older') + '\n' + line('ci-run-42-1') + '\n', (store, file) => {
+    assert.equal(store.append(JSON.parse(line('ci-run-42-1')) as RunRecord, { once: true }), false);
+    assert.equal(readFileSync(file, 'utf8').trim().split('\n').length, 2);
+    assert.equal(store.append(JSON.parse(line('ci-run-43-1')) as RunRecord, { once: true }), true);
+    assert.equal(readFileSync(file, 'utf8').trim().split('\n').length, 3);
+  });
+});
+
+test('dedupe matches the runId field only, not the same text elsewhere in a line', () => {
+  const other = JSON.stringify({ runId: 'a', startedAt: 'x', durationMs: 1, totals: {}, tests: [{ title: 'ci-run-42-1' }] });
+  withFile(other + '\n', (store) => {
+    assert.equal(store.append(JSON.parse(line('ci-run-42-1')) as RunRecord, { once: true }), true);
+  });
+});
+
+test('dedupe finds the runId wherever the key sits; without once nothing is read or skipped', () => {
+  const reordered = JSON.stringify({ startedAt: 'x', runId: 'ci-run-42-1', durationMs: 1, totals: {}, tests: [] });
+  withFile(reordered + '\n', (store, file) => {
+    assert.equal(store.append(JSON.parse(line('ci-run-42-1')) as RunRecord, { once: true }), false);
+    assert.equal(store.append(JSON.parse(line('ci-run-42-1')) as RunRecord), true);
+    assert.equal(readFileSync(file, 'utf8').trim().split('\n').length, 2);
+  });
+});

@@ -52,6 +52,23 @@ Paste the table into the PR when a story touches `initScript.ts`, `safeClick.ts`
 
 - `gotoReady`'s React detector scans up to 200 nodes once per navigation (~0.3 ms).
 - The strict-mode explainer re-resolves each candidate locator on failure only.
+- M4-S01: an unnamed run (no `PLAYNIUM_RUN_ID`) costs nothing new in `onEnd`. A named run
+  reads the history once more to look for its id (lines are filtered by substring and only
+  matches are parsed), on top of `read()`; that is one run per CI pipeline, not per test.
+  `onTestEnd` keeps two small maps per test (attempt start times, one entry per blob).
+- M1-S08: the init script wraps the `EventSource` and `WebSocket` constructors (a Proxy
+  `construct`, one array push per stream opened) and logs mutations in 50 ms buckets (one
+  array push per busy 50 ms, at most 600 kept). The fetch/XHR wrappers are unchanged; the
+  MutationObserver callback gains one comparison. Measured by hand (Chromium headless, 40
+  interleaved loads per variant, init script before vs after M1-S08): init script median
+  0.20 ms both (p90 0.20 / 0.30 ms, timer resolution 0.1 ms); 100,000 mutations in 2,000
+  microtask batches, 30 runs each: median 106.3 ms before, 103.6 ms after (noise). P-1 holds.
+- M1-S02 adds `request`/`response` listeners to contexts that start from a `playnium.auth`
+  session: Playwright then delivers an event per request; only main-frame navigations do
+  more (one `allHeaders()` read each). Contexts without `auth` are unchanged.
+- M4-S05 builds the GitHub job summary in `onEnd`, once per run, from the already computed
+  scores and clusters: string operations on at most 10 rows, no file reads. Manual bench:
+  66 µs per call for 20 clusters and 50 flaky tests, rendered up to a few times to fit 2 KB.
 - M4-S04 records attachment references for failing attempts only and reads inline bodies in
   `onEnd`. Manual bench, Windows 11, 5,000 synthetic results with 3 attachments each, 500
   failing, median of 9: P-2 `onTestEnd` 7.9–8.9 µs per test (was 6.1); P-3 `renderHtml`

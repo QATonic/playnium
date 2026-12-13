@@ -115,17 +115,22 @@ remote; `git worktree prune` (a stale worktree points at `E:/playnium`).
 | human (CTO) | PRDs, API surface (every "Decision needed" section), milestone gates, merges, X-S07 | — |
 | human (CEO) | partner conversations, `docs/partners/` | code |
 
-## Session protocol (one Claude Code session = one story)
+## Session protocol (stories in batches, one PR per batch)
+
+Since 2026-12-13 (human decision) several stories share one `batch/<…>` branch and one PR,
+by default the rest of a milestone. Steps 1–5 run per story on that branch; the PR opens
+when the batch ends, or earlier when a story needs a human decision.
 
 1. Pull first: `git fetch && git switch main && git merge --ff-only origin/main`. Then
    `/pick-story` → reads backlog, picks the next unblocked story, prints it, sets
    `status: in-progress` in a branch `story/<id>`.
 2. Agent reads the PRD, the story, `testing.md`, `security.md`; plans in plan mode; human approves. A story with a **Decision needed** section does not start implementing until the human has picked an option in the plan.
 3. Implement to acceptance criteria; tick boxes in the story file as each is verified.
-4. `pnpm gate` green → set `status: review` → open PR with the story body as description.
+4. `pnpm gate` green → set `status: review`. At the end of the batch, open one PR whose
+   description has each story's Why, ticked criteria, gate output and bench table.
 5. `cold-reviewer` runs on the PR. BLOCK items go back to step 3.
-6. After approval and before merging, the last commit sets `status: done`. **Never merge a
-   story PR whose file still says `review`:** blocked stories stay blocked and
+6. After approval and before merging, the last commit sets every story in the batch to
+   `status: done`. **Never merge a PR whose story files still say `review`:** blocked stories stay blocked and
    `check-internals` keeps `allowUntil` guards in warn mode.
 
 A story that cannot be finished in one session is split: the agent writes the follow-up

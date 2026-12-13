@@ -7,7 +7,9 @@ import { ANSI, errorHead, errorSignature, errorTarget } from './signature.js';
 import { createRedactor, type RedactOptions } from './redact.js';
 import { failureClusters, flakeScores, infraFailures, summary } from './analyze.js';
 import { isInfraFailure } from './infra.js';
+import { combinedOutcome } from './outcome.js';
 import { renderHtml } from './html.js';
+import { githubSummary, writeGithubSummary } from './githubSummary.js';
 import { attachmentRef, collectInline, inlinable, INLINE_MAX_BYTES, INLINE_TOTAL_BYTES } from './attachments.js';
 import type { AttachmentRef, RunRecord, Status, TestRecord } from './types.js';
 
@@ -77,6 +79,16 @@ function gitInfo(cwd: string): RunRecord['git'] {
   };
 }
 
+/**
+ * `PLAYNIUM_RUN_ID` names the run (M4-S01): a merge step that runs again with the same
+ * name appends nothing. Trimmed, at most 200 characters; empty means unnamed.
+ */
+function namedRunId(): string | undefined {
+  // Control characters go: the id is printed, and a newline could start a CI log command.
+  const id = process.env.PLAYNIUM_RUN_ID?.replace(/[\u0000-\u001f\u007f]/g, '').trim();
+  return id ? id.slice(0, 200) : undefined;
+}
+
 function ciInfo(): RunRecord['ci'] {
   if (process.env.GITHUB_ACTIONS) return { provider: 'github', buildId: process.env.GITHUB_RUN_ID };
   if (process.env.GITLAB_CI) return { provider: 'gitlab', buildId: process.env.CI_PIPELINE_ID };
@@ -96,6 +108,11 @@ export default class PlayniumReporter implements Reporter {
   // Tests with at least one failing attempt that was not infrastructure: that failure is the
   // real one, whatever a later attempt hit.
   private appFailed = new Set<string>();
+  // Per record: the start time of each attempt (for time order), and each TestCase's latest
+  // start and outcome. Under `merge-reports` one test can come from two blobs as two TestCase
+  // objects (a re-run shard job), replayed in blob-name order, not time order (M4-S01).
+  private attemptStarts = new Map<string, number[]>();
+  private cases = new Map<string, Map<TestCase, { start: number; outcome: TestRecord['outcome'] }>>();
   private readonly opts: Required<Omit<PlayniumReporterOptions, 'redact'>>;
   private readonly redact: (text: string) => string;
   private outDir = '';
@@ -130,8 +147,17 @@ export default class PlayniumReporter implements Reporter {
     const repeats = (projectConfig?.repeatEach ?? 1) > 1;
     const key = repeats ? `${id}#${test.repeatEachIndex}` : id;
     const rec: TestRecord = this.tests.get(key) ?? { id, ...(repeats ? { repeatEachIndex: test.repeatEachIndex } : {}), title: test.title, file, project, outcome: 'expected', attempts: [], durationMs: 0, errorSignature: null, errorHead: null };
-    rec.attempts.push(result.status as Status);
-    const attempt = rec.attempts.length - 1;
+    // A missing or invalid start time counts as now, so such results keep replay order.
+    const started = result.startTime instanceof Date && Number.isFinite(result.startTime.getTime()) ? result.startTime.getTime() : Date.now();
+    const starts = this.attemptStarts.get(key) ?? [];
+    this.attemptStarts.set(key, starts);
+    // Attempts in time order. Within a run they arrive in order; an earlier blob replayed late
+    // is slotted in, and the attachments of the attempts after it move up one.
+    let attempt = starts.length;
+    while (attempt > 0 && starts[attempt - 1]! > started) attempt--;
+    starts.splice(attempt, 0, started);
+    rec.attempts.splice(attempt, 0, result.status as Status);
+    for (const ref of rec.attachments ?? []) if (ref.attempt >= attempt) ref.attempt++;
     // Only a failing attempt's attachments can end up in the report; a passing one's are
     // dropped anyway, so they are not even looked at (P-2).
     const failing = result.status !== 'passed' && result.status !== 'skipped';
@@ -146,7 +172,10 @@ export default class PlayniumReporter implements Reporter {
       (rec.attachments ??= []).push(ref);
     }
     rec.durationMs += result.duration;
-    rec.outcome = test.outcome();
+    const byCase = this.cases.get(key) ?? new Map();
+    this.cases.set(key, byCase);
+    byCase.set(test, { start: Math.max(byCase.get(test)?.start ?? -Infinity, started), outcome: test.outcome() });
+    rec.outcome = combinedOutcome([...byCase.values()]);
     const msg = result.error?.message ?? result.errors[0]?.message;
     if (msg && (result.status === 'failed' || result.status === 'timedOut')) {
       // Redact before anything is derived or truncated: the signature and the headline are
@@ -195,9 +224,14 @@ export default class PlayniumReporter implements Reporter {
       else if (t.outcome === 'flaky') totals.flaky++;
       else totals.skipped++;
     }
+    // Under `playwright merge-reports` onBegin runs at merge time; Playwright's result knows
+    // when the run itself (its first shard) started.
+    const startedAt = result.startTime instanceof Date && !Number.isNaN(result.startTime.getTime()) ? result.startTime : this.startedAt;
+    const name = namedRunId();
+    const named = name !== undefined;
     const run: RunRecord = {
-      runId: `${this.startedAt.toISOString().replace(/[:.]/g, '-')}-${Math.random().toString(36).slice(2, 7)}`,
-      startedAt: this.startedAt.toISOString(),
+      runId: name ?? `${startedAt.toISOString().replace(/[:.]/g, '-')}-${Math.random().toString(36).slice(2, 7)}`,
+      startedAt: startedAt.toISOString(),
       durationMs: result.duration,
       git: gitInfo(this.rootDir),
       ci: ciInfo(),
@@ -208,7 +242,7 @@ export default class PlayniumReporter implements Reporter {
     const store = new HistoryStore(this.opts.historyFile);
     // Attachment references are for this run's report only: nothing reads them back from
     // history (security rule 8), and they would grow every line (P-8).
-    store.append({ ...run, tests: tests.map(({ attachments: _, ...t }) => t) });
+    const appended = store.append({ ...run, tests: tests.map(({ attachments: _, ...t }) => t) }, { once: named });
     const runs = store.read(this.opts.window);
     const skippedNewer = store.skippedNewer;
     const scores = flakeScores(runs, this.opts.window);
@@ -227,12 +261,17 @@ export default class PlayniumReporter implements Reporter {
     });
     const reportDir = relative(this.rootDir, outDir).split(sep).join('/');
     writeFileSync(join(outDir, 'index.html'), renderHtml({ latest: run, runs, scores, clusters, passRates, infra, inline, reportDir }), 'utf8');
+    // GitHub Actions sets GITHUB_STEP_SUMMARY for every step: the block shows on the run page
+    // (M4-S05). PLAYNIUM_REPORT_URL, if you set it, links the full report.
+    const stepSummary = process.env.GITHUB_STEP_SUMMARY;
+    if (stepSummary) writeGithubSummary(stepSummary, () => githubSummary({ latest: run, runs, scores, clusters, infra, window: this.opts.window, reportUrl: process.env.PLAYNIUM_REPORT_URL }));
     writeFileSync(join(outDir, 'summary.json'), JSON.stringify({ run: run.runId, totals, flakyInHistory: scores.filter((s) => s.score > 0).length, infra: infra.length, clusters: clusters.map((c) => ({ head: c.head, count: c.count })) }, null, 2));
 
     if (this.opts.stdout) {
       const flakyN = scores.filter((s) => s.score > 0).length;
       console.log(`\n[playnium] ${totals.passed} passed, ${totals.failed} failed, ${totals.flaky} flaky, ${totals.skipped} skipped · ${flakyN} flaky in history · ${clusters.length} failure cluster${clusters.length === 1 ? '' : 's'}${infra.length ? ` · ${infra.length} infrastructure failure${infra.length === 1 ? '' : 's'}` : ''}`);
       // Says how much history the scores rest on: in CI, 1 means the cache was not restored.
+      if (!appended) console.log(`[playnium] run ${run.runId} is already in the history (PLAYNIUM_RUN_ID): not appended again`);
       console.log(`[playnium] ${runs.length === this.opts.window ? `${runs.length}+ runs in history (the last ${runs.length} analyzed)` : `${runs.length} run${runs.length === 1 ? '' : 's'} in history`}${skippedNewer ? ` · skipped ${skippedNewer} line${skippedNewer === 1 ? '' : 's'} written by a newer @playnium/reporter` : ''}`);
       console.log(`[playnium] report: ${join(outDir, 'index.html')}`);
     }

@@ -4,7 +4,7 @@
  * If one of them starts passing, either the demo lost its flakiness or Playwright
  * fixed the problem upstream — both worth knowing.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect, errors } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 
 /**
@@ -33,6 +33,17 @@ test('busy-network: networkidle never settles', failsWith(/page\.goto: Timeout \
   await expect(page.locator('#status')).toHaveText('loaded');
 });
 
+test('busy-network: a networkidle timeout does not say what held it open', failsWith(/expect\(received\)\.toMatch\(expected\)[\s\S]*Expected pattern: \/open streams/), async ({ page }) => {
+  test.fail(true, 'Playwright reports the timeout, not the SSE stream that kept the network busy.');
+  await page.goto('/busy-network');
+  await expect(page.locator('#status')).toHaveText('loaded');
+  const error = await page.waitForLoadState('networkidle', { timeout: 500 }).then(() => null, (e: Error) => e);
+  // It did time out (if networkidle ever settles here, this fails with another reason and
+  // check-eval flags it); the point is what the message leaves out.
+  expect(error).toBeInstanceOf(errors.TimeoutError);
+  expect(error!.message).toMatch(/open streams/);
+});
+
 test('auth: three tests that sign in through the UI pay for three logins', failsWith(/expect\(received\)\.toBeLessThan\(expected\)/), async ({ browser }) => {
   test.fail(true, 'Each test starts signed out, so each one waits for the 700 ms sign-in again.');
   const LOGIN_MS = 700; // fixed delay of /api/login in server.ts
@@ -50,6 +61,33 @@ test('auth: three tests that sign in through the UI pay for three logins', fails
   }
   // What a suite should cost: one login, not one per test.
   expect(Date.now() - started).toBeLessThan(3 * LOGIN_MS);
+});
+
+test('auth: a session that expires between two tests leaves the second one signed out', failsWith(/expect\(received\)\.toBe\(expected\)[\s\S]*Expected: 200[\s\S]*Received: 401/), async ({ browser, playwright, baseURL }) => {
+  test.fail(true, 'The suite signs in once and reuses the session; nothing signs in again when the server ends it.');
+  const user = `naive-expiry-${process.pid}-${Date.now()}`;
+  const api = await playwright.request.newContext({ baseURL });
+  await api.post('/api/login', { data: { user, password: 'demo-password' } });
+  const session = await api.storageState();
+  // Two contexts with the stored session stand in for two tests in one worker.
+  const first = await browser.newContext({ storageState: session });
+  const firstPage = await first.newPage();
+  await firstPage.goto('/dashboard');
+  await expect(firstPage.locator('#user')).toHaveText(user);
+  await first.close();
+  // Between the tests the server ends the session, as a token timeout does on a long CI run.
+  await api.post(`/api/_expire?user=${user}`);
+  await api.dispose();
+  const second = await browser.newContext({ storageState: session });
+  const response = await (await second.newPage()).goto('/dashboard');
+  await second.close();
+  expect(response?.status()).toBe(200);
+});
+
+test('auth: an API login to a two-factor account with only the password is rejected', failsWith(/expect\(received\)\.toBe\(expected\)[\s\S]*Expected: 200[\s\S]*Received: 401/), async ({ request }) => {
+  test.fail(true, 'The account needs a one-time code; Playwright ships no TOTP helper, so teams script the UI or add otpauth.');
+  const response = await request.post('/api/login', { data: { user: `2fa-naive-${process.pid}`, password: 'demo-password' } });
+  expect(response.status()).toBe(200);
 });
 
 test('isolation: two workers writing to one account see each other\'s rows', failsWith(/expect\(received\)\.toEqual\(expected\)[\s\S]*"b-1"/), async ({ playwright, baseURL }) => {

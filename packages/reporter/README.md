@@ -236,6 +236,139 @@ Each history line carries `schema` (the line format, 1 today). A reporter reads 
 schema and the older one. It skips lines written by a newer `@playnium/reporter`, and says
 how many it met, so a cache shared across a version change never misreads history.
 
+## Sharded runs
+
+A test runs on one shard only, so per-shard histories are sparse and their flake scores
+wrong. Let Playwright merge the shards first: each shard writes a blob report, and
+`playwright merge-reports` replays all of them into one `@playnium/reporter`, which then
+writes one history line, one HTML report and one `summary.json` for the whole CI run.
+There is no separate Playnium merge command.
+
+Switch the shards to the blob reporter and keep Playnium for the merge step:
+
+```ts
+// playwright.config.ts
+export default defineConfig({
+  reporter: process.env.BLOB_REPORT ? [['blob']] : [['@playnium/reporter']],
+});
+```
+
+**GitHub Actions**, with the history cache from above around the merge step:
+
+```yaml
+jobs:
+  e2e:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    runs-on: ubuntu-latest
+    steps:
+      # checkout, setup-node, install, playwright install
+      - run: npx playwright test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+        env:
+          BLOB_REPORT: '1'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: blob-report-${{ matrix.shard }}
+          path: blob-report
+          retention-days: 1
+
+  report:
+    needs: e2e
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      # checkout, setup-node, install (no browsers needed)
+      # actions/cache/restore for .playnium/history.jsonl, as in "History in CI"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: all-blob-reports
+          pattern: blob-report-*
+          merge-multiple: true
+      - run: npx playwright merge-reports --config playwright.config.ts ./all-blob-reports
+        env:
+          PLAYNIUM_RUN_ID: ${{ github.run_id }}-${{ hashFiles('all-blob-reports/**') }}
+      # actions/cache/save for .playnium/history.jsonl, as in "History in CI"
+```
+
+- **Pass `--config`.** Without it Playwright gives reporters no config file, and the history
+  lands next to the test directory instead of next to the config.
+- **`PLAYNIUM_RUN_ID` makes the merge step safe to run again.** A run whose id is already in
+  the history is not appended a second time (the reporter says so). Deriving the id from the
+  blobs means that re-running only the merge job counts nothing twice, while a re-run shard
+  brings a new blob, a new id and a new history line. That line merges the other shards'
+  unchanged blobs again, so their tests are counted a second time for that commit: the price
+  of keeping what the re-run shard found. `${{ github.run_id }}` alone avoids that, but then
+  a re-run shard's results are dropped, a pass after a failure included. Without the
+  variable every run gets a fresh id, as before. Control characters are removed, and the id
+  is trimmed and cut at 200 characters; only a named run makes the reporter look for a
+  duplicate.
+- **Duration** is Playwright's for the merged run: from the first shard's start to the last
+  shard's end. With shards that start together, that is the slowest shard.
+- **One blob per shard, as written.** A shard's blob is `report-<n>.zip` and its artifact
+  `blob-report-<n>`, so a re-run shard job's blob takes the first try's place (or its upload
+  is refused as a duplicate, depending on the upload action's settings): it is never merged
+  next to it.
+- **The same test in two blobs** happens only when blobs get distinct names (the blob
+  reporter's `fileName`, distinct artifact names). It is one record, with the attempts in time
+  order. The latest run decides the outcome, except that a pass after an earlier failure is
+  **flaky**, as a retry-to-pass is. Playwright replays blobs by shard number and file name,
+  not by time; the reporter orders by each result's start time.
+
+The reporter's own end-to-end test runs the same steps (three blob shards merged with
+`merge-reports`, twice, and two blobs of one test). GitHub's side of it (artifact names,
+re-runs, `hashFiles`) is not run in this repository's CI.
+
+## GitHub Actions job summary
+
+On GitHub Actions the reporter also writes a short summary to the run page (the file in
+`$GITHUB_STEP_SUMMARY`, which Actions sets for every step): the run's totals, the five
+largest failure clusters with their locator, the five flakiest tests with their trend, and
+a link to the full report when you set `PLAYNIUM_REPORT_URL`. Nothing to switch on. A
+summary that cannot be written is one warning; the run's result does not change. To leave
+it out, clear the variable for the command: `GITHUB_STEP_SUMMARY= npx playwright test`
+(Actions does not let a step's `env:` override it).
+
+The report itself is a file, so link to where your workflow keeps it. With
+`actions/upload-artifact`, the run page lists the artifact:
+
+```yaml
+- run: npx playwright test
+  env:
+    PLAYNIUM_REPORT_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+```
+
+Error text and test titles are escaped and clipped, and the block stays within 2 KB: rows
+are left out (flaky tests first) until it fits, and each heading says how many were. The
+error text is the redacted headline, as in `summary.json`; titles cannot become links or
+@mentions. Only `http://` and
+`https://` URLs become a link. Each Playwright run in a step adds its own block, so a step
+that runs Playwright twice shows two.
+
+What it writes, verbatim, for this repository's eval suite (71 tests, with one flaky test
+left in the local history from an earlier run); GitHub renders it as markdown on the run
+page:
+
+```markdown
+### Playnium
+
+**71 passed · 0 failed · 0 flaky · 0 skipped** · 1 flaky in history
+
+`batch/M4-S05-M-C` @ `6d5ae589` · 20+ runs in history (the last 20 analyzed)
+
+No failures.
+
+#### Flaky tests, last 20 runs (1)
+
+| score | test | trend |
+|---:|---|---|
+| 9% | auth: a second expiry in the same test fails it with a clea… <sub>tests\\playnium.spec.ts · playnium</sub> | `✗✓~✓✓✓✓✓✓✓✓` |
+
+[Full Playnium report](<https://github.com/QATonic/playnium/actions/runs/49096672059>)
+```
+
 ## Limits
 
 - **History in CI needs your cache** ([recipes](#history-in-ci)). Two jobs that run at the

@@ -36,6 +36,7 @@ test('fails with attachments', async ({}, testInfo) => {
 });
 `);
     const env = { ...process.env };
+    delete env.GITHUB_STEP_SUMMARY; // in CI: the nested run must not add to the job summary
     delete env.NODE_TEST_CONTEXT; // set by \`node --test\`; must not reach the nested runner
     const res = spawnSync(process.execPath, [cli, 'test', '--config', join(dir, 'playwright.config.ts'), '--workers=1'], { cwd: dir, env, encoding: 'utf8', timeout: 120_000 });
     assert.equal(res.status, 1, `expected the run to fail\n${res.error ?? ''}\n${res.stdout}\n${res.stderr}`);

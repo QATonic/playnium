@@ -52,9 +52,36 @@ out. **`appIdle` waits for the app's own fetch/XHR to finish and the DOM to go q
 | `longLivedMs` | `15000` | a request open longer than this is a stream, not pending work |
 | `waitForDom` | `true` | also require DOM mutations to settle |
 
-Limits: only sees `fetch` and `XMLHttpRequest` issued by the page. `EventSource`,
-`WebSocket`, `<img>`/`<script>` loads, and service-worker fetches are not counted —
+Limits: only waits on `fetch` and `XMLHttpRequest` issued by the page. `EventSource`,
+`WebSocket`, `<img>`/`<script>` loads, and service-worker fetches are not waited on —
 by design, since those are the connections that break `networkidle`.
+
+**When it times out**, the error (still Playwright's `TimeoutError`) says what held the
+page open (M1-S08). On the demo's `/busy-network` with `{ timeout: 500, quietMs: 10_000 }`
+(the numbers vary from run to run):
+
+```
+page.waitForFunction: Timeout 500ms exceeded.
+
+[playnium] appIdle: what held the page open
+  pending fetch/XHR: none
+  open streams (not waited on): EventSource /events
+  long-lived requests, over 15000 ms (not waited on): none
+  DOM mutations in the last 10000 ms: about 5 (quiet for 412 ms, needs 10000 ms)
+  ignored patterns: /api/heartbeat
+```
+
+The diagnostics are read in at most 1 s after the timeout; a page too busy to answer gets
+the plain timeout. They never replace the error that is thrown.
+
+The same picture is available as data with `idleDiagnostics(page, { quietMs? })`, a sibling
+of `pendingRequests(page)`: `{ pending, longLived, streams, mutations, quietForMs, ignore,
+longLivedMs }`, or `null` on a page without Playnium's instrumentation. Open
+`EventSource`/`WebSocket` connections are counted for this only (at most 100 remembered,
+held weakly, closed ones dropped first), and only in the main frame: streams an iframe
+opens are not listed. `mutations` is counted in 50 ms buckets, so it is approximate, and
+reaches back about 30 s at most. `ignore` shows the patterns the last `appIdle()` call set
+on the page.
 
 `ignore` patterns reach the page with the `appIdle()` call and apply to requests already
 in flight as well, so a long-poll or stream the page opened during load is dropped at once;
@@ -246,6 +273,8 @@ test('dashboard', async ({ page }) => {
 | option | default | meaning |
 |---|---|---|
 | `auth.login` | none (auth is off) | `({ request }) => Promise<StorageState \| void>`. `request` is a fresh API request context bound to your `baseURL` that throws on a 4xx/5xx response. The cookies it holds when `login` returns become the session. Return a storage state yourself to use that instead. |
+| `auth.expiry.statuses` | `[401, 403]` | Statuses of a page navigation that mean the session has expired. `[]` turns status detection off. |
+| `auth.expiry.loginUrlPattern` | none | A navigation redirected to a URL matching this pattern (the full URL) means the session has expired. |
 
 How it behaves:
 
@@ -267,6 +296,31 @@ How it behaves:
   tests (`trace.zip`) do contain the session cookies, so treat them as secrets. A
   `.playnium/auth/` folder left by a pre-release build held live cookies: delete it.
 
+When the session expires mid-suite (M1-S02): a page navigation whose request carried every
+session cookie (as the login set them) and got one of `expiry.statuses`, or was redirected
+to `expiry.loginUrlPattern`, means the server has ended the session. Playnium then:
+
+1. runs `login` once more, and that becomes the worker's session for later tests;
+2. puts its cookies into the live context (`context.addCookies`);
+3. repeats the navigation if it started as a GET and the page is still where the expired
+   one left it, so the test's next auto-waiting step sees the signed-in page. The test's own
+   `goto` already returned the 401 response: assert on the page, not on that status. A form
+   POST is never repeated.
+
+It signs in again at most once per test. After that, only navigations that carry the new
+session are judged, page by page (URL path):
+
+- a page the new session loaded, then answered as signed out: the session expired again,
+  and the test fails with `[playnium] auth: the session for role "default" expired again
+  (GET /dashboard → 401) …`;
+- a page the new session never loaded that answers as signed out (the 403 page the test
+  expects, or the page that expired first, still 403): that is the app's answer, not an
+  expiry. The test carries on.
+
+Requests sent before the re-login are not judged. Each step is a `playnium:auth`
+annotation on the test, with method and path only (no query string). A test that sets its
+own `storageState` with `test.use()` is not watched, and no `login` runs for it.
+
 Limits:
 
 - Cookies only, unless you return a storage state: a token your app keeps in
@@ -275,7 +329,26 @@ Limits:
 - No cross-origin sign-in. `request` talks to your `baseURL`; a login that redirects
   through an identity provider on another origin needs you to drive it and return the state.
 - The session is not reused across workers or across runs: each worker logs in once.
-  An expired session is not detected or renewed (planned).
+- Expiry is seen on page navigations only. An app that answers an expired session in
+  `fetch`/XHR and shows its own message (or swallows the 401) is not detected; if it then
+  redirects to its sign-in page, set `expiry.loginUrlPattern`.
+- The first 401 or 403 a signed-in test meets costs one extra login, the proof that it is
+  not an expiry. Set `expiry: { statuses: [401] }` (or `[]`) for suites with many such tests.
+- A sign-out that ends the session on the server but leaves every session cookie in place,
+  then answers 401 or redirects to `loginUrlPattern`, looks like an expiry: the test is
+  signed in again. A sign-out that clears any of the session cookies is not.
+- An app that rotates its session cookie (a new value on each response): before the
+  re-login, expiry is still seen (cookie names are checked); after it, a second expiry is
+  not, so the test is never failed for it.
+- Playnium's reload is skipped if the page has started another navigation that Playwright
+  has seen. A navigation the page starts in the same instant as the reload (a link the test
+  clicks just then) can be replaced by it.
+- Path-only descriptions can still hold an id or a token that lives in the path
+  (`/reset/<token>`); they appear in annotations and in the second-expiry error.
+- Only cookies are put back into the live context; a session in `localStorage` (a storage
+  state you return) applies from the next test.
+- Only for contexts that start from the worker's session (Playwright's `context`, and
+  pages from it). A context you create yourself is not watched.
 - One role. Suites that need an admin and a customer in the same run are not covered yet
   (planned).
 - The first test of a worker triggers `login` even if that test never opens a page.
@@ -294,6 +367,45 @@ Limits:
 - `test.use({ playnium: { auth } })` in a test file replaces the whole `playnium` object
   from your config (Playwright does not merge option objects), so repeat your other
   `playnium` settings there or keep `auth` in the config.
+
+#### Two-factor accounts: `totp(secret, options?)`
+
+For an account that asks for a one-time code, compute it in your `login` from the account's
+TOTP secret (the base32 `secret=` value of its `otpauth://` link, as shown when 2FA is set
+up). RFC 6238, built on `node:crypto`; no dependency.
+
+```ts
+import { test, totp } from '@playnium/fixtures';
+
+test.use({
+  playnium: {
+    auth: {
+      login: async ({ request }) => {
+        await request.post('/api/login', {
+          data: { user: 'e2e-admin', password: process.env.E2E_PASSWORD, code: totp(process.env.E2E_TOTP_SECRET!) },
+        });
+      },
+    },
+  },
+});
+```
+
+| option | default | meaning |
+|---|---|---|
+| `digits` | `6` | code length: 6, 7 or 8 |
+| `period` | `30` | seconds per code |
+| `algorithm` | `'sha1'` | `'sha1'`, `'sha256'` or `'sha512'`; most authenticator apps use SHA-1 |
+
+The secret may be upper or lower case, with or without `=` padding, spaces or dashes.
+`totp` reads no environment variable (you pass the secret) and its errors never quote the
+secret. Treat the secret like a password: it signs in as that account for as long as it
+exists. Limits: a code is valid for one period, so a login that runs across a period
+boundary can send a code the server has just stopped accepting if it allows no skew; most
+servers accept one step either side. RFC 6238 also lets a server refuse a code it has
+already accepted: Playnium signs in once per worker, so several workers signing in to the
+same 2FA account within one period send the same code, and a strict server accepts only
+the first. Give each worker its own 2FA account (`isolation` gives you the worker's
+namespace), or use a test server that tolerates reuse. HOTP and passkeys are not covered.
 
 ### One tenant per worker: `isolation`
 

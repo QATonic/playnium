@@ -50,6 +50,11 @@ ids, key-like query params, URL credentials), custom patterns, documented as bes
 Test titles, file paths and branch names are not redacted. **D-2: no partner data is accepted before
 M4-S06 ships.**
 
+**T-5a Auth session on expiry (M1-S02).** Re-login reads the `cookie` header of the
+page's own navigation requests in Node (`request.allHeaders()`, never in the page) to check
+that the request carried the session; values are compared, never logged. Annotations hold method and
+path only. The renewed session stays in memory, like the first one: nothing is written.
+
 **T-5 Auth session at rest.** `authProvider` (M1-S01) holds a `storageState` with live
 session cookies.
 → Response, **today (M1-S16): nothing is on disk.** The session lives in the worker
@@ -127,8 +132,13 @@ adds, removes of listeners never added, and mismatched capture flags.
 
 1. No `eval`, `new Function`, `vm.runInContext` anywhere in `packages/*/src` after X-S01.
 2. No outbound network calls from any package.
-3. Nothing in the init script reads request headers, bodies, cookies, or storage.
+3. Nothing in the init script reads request headers, bodies, cookies, or storage. (M1-S08:
+   it also keeps EventSource/WebSocket URLs, cut at `?`/`#` like request URLs, to list open
+   streams in appIdle's timeout message; messages on those streams are never read.)
 4. Files written by Playnium: only under `.playnium/`, `playnium-report/`, or `testInfo.outputPath()`.
+   One exception (M4-S05, pending human approval): the reporter appends its job summary to
+   the file named by `GITHUB_STEP_SUMMARY`, which GitHub Actions creates and reads (rule 8);
+   the content is redacted error headlines, locators and titles, clipped and escaped.
 5. Shell commands: fixed argv only, never interpolated.
 6. New dependency = FLAG with written justification; runtime dependency in fixtures = BLOCK.
 7. Secrets are never logged, attached, or written. If a value could be a secret, it is redacted or omitted.

@@ -1,8 +1,8 @@
 /**
  * The same scenarios with Playnium fixtures. Every test here must pass.
  */
-import { test, expect, pendingRequests, appIdle, installPlaynium } from '@playnium/fixtures';
-import { test as plainTest, type APIRequestContext, type Page } from '@playwright/test';
+import { test, expect, pendingRequests, appIdle, installPlaynium, totp, idleDiagnostics } from '@playnium/fixtures';
+import { test as plainTest, errors, type APIRequestContext, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -141,6 +141,32 @@ test('busy-network: appIdle settles despite SSE and polling', async ({ page, app
   // The data lands ~800 ms after load; a read right after `goto` sees `loading…`.
   expect(await page.locator('#status').textContent()).toBe('loaded');
   expect(await page.locator('#rows li').count()).toBe(3);
+});
+
+// M1-S08: when appIdle times out, its error says what held the page open. A 10 s quiet
+// window can never fit in a 500 ms timeout, so the timeout is certain, not timed.
+test('busy-network: an appIdle timeout names the open stream and the ignored poll (M1-S08)', async ({ page, appIdle }) => {
+  await page.goto('/busy-network');
+  await expect(page.locator('#status')).toHaveText('loaded'); // the stream opened during load
+  const error = await appIdle({ timeout: 500, quietMs: 10_000 }).then(() => null, (e: Error) => e);
+  expect(error).toBeInstanceOf(errors.TimeoutError); // still Playwright's error, with more in it
+  expect(error!.message).toMatch(/open streams[^\n]*EventSource \/events/);
+  expect(error!.message).toMatch(/ignored[^\n]*\/api\/heartbeat/);
+  expect(error!.message).toMatch(/pending fetch\/XHR: none/);
+});
+
+test('busy-network: idleDiagnostics(page) returns the same picture as data (M1-S08)', async ({ page, appIdle }) => {
+  await page.goto('/busy-network');
+  await appIdle({ timeout: 5000 }); // also applies the suite's ignore patterns to the page
+  const d = await idleDiagnostics(page);
+  expect(d).not.toBeNull();
+  expect(d!.streams).toEqual([{ kind: 'EventSource', url: '/events' }]);
+  expect(d!.pending).toEqual([]);
+  expect(d!.ignore).toEqual(['/api/heartbeat']);
+  expect(typeof d!.mutations).toBe('number');
+  // A page that owns window.__playnium itself has no Playnium instrumentation to report on.
+  await page.goto('/foreign-global?clobber=1');
+  expect(await idleDiagnostics(page)).toBeNull();
 });
 
 // M1-S14: `playnium` is one object option, and Playwright replaces option objects instead of
@@ -489,6 +515,135 @@ test.describe('auth: a rejected login', () => {
   });
 });
 
+// --- Session expiry (M1-S02): the server ends the session mid-suite; Playnium signs in again
+// once and reloads the page the test asked for. Each describe has its own user, so the
+// expiry (per user on the demo server) never reaches another worker. Login counts are
+// relative: with --repeat-each, repeats in one worker share the worker's session.
+const signInAs = (user: string) => async ({ request }: { request: APIRequestContext }) => {
+  await request.post('/api/login', { data: { user, password: 'demo-password' } });
+};
+
+test.describe('auth: a session that expires between two tests (M1-S02)', () => {
+  test.describe.configure({ mode: 'serial' });
+  const user = `${AUTH_USER}-expiry`;
+  let loginsBefore = 0;
+  test.use({ playnium: { auth: { login: signInAs(user) } } });
+
+  test('test 1 of 2 is signed in; then the server ends the session', async ({ page, request }) => {
+    await page.goto('/dashboard');
+    await expect(page.locator('#user')).toHaveText(user);
+    loginsBefore = await loginCount(request, user);
+    const ended = (await (await request.post(`/api/_expire?user=${user}`)).json()) as { expired: number };
+    expect(ended.expired).toBeGreaterThan(0);
+  });
+
+  test('test 2 of 2 signs in again once and gets the page it asked for', async ({ page, request }, testInfo) => {
+    const response = await page.goto('/dashboard');
+    // The test's own goto saw the expired session; the reload after the new login is what
+    // its next (auto-waiting) assertion sees.
+    expect(response?.status()).toBe(401);
+    await expect(page.locator('#user')).toHaveText(user);
+    expect(await loginCount(request, user)).toBe(loginsBefore + 1);
+    expect(testInfo.annotations.find((a) => a.type === 'playnium:auth')?.description).toContain('GET /dashboard → 401');
+  });
+});
+
+test.describe('auth: an expired session that redirects to the sign-in page (M1-S02)', () => {
+  const user = `${AUTH_USER}-redirect`;
+  test.use({ playnium: { auth: { login: signInAs(user), expiry: { loginUrlPattern: /\/login(?:\?|$)/ } } } });
+
+  test('loginUrlPattern: signs in again and reloads the page the redirect came from', async ({ page, request }) => {
+    await page.goto('/account');
+    await expect(page.locator('#user')).toHaveText(user);
+    const before = await loginCount(request, user);
+    await request.post(`/api/_expire?user=${user}`);
+    await page.goto('/account'); // 302 to /login?next=%2Faccount
+    await expect(page.locator('h1')).toHaveText('Account');
+    await expect(page.locator('#user')).toHaveText(user);
+    expect(new URL(page.url()).pathname).toBe('/account');
+    expect(await loginCount(request, user)).toBe(before + 1);
+  });
+});
+
+test.describe('auth: a 403 the test expects is not an expiry (M1-S02)', () => {
+  const user = `${AUTH_USER}-forbidden`;
+  test.use({ playnium: { auth: { login: signInAs(user) } } });
+
+  test('one extra login proves it is the app\'s answer, and the test passes', async ({ page, request }, testInfo) => {
+    const before = await loginCount(request, user); // the session exists: setup signed in
+    const auth = (text: string) => () => testInfo.annotations.some((a) => a.type === 'playnium:auth' && a.description?.includes(text));
+    expect((await page.goto('/forbidden'))?.status()).toBe(403);
+    await expect.poll(auth('signed in again')).toBe(true);
+    // With the new session the page still says 403 (Playnium's reload, or this goto).
+    expect((await page.goto('/forbidden'))?.status()).toBe(403);
+    await expect(page.locator('h1')).toHaveText('Forbidden');
+    await expect.poll(auth('not an expiry')).toBe(true);
+    expect(await loginCount(request, user)).toBe(before + 1);
+  });
+});
+
+test.describe('auth: a test that sets its own storageState never runs login (M1-S02 review)', () => {
+  test.use({
+    playnium: { auth: { login: async () => { throw new Error('this login must not run'); } } },
+    storageState: { cookies: [], origins: [] },
+  });
+  test('a signed-out test passes even though login would throw', async ({ page }) => {
+    expect((await page.goto('/dashboard'))?.status()).toBe(401);
+  });
+});
+
+test('auth: a second expiry in the same test fails it with a clear message (M1-S02)', async ({ baseURL, request }, testInfo) => {
+  test.setTimeout(300_000); // longer than nestedRun's 240 s child timeout, so its output is never lost
+  const user = `${AUTH_USER}-twice-${testInfo.repeatEachIndex}`; // the child is a fresh process: a fresh count
+  const { code, output, dir } = await nestedRun(testInfo, baseURL, `
+import { test, expect } from '@playnium/fixtures';
+test.use({ playnium: { auth: { login: async ({ request }) => { await request.post('/api/login', { data: { user: '${user}', password: 'demo-password' } }); } } } });
+test('expires twice', async ({ page, request }) => {
+  await page.goto('/dashboard');
+  await request.post('/api/_expire?user=${user}');
+  await page.goto('/dashboard');
+  await expect(page.locator('#user')).toHaveText('${user}');
+  await request.post('/api/_expire?user=${user}');
+  await page.goto('/dashboard');
+  await expect(page.locator('h1')).toHaveText('Not signed in');
+});
+`);
+  try {
+    expect(code, output).toBe(1);
+    expect(output).toContain('[playnium] auth: the session for role "default" expired again (GET /dashboard → 401)');
+    // One login, one re-login; the second expiry signs nobody in.
+    expect(await loginCount(request, user)).toBe(2);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// --- TOTP (M1-S04): a two-factor account signs in through the API with a computed code.
+// The demo server checks the code with its own HMAC code and the raw key bytes.
+const DEMO_TOTP_SECRET = 'JBSWY3DPEHPK3PXP';
+
+test.describe('auth: a two-factor account signs in with totp() (M1-S04)', () => {
+  const user = `2fa-${AUTH_USER}`;
+  test.use({
+    playnium: {
+      auth: {
+        login: async ({ request }) => {
+          await request.post('/api/login', { data: { user, password: 'demo-password', code: totp(DEMO_TOTP_SECRET) } });
+        },
+      },
+    },
+  });
+
+  test('the session is signed in, and a wrong or missing code is still rejected', async ({ page, request }) => {
+    // Server-rendered: 200 only with a valid session (synchronous check, X-S05).
+    expect((await page.goto('/dashboard'))?.status()).toBe(200);
+    expect(await page.locator('#user').textContent()).toBe(user);
+    // The server really checks the code: without it, or with a wrong one, it says 401.
+    expect((await request.post('/api/login', { data: { user, password: 'demo-password' } })).status()).toBe(401);
+    expect((await request.post('/api/login', { data: { user, password: 'demo-password', code: 'abcdef' } })).status()).toBe(401);
+  });
+});
+
 // --- workerIsolation (M1-S05): each worker gets its own tenant on the shared backend.
 
 type Stats = { created: Record<string, number>; cleaned: Record<string, number> };
@@ -563,8 +718,9 @@ export default defineConfig({ testDir: '.', outputDir: 'nested-results', workers
   }
   const childEnv: NodeJS.ProcessEnv = { ...process.env, ...env };
   // Set by the outer runner for this worker, or debug switches that would make the
-  // nested run wait for a human.
-  for (const key of ['TEST_WORKER_INDEX', 'TEST_PARALLEL_INDEX', 'PLAYWRIGHT_TEST_BASE_URL', 'PWDEBUG']) delete childEnv[key];
+  // nested run wait for a human. GITHUB_STEP_SUMMARY: in CI, the nested run's Playnium reporter
+  // would add its own block to the job summary.
+  for (const key of ['TEST_WORKER_INDEX', 'TEST_PARALLEL_INDEX', 'PLAYWRIGHT_TEST_BASE_URL', 'PWDEBUG', 'GITHUB_STEP_SUMMARY']) delete childEnv[key];
   const cli = join(demo, 'node_modules', '@playwright', 'test', 'cli.js');
   const result = await new Promise<{ code: number | null; output: string }>((resolve) => {
     const child = execFile(process.execPath, [cli, 'test', '--config', join(dir, 'playwright.config.ts')], { cwd: dir, env: childEnv, timeout: 240_000, killSignal: 'SIGKILL' }, (_error, stdout, stderr) => resolve({ code: child.exitCode, output: stdout + stderr }));
