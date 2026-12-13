@@ -3,7 +3,7 @@ id: M1-S02
 title: authProvider — re-authenticate on session expiry
 module: 1
 epic: auth
-status: todo
+status: in-progress
 size: M
 agent: fixture-author
 blocked-by: [M1-S01]
