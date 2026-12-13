@@ -3,7 +3,7 @@ id: M1-S08
 title: appIdle — EventSource/WebSocket awareness and diagnostics
 module: 1
 epic: readiness
-status: todo
+status: in-progress
 size: S
 agent: fixture-author
 blocked-by: []
