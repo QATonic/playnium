@@ -233,15 +233,30 @@ test('angular: gotoReady waits for ngh to go, returns hydrated:angular, and the 
   const ready = gotoReady(`/framework-shell?fw=angular&key=${key}`).finally(() => { returned = true; });
   ready.catch(() => {});
   await loaded;
-  await page.evaluate(() => 0); // a plain goto has resolved by now
-  expect(returned).toBe(false);
+  await page.evaluate(() => 0);
+  expect(returned).toBe(false); // weak on its own: the detector name and the click below carry the proof
   await request.post(`/api/hydration/release?key=${key}`);
   expect(await ready).toBe('hydrated:angular');
   await page.getByRole('button', { name: 'Add item' }).click();
   expect(await page.locator('#items li').count()).toBe(1); // synchronous: the first click worked
 });
 
-// Decision B: SvelteKit exposes no hydrated signal, so gotoReady claims none. This pins the
+// The cold review's case: the root hydrates at bootstrap, the routed page later. Its host
+// keeps ngh until then, so gotoReady must still wait after the root is done. A root-only rule
+// returns at the first release, and the click lands 300 ms before the route's module arrives.
+test('angular: a routed page that hydrates after the root is waited for too (M1-S09)', async ({ page, request, gotoReady }) => {
+  const key = randomUUID();
+  const ready = gotoReady(`/framework-shell?fw=angular&route=1&key=${key}`);
+  ready.catch(() => {});
+  await request.post(`/api/hydration/release?key=${key}`);
+  await page.waitForFunction(() => !document.querySelector('app-root')?.hasAttribute('ngh')); // the root has hydrated
+  await request.post(`/api/hydration/release?key=${key}-route`);
+  expect(await ready).toBe('hydrated:angular');
+  await page.getByRole('button', { name: 'Add item' }).click();
+  expect(await page.locator('#items li').count()).toBe(1); // synchronous: the routed page had hydrated
+});
+
+// Characterization, decision B: SvelteKit exposes no hydrated signal, so gotoReady claims none. This pins the
 // documented limit: it returns 'appIdle' while hydration is still held back.
 test('sveltekit: no detector — gotoReady returns appIdle and does not claim hydration (M1-S09)', async ({ page, request, gotoReady }) => {
   const key = randomUUID();

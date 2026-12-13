@@ -98,7 +98,9 @@ const server = createServer((req, res) => {
     case '/plain-app': return html(page('plain-app.html').replace('{{id}}', url.searchParams.get('id') === 'root' ? 'root' : 'app'));
     case '/framework-shell': return html(page('framework-shell.html').replace('{{markup}}', url.searchParams.get('fw') === 'sveltekit'
       ? '<div style="display: contents"><button id="add">Add item</button><ul id="items"></ul></div><script>__sveltekit_1x2y3z = { base: "" };</script>'
-      : '<app-root ng-version="22.3.3" ngh="0" ng-server-context="ssr"><button id="add">Add item</button><ul id="items"></ul></app-root>'));
+      : url.searchParams.get('route') === '1'
+        ? '<app-root ng-version="22.3.3" ngh="0" ng-server-context="ssr"><nav>App</nav><page-route ngh="1"><button id="add">Add item</button><ul id="items"></ul></page-route></app-root>'
+        : '<app-root ng-version="22.3.3" ngh="0" ng-server-context="ssr"><button id="add">Add item</button><ul id="items"></ul></app-root>'));
     case '/fingerprint': return html(page('fingerprint.html').replace('{{markup}}', url.searchParams.get('fw') === 'nuxt'
       ? '<div id="__nuxt"><button>Nuxt app</button></div><script>window.__NUXT__ = {};</script>'
       : '<div id="__next"><button>Next app</button></div><script id="__NEXT_DATA__" type="application/json">{"page":"/"}</script>'));
@@ -119,9 +121,9 @@ const server = createServer((req, res) => {
       const entry = hydration.get(key) ?? { released: false };
       if (url.pathname === '/api/hydration/module.js') {
         // M1-S09's framework shell: the same gate, answered as the module that hydrates.
-        const module = () => { res.writeHead(200, { 'content-type': 'text/javascript' }); res.end('window.__hydrate();'); };
-        if (entry.released) releaseBundle(key, module);
-        else hydration.set(key, { ...entry, send: module });
+        const sendModule = () => { res.writeHead(200, { 'content-type': 'text/javascript' }); res.end('window.__hydrate();'); };
+        if (entry.released) releaseBundle(key, sendModule);
+        else hydration.set(key, { ...entry, send: sendModule });
         return;
       }
       if (url.pathname === '/api/hydration/bundle') {

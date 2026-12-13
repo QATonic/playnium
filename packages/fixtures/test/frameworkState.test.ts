@@ -18,15 +18,19 @@ const node = (props: Node = {}): Node => ({
   querySelectorAll: () => props.descendants ?? [],
   ...props,
 });
-const doc = (opts: { ids?: Record<string, Node>; html?: Node; body?: Node; self?: Node } = {}) => {
+const doc = (opts: { ids?: Record<string, Node>; html?: Node; body?: Node; self?: Node; ngh?: Node[] } = {}) => {
   const body = opts.body ?? node({ children: Object.values(opts.ids ?? {}) });
   return {
     ...(opts.self ?? {}),
     documentElement: opts.html ?? node(),
     body,
     getElementById: (id: string) => opts.ids?.[id] ?? null,
+    // Only Angular's whole-page check queries the document itself.
+    querySelectorAll: (selector: string) => (selector === '[ngh]' ? opts.ngh ?? [] : []),
   };
 };
+// An element still waiting for Angular's hydration; `inDefer`: inside an @defer block (ngb).
+const pendingHost = (inDefer = false): Node => node({ attrs: { ngh: '1' }, closest: (s: string) => (s === '[ngb]' && inDefer ? node() : null) });
 
 test('a bare #app or #root is not a framework', () => {
   assert.deepEqual(frameworkState(doc({ ids: { app: node() } }), {}), { status: 'none' });
@@ -113,14 +117,46 @@ test('a rejected nuxt-delay-hydration promise releases the app too', async () =>
   assert.deepEqual(frameworkState(d, w), { status: 'ready', detector: 'vue' });
 });
 
-test('Angular: ng-version with ngh means "wait"; without ngh, hydrated (M1-S09)', () => {
-  // SSR with hydration: the server's root carries ngh until Angular reads its hydration info.
-  const ssr = node({ attrs: { 'ng-version': '22.3.3', ngh: '0', 'ng-server-context': 'ssr' } });
-  assert.deepEqual(frameworkState(doc({ body: node({ children: [ssr] }) }), {}), { status: 'waiting', detector: 'angular', fingerprint: 'ngh' });
-  const hydrated = node({ attrs: { 'ng-version': '22.3.3' } });
-  assert.deepEqual(frameworkState(doc({ body: node({ children: [node(), hydrated] }) }), {}), { status: 'ready', detector: 'angular' });
-  // ngh alone (a stray attribute, an Angular fragment in another app) is not the app's root.
-  assert.deepEqual(frameworkState(doc({ body: node({ children: [node({ attrs: { ngh: '0' } })] }) }), {}), { status: 'none' });
+// M1-S09, whole-page rule (human decision after cold review): every component host carries
+// its own ngh until Angular creates that component, routed pages after bootstrap included.
+const ngRoot = (attrs: Record<string, string> = {}, created = true) =>
+  node({ attrs: { 'ng-version': '22.3.3', ...attrs }, ...(created ? { __ngContext__: 1 } : {}) });
+
+test('Angular: hydrated once no host anywhere still carries ngh and the roots are created', () => {
+  assert.deepEqual(frameworkState(doc({ body: node({ children: [node(), ngRoot()] }) }), {}), { status: 'ready', detector: 'angular' });
+});
+
+test('Angular: the root hydrated but a routed page has not: wait', () => {
+  const page = pendingHost();
+  assert.deepEqual(frameworkState(doc({ body: node({ children: [ngRoot()] }), ngh: [page] }), {}), { status: 'waiting', detector: 'angular', fingerprint: 'ngh' });
+  // The SSR root itself, before bootstrap.
+  const ssr = ngRoot({ ngh: '0', 'ng-server-context': 'ssr' }, false);
+  assert.deepEqual(frameworkState(doc({ body: node({ children: [ssr] }), ngh: [ssr] }), {}), { status: 'waiting', detector: 'angular', fingerprint: 'ngh' });
+});
+
+test('Angular: ngh inside an @defer block (ngb) hydrates on its own trigger and does not hold the page', () => {
+  assert.deepEqual(frameworkState(doc({ body: node({ children: [ngRoot()] }), ngh: [pendingHost(true)] }), {}), { status: 'ready', detector: 'angular' });
+});
+
+test('Angular: a root without ngh that Angular has not created yet is waited for', () => {
+  // ngSkipHydration (ShadowDom, i18n without i18n hydration) or SSR without hydration: the server
+  // rendered ng-version and no ngh. Only __ngContext__, set when Angular creates the host, says done.
+  assert.deepEqual(frameworkState(doc({ body: node({ children: [ngRoot({ ngSkipHydration: '' }, false)] }) }), {}),
+    { status: 'waiting', detector: 'angular', fingerprint: 'ng-version' });
+  // A created widget does not stand in for an app root that is still waiting.
+  assert.deepEqual(frameworkState(doc({ ids: { root: ngRoot() }, body: node({ children: [ngRoot({}, false)] }) }), {}),
+    { status: 'waiting', detector: 'angular', fingerprint: 'ng-version' });
+});
+
+test('Angular: a pending page wins over a React widget, and id roots count', () => {
+  const widget = node({ __reactContainer$w: {} });
+  assert.deepEqual(frameworkState(doc({ body: node({ children: [widget, ngRoot()] }), ngh: [pendingHost()] }), {}),
+    { status: 'waiting', detector: 'angular', fingerprint: 'ngh' });
+  assert.deepEqual(frameworkState(doc({ ids: { app: ngRoot() } }), {}), { status: 'ready', detector: 'angular' });
+});
+
+test('Angular: ngh without any ng-version root is not an Angular app', () => {
+  assert.deepEqual(frameworkState(doc({ body: node({ children: [node({ attrs: { ngh: '0' } })] }), ngh: [pendingHost()] }), {}), { status: 'none' });
 });
 
 test('SvelteKit has no detector: its global alone is not a fingerprint (M1-S09, decision B)', () => {
