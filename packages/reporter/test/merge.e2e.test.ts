@@ -70,3 +70,47 @@ ${f === 'c' ? "test('c fails', () => { throw new Error('boom'); });" : ''}
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// A shard job re-run that uploads next to the first try: both blobs hold the same test.
+// Playwright replays blobs by shard number, then file name (not by time), so the re-run here
+// is replayed FIRST. The record still takes its outcome from the run that happened last.
+test('the same test in two blobs (a re-run shard job): attempts joined, outcome from the later run in time', () => {
+  const dir = mkdtempSync(join(here, '.tmp-merge-'));
+  try {
+    mkdirSync(join(dir, 'tests'));
+    writeFileSync(join(dir, 'playwright.config.ts'), `
+import { defineConfig } from '@playwright/test';
+export default defineConfig({
+  testDir: 'tests',
+  reporter: process.env.SHARD_BLOB ? [['blob', { outputDir: process.env.SHARD_BLOB, fileName: process.env.SHARD_FILE }]] : [[${JSON.stringify(reporter)}, { stdout: false }]],
+});
+`);
+    writeFileSync(join(dir, 'tests', 'a.spec.ts'), `
+import { test, expect } from '@playwright/test';
+test('fails on the first try of the job only', () => { expect(process.env.FIRST_TRY).toBeFalsy(); });
+`);
+    const env = { ...process.env };
+    delete env.NODE_TEST_CONTEXT;
+    delete env.GITHUB_STEP_SUMMARY;
+    const all = join(dir, 'all-blob-reports');
+    mkdirSync(all);
+    const shard = (file: string, extra: Record<string, string>) => {
+      const out = join(dir, file);
+      const res = spawnSync(process.execPath, [cli, 'test', '--config', join(dir, 'playwright.config.ts')], { cwd: dir, env: { ...env, SHARD_BLOB: out, SHARD_FILE: `${file}.zip`, ...extra }, encoding: 'utf8', timeout: 120_000 });
+      assert.ok(res.status === 0 || res.status === 1, `${res.stdout}\n${res.stderr}`);
+      for (const f of readdirSync(out)) cpSync(join(out, f), join(all, f));
+    };
+    shard('z-first-try', { FIRST_TRY: '1' }); // runs first, replayed last
+    shard('a-re-run', {});
+    const merge = spawnSync(process.execPath, [cli, 'merge-reports', '--config', join(dir, 'playwright.config.ts'), all], { cwd: dir, env, encoding: 'utf8', timeout: 120_000 });
+    assert.equal(merge.status, 0, `${merge.stdout}\n${merge.stderr}`);
+    const run = JSON.parse(readFileSync(join(dir, '.playnium', 'history.jsonl'), 'utf8').trim()) as Run & { tests: Array<{ errorSignature: string | null }> };
+    assert.equal(run.tests.length, 1);
+    assert.deepEqual([...run.tests[0]!.attempts].sort(), ['failed', 'passed']);
+    assert.equal(run.tests[0]!.outcome, 'expected');
+    assert.equal(run.tests[0]!.errorSignature, null);
+    assert.deepEqual(run.totals, { passed: 1, failed: 0, flaky: 0, skipped: 0 });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

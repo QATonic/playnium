@@ -45,7 +45,7 @@ Only the first two exist as code; the rest are names from their PRDs.
 | `--repeat-each` repetitions overwrite each other | one record per repetition | ✅ |
 | traces and Playnium attachments are hard to find | attachment index: links per failed test, Playnium markdown inline | ✅ |
 | results are not visible in the CI run page | GitHub Actions job summary | ✅ |
-| sharded runs fragment reports | cross-shard history merge | ⏳ M4-S01 |
+| sharded runs fragment reports | cross-shard history merge (Playwright's `merge-reports` + `PLAYNIUM_RUN_ID`) | ✅ M4-S01 |
 | known-flaky tests block the gate | quarantine | ⏳ M4-S02 |
 | history grows without bound | pruning and size cap | ⏳ M4-S07 |
 | performance budgets checked by hand | benchmark harness that enforces `docs/performance.md` | ⏳ X-S03 |

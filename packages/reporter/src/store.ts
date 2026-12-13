@@ -22,9 +22,23 @@ export class HistoryStore {
 
   constructor(private readonly file: string) {}
 
-  append(run: RunRecord): void {
+  /**
+   * Appends the run, unless a line with the same `runId` is already there (M4-S01: a merge
+   * step re-run with the same `PLAYNIUM_RUN_ID`). Returns whether it appended. Generated run
+   * ids never repeat, so only a named run can be skipped.
+   */
+  append(run: RunRecord): boolean {
+    if (this.has(run.runId)) return false;
     mkdirSync(dirname(this.file), { recursive: true });
     appendFileSync(this.file, JSON.stringify({ ...run, schema: HISTORY_SCHEMA }) + '\n', 'utf8');
+    return true;
+  }
+
+  /** True if a line's `runId` field (its first key, as every writer puts it) is this id. */
+  private has(runId: string): boolean {
+    if (!existsSync(this.file)) return false;
+    const head = '{"runId":' + JSON.stringify(runId) + ',';
+    return readFileSync(this.file, 'utf8').split('\n').some((line) => line.startsWith(head));
   }
 
   /**

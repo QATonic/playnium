@@ -78,6 +78,15 @@ function gitInfo(cwd: string): RunRecord['git'] {
   };
 }
 
+/**
+ * `PLAYNIUM_RUN_ID` names the run (M4-S01): a merge step that runs again with the same
+ * name appends nothing. Trimmed, at most 200 characters; empty means unnamed.
+ */
+function namedRunId(): string | undefined {
+  const id = process.env.PLAYNIUM_RUN_ID?.trim();
+  return id ? id.slice(0, 200) : undefined;
+}
+
 function ciInfo(): RunRecord['ci'] {
   if (process.env.GITHUB_ACTIONS) return { provider: 'github', buildId: process.env.GITHUB_RUN_ID };
   if (process.env.GITLAB_CI) return { provider: 'gitlab', buildId: process.env.CI_PIPELINE_ID };
@@ -97,6 +106,7 @@ export default class PlayniumReporter implements Reporter {
   // Tests with at least one failing attempt that was not infrastructure: that failure is the
   // real one, whatever a later attempt hit.
   private appFailed = new Set<string>();
+  private latestStart = new Map<string, number>();
   private readonly opts: Required<Omit<PlayniumReporterOptions, 'redact'>>;
   private readonly redact: (text: string) => string;
   private outDir = '';
@@ -147,7 +157,14 @@ export default class PlayniumReporter implements Reporter {
       (rec.attachments ??= []).push(ref);
     }
     rec.durationMs += result.duration;
-    rec.outcome = test.outcome();
+    // The newest result decides the outcome. Within a run that is always the last call; under
+    // `merge-reports` a test in two blobs (a re-run shard job) arrives in blob-name order, not
+    // in time order (M4-S01).
+    const started = result.startTime.getTime();
+    if (!(started < (this.latestStart.get(key) ?? -Infinity))) {
+      this.latestStart.set(key, started);
+      rec.outcome = test.outcome();
+    }
     const msg = result.error?.message ?? result.errors[0]?.message;
     if (msg && (result.status === 'failed' || result.status === 'timedOut')) {
       // Redact before anything is derived or truncated: the signature and the headline are
@@ -196,9 +213,12 @@ export default class PlayniumReporter implements Reporter {
       else if (t.outcome === 'flaky') totals.flaky++;
       else totals.skipped++;
     }
+    // Under `playwright merge-reports` onBegin runs at merge time; Playwright's result knows
+    // when the run itself (its first shard) started.
+    const startedAt = result.startTime instanceof Date && !Number.isNaN(result.startTime.getTime()) ? result.startTime : this.startedAt;
     const run: RunRecord = {
-      runId: `${this.startedAt.toISOString().replace(/[:.]/g, '-')}-${Math.random().toString(36).slice(2, 7)}`,
-      startedAt: this.startedAt.toISOString(),
+      runId: namedRunId() ?? `${startedAt.toISOString().replace(/[:.]/g, '-')}-${Math.random().toString(36).slice(2, 7)}`,
+      startedAt: startedAt.toISOString(),
       durationMs: result.duration,
       git: gitInfo(this.rootDir),
       ci: ciInfo(),
@@ -209,7 +229,7 @@ export default class PlayniumReporter implements Reporter {
     const store = new HistoryStore(this.opts.historyFile);
     // Attachment references are for this run's report only: nothing reads them back from
     // history (security rule 8), and they would grow every line (P-8).
-    store.append({ ...run, tests: tests.map(({ attachments: _, ...t }) => t) });
+    const appended = store.append({ ...run, tests: tests.map(({ attachments: _, ...t }) => t) });
     const runs = store.read(this.opts.window);
     const skippedNewer = store.skippedNewer;
     const scores = flakeScores(runs, this.opts.window);
@@ -238,6 +258,7 @@ export default class PlayniumReporter implements Reporter {
       const flakyN = scores.filter((s) => s.score > 0).length;
       console.log(`\n[playnium] ${totals.passed} passed, ${totals.failed} failed, ${totals.flaky} flaky, ${totals.skipped} skipped · ${flakyN} flaky in history · ${clusters.length} failure cluster${clusters.length === 1 ? '' : 's'}${infra.length ? ` · ${infra.length} infrastructure failure${infra.length === 1 ? '' : 's'}` : ''}`);
       // Says how much history the scores rest on: in CI, 1 means the cache was not restored.
+      if (!appended) console.log(`[playnium] run ${run.runId} is already in the history (PLAYNIUM_RUN_ID): not appended again`);
       console.log(`[playnium] ${runs.length === this.opts.window ? `${runs.length}+ runs in history (the last ${runs.length} analyzed)` : `${runs.length} run${runs.length === 1 ? '' : 's'} in history`}${skippedNewer ? ` · skipped ${skippedNewer} line${skippedNewer === 1 ? '' : 's'} written by a newer @playnium/reporter` : ''}`);
       console.log(`[playnium] report: ${join(outDir, 'index.html')}`);
     }
