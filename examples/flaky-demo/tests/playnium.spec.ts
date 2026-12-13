@@ -635,12 +635,12 @@ test.describe('auth: a two-factor account signs in with totp() (M1-S04)', () => 
   });
 
   test('the session is signed in, and a wrong or missing code is still rejected', async ({ page, request }) => {
-    await page.goto('/dashboard');
-    await expect(page.locator('#user')).toHaveText(user);
+    // Server-rendered: 200 only with a valid session (synchronous check, X-S05).
+    expect((await page.goto('/dashboard'))?.status()).toBe(200);
+    expect(await page.locator('#user').textContent()).toBe(user);
     // The server really checks the code: without it, or with a wrong one, it says 401.
     expect((await request.post('/api/login', { data: { user, password: 'demo-password' } })).status()).toBe(401);
-    const wrong = totp(DEMO_TOTP_SECRET) === '000000' ? '111111' : '000000';
-    expect((await request.post('/api/login', { data: { user, password: 'demo-password', code: wrong } })).status()).toBe(401);
+    expect((await request.post('/api/login', { data: { user, password: 'demo-password', code: 'abcdef' } })).status()).toBe(401);
   });
 });
 

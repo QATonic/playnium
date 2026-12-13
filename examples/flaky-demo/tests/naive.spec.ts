@@ -82,7 +82,7 @@ test('auth: a session that expires between two tests leaves the second one signe
 });
 
 test('auth: an API login to a two-factor account with only the password is rejected', failsWith(/expect\(received\)\.toBe\(expected\)[\s\S]*Expected: 200[\s\S]*Received: 401/), async ({ request }) => {
-  test.fail(true, 'The account needs a one-time code; plain Playwright has no way to compute one without a dependency.');
+  test.fail(true, 'The account needs a one-time code; Playwright ships no TOTP helper, so teams script the UI or add otpauth.');
   const response = await request.post('/api/login', { data: { user: `2fa-naive-${process.pid}`, password: 'demo-password' } });
   expect(response.status()).toBe(200);
 });

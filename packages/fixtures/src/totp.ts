@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 
 export interface TotpOptions {
-  /** Code length. Default 6. */
+  /** Code length, 6 to 8 (RFC 6238). Default 6. */
   digits?: number;
   /** Seconds per code. Default 30. */
   period?: number;
@@ -25,8 +25,11 @@ export function totp(secret: string, options: TotpOptions = {}): string {
 }
 
 /** `totp` at a given Unix time in seconds: the testable core. */
-export function totpAt(secret: string, unixSeconds: number, { digits = 6, period = 30, algorithm = 'sha1' }: TotpOptions = {}): string {
-  if (!Number.isInteger(digits) || digits < 6 || digits > 10) throw new Error(`[playnium] totp: digits must be an integer from 6 to 10, got ${digits}`);
+export function totpAt(secret: string, unixSeconds: number, options: TotpOptions = {}): string {
+  // An unset environment variable passed through (`process.env.X!`) arrives as undefined.
+  if (typeof secret !== 'string') throw new Error(`[playnium] totp: the secret must be a string, got ${secret === null ? 'null' : typeof secret}`);
+  const { digits = 6, period = 30, algorithm = 'sha1' } = options ?? {};
+  if (!Number.isInteger(digits) || digits < 6 || digits > 8) throw new Error(`[playnium] totp: digits must be 6, 7 or 8, got ${digits}`);
   if (!Number.isInteger(period) || period < 1) throw new Error(`[playnium] totp: period must be a positive integer, got ${period}`);
   if (!['sha1', 'sha256', 'sha512'].includes(algorithm)) throw new Error(`[playnium] totp: algorithm must be sha1, sha256 or sha512`);
   const counter = Buffer.alloc(8);
@@ -45,8 +48,14 @@ const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
  * apps print secrets in groups) are ignored. The error never quotes the secret.
  */
 export function base32Decode(secret: string): Buffer {
-  const clean = secret.replace(/[\s-]/g, '').replace(/=+$/, '').toUpperCase();
-  if (clean.length === 0) throw new Error('[playnium] totp: the secret is empty');
+  const trimmed = secret.replace(/[\s-]/g, '').replace(/=+$/, '');
+  if (trimmed.length === 0) throw new Error('[playnium] totp: the secret is empty');
+  // Checked before upper-casing: 'ı'.toUpperCase() is 'I', which would slip through.
+  if (!/^[A-Za-z2-7]+$/.test(trimmed)) throw new Error('[playnium] totp: the secret is not base32 (A-Z, 2-7)');
+  // 1, 3 or 6 characters past a multiple of 8 cannot come from any byte string: the secret
+  // was cut or mistyped, which would otherwise surface as a 401 from the app.
+  if ([1, 3, 6].includes(trimmed.length % 8)) throw new Error('[playnium] totp: the secret has an impossible base32 length (cut or mistyped?)');
+  const clean = trimmed.toUpperCase();
   const bytes: number[] = [];
   let bits = 0;
   let value = 0;

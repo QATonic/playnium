@@ -386,7 +386,7 @@ test.use({
 
 | option | default | meaning |
 |---|---|---|
-| `digits` | `6` | code length, 6 to 10 |
+| `digits` | `6` | code length: 6, 7 or 8 |
 | `period` | `30` | seconds per code |
 | `algorithm` | `'sha1'` | `'sha1'`, `'sha256'` or `'sha512'`; most authenticator apps use SHA-1 |
 
@@ -395,7 +395,11 @@ The secret may be upper or lower case, with or without `=` padding, spaces or da
 secret. Treat the secret like a password: it signs in as that account for as long as it
 exists. Limits: a code is valid for one period, so a login that runs across a period
 boundary can send a code the server has just stopped accepting if it allows no skew; most
-servers accept one step either side. HOTP and passkeys are not covered.
+servers accept one step either side. RFC 6238 also lets a server refuse a code it has
+already accepted: Playnium signs in once per worker, so several workers signing in to the
+same 2FA account within one period send the same code, and a strict server accepts only
+the first. Give each worker its own 2FA account (`isolation` gives you the worker's
+namespace), or use a test server that tolerates reuse. HOTP and passkeys are not covered.
 
 ### One tenant per worker: `isolation`
 

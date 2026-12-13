@@ -41,5 +41,11 @@ HOTP, WebAuthn/passkeys (Module 5 adapter work).
 - Public API: `totp` with the Scope's signature, plus its options type `TotpOptions` (as
   `AppIdleOptions` is exported for `appIdle`); flagged in the PR. The testable core
   `totpAt(secret, unixSeconds, options)` stays internal.
-- `digits` is limited to 6–10 (a 31-bit truncation cannot fill more), `period` to a
-  positive integer; a bad option throws an error naming the option, never the secret.
+- `digits` is limited to 6–8 as in RFC 6238 (a 31-bit value makes 9–10 digits weaker
+  than they look), `period` to a positive integer; a bad option throws an error naming the
+  option, never the secret. A secret that is not a string (an unset environment variable),
+  not base32, or of an impossible base32 length is a clear `[playnium] totp:` error.
+- Cold review (fixed): impossible base32 lengths and non-ASCII letters were accepted, an
+  undefined secret gave a TypeError, digits capped at 8, README now states RFC 6238's
+  single-use rule (one 2FA account per worker). With `totp()` stubbed to a constant, the
+  playnium case fails in setup (`login … failed: … 401 Unauthorized`).

@@ -60,10 +60,14 @@ test('base32 with or without padding, any case, spaces and dashes: the same key'
 });
 
 test('a bad secret or option is an error that never quotes the secret', () => {
-  for (const bad of ['', '   ', 'NOT-BASE32-1!', 'secret0189']) {
+  for (const bad of ['', '   ', 'NOT-BASE32-1!', 'secret0189', 'A', 'ABC', 'ABCDEF', 'ıııııııı']) {
     assert.throws(() => totpAt(bad, 0), (e: Error) => e.message.startsWith('[playnium] totp:') && (bad.trim() === '' || !e.message.includes(bad.trim())));
   }
   assert.throws(() => totpAt(SEEDS.sha1, 0, { digits: 4 }), /digits/);
+  assert.throws(() => totpAt(SEEDS.sha1, 0, { digits: 9 }), /digits must be 6, 7 or 8/);
+  // An unset environment variable passed through: a clear error, not a TypeError.
+  assert.throws(() => totpAt(undefined as unknown as string, 0), /\[playnium\] totp: the secret must be a string, got undefined/);
+  assert.equal(totpAt(SEEDS.sha1, 59, null as unknown as undefined), '287082');
   assert.throws(() => totpAt(SEEDS.sha1, 0, { period: 0 }), /period/);
   assert.throws(() => totpAt(SEEDS.sha1, 0, { algorithm: 'md5' as 'sha1' }), /algorithm/);
 });
