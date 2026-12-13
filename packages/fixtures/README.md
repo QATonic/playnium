@@ -246,6 +246,8 @@ test('dashboard', async ({ page }) => {
 | option | default | meaning |
 |---|---|---|
 | `auth.login` | none (auth is off) | `({ request }) => Promise<StorageState \| void>`. `request` is a fresh API request context bound to your `baseURL` that throws on a 4xx/5xx response. The cookies it holds when `login` returns become the session. Return a storage state yourself to use that instead. |
+| `auth.expiry.statuses` | `[401, 403]` | Statuses of a page navigation that mean the session has expired. `[]` turns status detection off. |
+| `auth.expiry.loginUrlPattern` | none | A navigation redirected to a URL matching this pattern (the full URL) means the session has expired. |
 
 How it behaves:
 
@@ -267,6 +269,23 @@ How it behaves:
   tests (`trace.zip`) do contain the session cookies, so treat them as secrets. A
   `.playnium/auth/` folder left by a pre-release build held live cookies: delete it.
 
+When the session expires mid-suite (M1-S02): a page navigation that still carried the
+session's cookie and got one of `expiry.statuses`, or was redirected to
+`expiry.loginUrlPattern`, means the server has ended the session. Playnium then:
+
+1. runs `login` once more, and that becomes the worker's session for later tests;
+2. puts its cookies into the live context (`context.addCookies`);
+3. repeats the navigation, if the page is still where the expired one left it, so the
+   test's next auto-waiting step sees the signed-in page. The test's own `goto` already
+   returned the 401 response: assert on the page, not on that status.
+
+It signs in again at most once per test. If the new session works and then expires again
+in the same test, the test fails with `[playnium] auth: the session for role "default"
+expired again (GET /dashboard → 401) …`. If the very first navigation with the new session
+gets the same kind of answer, that is the app's answer (a 403 the test expects), so
+Playnium stops watching for that test and the test carries on. Each step is a
+`playnium:auth` annotation on the test, with method and path only (no query string).
+
 Limits:
 
 - Cookies only, unless you return a storage state: a token your app keeps in
@@ -275,7 +294,19 @@ Limits:
 - No cross-origin sign-in. `request` talks to your `baseURL`; a login that redirects
   through an identity provider on another origin needs you to drive it and return the state.
 - The session is not reused across workers or across runs: each worker logs in once.
-  An expired session is not detected or renewed (planned).
+- Expiry is seen on page navigations only. An app that answers an expired session in
+  `fetch`/XHR and shows its own message (or swallows the 401) is not detected; if it then
+  redirects to its sign-in page, set `expiry.loginUrlPattern`.
+- A test that expects a 401 or 403 on a page while signed in costs one extra login, the
+  proof that it is not an expiry. Set `expiry: { statuses: [401] }` (or `[]`) for suites
+  with many such tests.
+- A sign-out that ends the session on the server but leaves the cookie, then redirects to
+  `loginUrlPattern`, looks like an expiry: the test is signed in again. A sign-out that
+  clears the cookie is not.
+- Only cookies are put back into the live context; a session in `localStorage` (a storage
+  state you return) applies from the next test.
+- Only for contexts that start from the worker's session (Playwright's `context`, and
+  pages from it). A context you create yourself is not watched.
 - One role. Suites that need an admin and a customer in the same run are not covered yet
   (planned).
 - The first test of a worker triggers `login` even if that test never opens a page.

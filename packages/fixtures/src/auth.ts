@@ -2,6 +2,7 @@ import type { APIRequest, APIRequestContext } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { chmodSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { AuthExpiryOptions } from './authExpiry.js';
 
 type StorageState = Awaited<ReturnType<APIRequestContext['storageState']>>;
 
@@ -13,6 +14,12 @@ export interface AuthOptions {
    * (e.g. a token your app keeps in localStorage).
    */
   login: (args: { request: APIRequestContext }) => Promise<StorageState | void>;
+  /**
+   * When a page navigation shows the session has expired, sign in again once in that test,
+   * put the new cookies into the live context and repeat the navigation (M1-S02).
+   * Default: statuses `[401, 403]`, no `loginUrlPattern`.
+   */
+  expiry?: AuthExpiryOptions;
 }
 
 /** The only role until multi-role support (M1-S03) adds a way to name one. */
@@ -71,12 +78,28 @@ const sessions = new WeakMap<AuthOptions['login'], Map<string, Promise<StorageSt
  * login is remembered too: the rest of the worker's tests fail fast instead of retrying.
  */
 export function workerSession(args: WorkerSessionArgs): Promise<StorageState> {
-  const file = authCachePath(args.dir, DEFAULT_ROLE, args.baseURL);
-  let byFile = sessions.get(args.auth.login);
-  if (!byFile) sessions.set(args.auth.login, (byFile = new Map()));
+  const { byFile, file } = memo(args);
   let session = byFile.get(file);
   if (!session) byFile.set(file, (session = signIn(args)));
   return session;
+}
+
+/**
+ * The session expired (M1-S02): run `login` again and make the result this worker's session,
+ * so later tests start from it too. A failed re-login is remembered like a failed first one.
+ */
+export function renewWorkerSession(args: WorkerSessionArgs): Promise<StorageState> {
+  const { byFile, file } = memo(args);
+  const session = signIn(args);
+  byFile.set(file, session);
+  return session;
+}
+
+function memo(args: WorkerSessionArgs) {
+  const file = authCachePath(args.dir, DEFAULT_ROLE, args.baseURL);
+  let byFile = sessions.get(args.auth.login);
+  if (!byFile) sessions.set(args.auth.login, (byFile = new Map()));
+  return { byFile, file };
 }
 
 async function signIn(args: WorkerSessionArgs): Promise<StorageState> {

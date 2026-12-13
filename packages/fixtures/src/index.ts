@@ -3,7 +3,8 @@ import { PLAYNIUM_INIT_SCRIPT } from './initScript.js';
 import { appIdle, pendingRequests, type AppIdleOptions } from './appIdle.js';
 import { gotoReady, type GotoReadyOptions } from './gotoReady.js';
 import { safeClick, type SafeClickOptions, type SafeClickResult } from './safeClick.js';
-import { workerSession, type AuthOptions } from './auth.js';
+import { DEFAULT_ROLE, renewWorkerSession, workerSession, type AuthOptions, type WorkerSessionArgs } from './auth.js';
+import { watchSessionExpiry } from './authExpiry.js';
 import { createIsolation, runId, type Isolation, type IsolationOptions } from './isolation.js';
 import { dirname, join } from 'node:path';
 import { attachStrictModeExplanationFromPages } from './strictMode.js';
@@ -107,26 +108,33 @@ export const test = base.extend<PlayniumFixtures, PlayniumWorkerFixtures>({
   storageState: async ({ storageState, playnium: raw, playwright, baseURL, ignoreHTTPSErrors }, use, testInfo) => {
     const playnium = resolvePlayniumOptions(raw, testInfo);
     if (!playnium.auth?.login) { await use(storageState); return; }
-    const { configFile, rootDir } = testInfo.config;
-    await use(await workerSession({
-      auth: playnium.auth,
-      request: playwright.request,
-      dir: join(configFile ? dirname(configFile) : rootDir, '.playnium', 'auth'),
-      baseURL,
-      ignoreHTTPSErrors,
-    }));
+    await use(await workerSession(sessionArgs(playnium.auth, playwright, baseURL, ignoreHTTPSErrors, testInfo)));
   },
 
   // Instrumentation and the explainer hang off the built-in `context`, not an auto fixture,
   // so a test that never asks for a page (API-only) never launches a browser (M1-S15).
   // Playwright's `page` comes from this context, as do pages from `context.newPage()`.
   // The pages are still open in this teardown: Playwright closes them with the context.
-  context: async ({ context, playnium: raw }, use, testInfo) => {
+  context: async ({ context, playnium: raw, storageState, playwright, baseURL, ignoreHTTPSErrors }, use, testInfo) => {
     const playnium = resolvePlayniumOptions(raw, testInfo);
     await context.addInitScript(PLAYNIUM_INIT_SCRIPT);
     ours.add(context);
+    // Re-login on expiry (M1-S02) only for a context that starts from the worker's session:
+    // a test that set its own storageState with test.use() keeps it untouched.
+    let expiry: ReturnType<typeof watchSessionExpiry> | undefined;
+    if (playnium.auth?.login) {
+      const args = sessionArgs(playnium.auth, playwright, baseURL, ignoreHTTPSErrors, testInfo);
+      const session = await workerSession(args);
+      if (storageState === session) {
+        expiry = watchSessionExpiry(context, {
+          session, renew: () => renewWorkerSession(args), expiry: playnium.auth.expiry, role: DEFAULT_ROLE, testInfo,
+        });
+      }
+    }
     await use(context);
+    const failure = await expiry?.stop();
     if (playnium.explainStrictMode !== false) await attachStrictModeExplanationFromPages(context.pages(), testInfo);
+    if (failure) throw failure;
   },
 
   // A user's `context` override that builds its own context and never asks for the
@@ -170,6 +178,14 @@ export const test = base.extend<PlayniumFixtures, PlayniumWorkerFixtures>({
 });
 
 export { expect } from '@playwright/test';
+
+function sessionArgs(
+  auth: AuthOptions, playwright: { request: WorkerSessionArgs['request'] }, baseURL: string | undefined,
+  ignoreHTTPSErrors: boolean | undefined, testInfo: { config: { configFile?: string; rootDir: string } },
+): WorkerSessionArgs {
+  const { configFile, rootDir } = testInfo.config;
+  return { auth, request: playwright.request, dir: join(configFile ? dirname(configFile) : rootDir, '.playnium', 'auth'), baseURL, ignoreHTTPSErrors };
+}
 
 /** Install Playnium instrumentation on a page you manage yourself (no fixture). */
 export async function installPlaynium(page: Page): Promise<void> {

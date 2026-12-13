@@ -491,7 +491,8 @@ test.describe('auth: a rejected login', () => {
 
 // --- Session expiry (M1-S02): the server ends the session mid-suite; Playnium signs in again
 // once and reloads the page the test asked for. Each describe has its own user, so the
-// expiry (per user on the demo server) never reaches another worker.
+// expiry (per user on the demo server) never reaches another worker. Login counts are
+// relative: with --repeat-each, repeats in one worker share the worker's session.
 const signInAs = (user: string) => async ({ request }: { request: APIRequestContext }) => {
   await request.post('/api/login', { data: { user, password: 'demo-password' } });
 };
@@ -499,12 +500,13 @@ const signInAs = (user: string) => async ({ request }: { request: APIRequestCont
 test.describe('auth: a session that expires between two tests (M1-S02)', () => {
   test.describe.configure({ mode: 'serial' });
   const user = `${AUTH_USER}-expiry`;
+  let loginsBefore = 0;
   test.use({ playnium: { auth: { login: signInAs(user) } } });
 
   test('test 1 of 2 is signed in; then the server ends the session', async ({ page, request }) => {
     await page.goto('/dashboard');
     await expect(page.locator('#user')).toHaveText(user);
-    expect(await loginCount(request, user)).toBe(1);
+    loginsBefore = await loginCount(request, user);
     const ended = (await (await request.post(`/api/_expire?user=${user}`)).json()) as { expired: number };
     expect(ended.expired).toBeGreaterThan(0);
   });
@@ -515,7 +517,7 @@ test.describe('auth: a session that expires between two tests (M1-S02)', () => {
     // its next (auto-waiting) assertion sees.
     expect(response?.status()).toBe(401);
     await expect(page.locator('#user')).toHaveText(user);
-    expect(await loginCount(request, user)).toBe(2);
+    expect(await loginCount(request, user)).toBe(loginsBefore + 1);
     expect(testInfo.annotations.find((a) => a.type === 'playnium:auth')?.description).toContain('GET /dashboard → 401');
   });
 });
@@ -527,18 +529,33 @@ test.describe('auth: an expired session that redirects to the sign-in page (M1-S
   test('loginUrlPattern: signs in again and reloads the page the redirect came from', async ({ page, request }) => {
     await page.goto('/account');
     await expect(page.locator('#user')).toHaveText(user);
+    const before = await loginCount(request, user);
     await request.post(`/api/_expire?user=${user}`);
     await page.goto('/account'); // 302 to /login?next=%2Faccount
     await expect(page.locator('h1')).toHaveText('Account');
     await expect(page.locator('#user')).toHaveText(user);
     expect(new URL(page.url()).pathname).toBe('/account');
-    expect(await loginCount(request, user)).toBe(2);
+    expect(await loginCount(request, user)).toBe(before + 1);
+  });
+});
+
+test.describe('auth: a 403 the test expects is not an expiry (M1-S02)', () => {
+  const user = `${AUTH_USER}-forbidden`;
+  test.use({ playnium: { auth: { login: signInAs(user) } } });
+
+  test('one extra login proves it, then Playnium stops watching and the test passes', async ({ page, request }, testInfo) => {
+    const before = await loginCount(request, user); // the session exists: setup signed in
+    expect((await page.goto('/forbidden'))?.status()).toBe(403);
+    await expect(page.locator('h1')).toHaveText('Forbidden');
+    expect((await page.goto('/forbidden'))?.status()).toBe(403);
+    await expect.poll(() => testInfo.annotations.some((a) => a.type === 'playnium:auth' && a.description?.includes('not an expiry'))).toBe(true);
+    expect(await loginCount(request, user)).toBe(before + 1);
   });
 });
 
 test('auth: a second expiry in the same test fails it with a clear message (M1-S02)', async ({ baseURL, request }, testInfo) => {
   test.setTimeout(300_000); // longer than nestedRun's 240 s child timeout, so its output is never lost
-  const user = `${AUTH_USER}-twice`;
+  const user = `${AUTH_USER}-twice-${testInfo.repeatEachIndex}`; // the child is a fresh process: a fresh count
   const { code, output, dir } = await nestedRun(testInfo, baseURL, `
 import { test, expect } from '@playnium/fixtures';
 test.use({ playnium: { auth: { login: async ({ request }) => { await request.post('/api/login', { data: { user: '${user}', password: 'demo-password' } }); } } } });

@@ -151,6 +151,13 @@ const server = createServer((req, res) => {
       if (!user) { res.writeHead(302, { location: '/login?next=%2Faccount' }); res.end(); return; }
       return html(page('dashboard.html').replace('{{user}}', user).replaceAll('Dashboard', 'Account'));
     }
+    // A page no signed-in demo user may see: 403 is the app's answer, not an expired session.
+    case '/forbidden': {
+      const user = sessionUser(req.headers.cookie);
+      res.writeHead(user ? 403 : 401, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(user ? '<h1>Forbidden</h1>' : '<h1>Not signed in</h1>');
+      return;
+    }
     // Login calls per user since the server started: successful ones, and all of them.
     case '/api/_stats': return json({ logins, attempts, created, cleaned });
 

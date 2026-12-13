@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### @playnium/fixtures 0.1.0
+- `playnium.auth` signs in again once when a page navigation shows the session has expired (`auth.expiry`: statuses, default `[401, 403]`, and an optional `loginUrlPattern`), puts the new cookies into the live context and repeats the navigation. A second expiry in the same test fails it with a clear message (M1-S02).
 - `appIdle` — waits for the app's own fetch/XHR and DOM to settle; ignores patterns and long-lived streams. `ignore` patterns also apply to requests already in flight, such as a long-poll opened during load (M1-S12).
 - `gotoReady` — hydration-aware navigation with explicit `data-hydrated` contract, React/Next and Vue/Nuxt detection, `appIdle` fallback. A framework counts as present only on a fingerprint (React keys, `__NEXT_DATA__`/`self.__next_f`, `__vue_app__`, `__NUXT__`/`__NUXT_DATA__`), never on an element id: a page with `#app`/`#root` and no framework returns `'appIdle'` as soon as it is quiet instead of after the 10 s `hydrationTimeout`. When a fingerprinted page does run out of `hydrationTimeout`, the test gets a `playnium:gotoReady` annotation naming the detector (M1-S13).
 - `safeClick` — dead-click guard: waits until something can receive the click (a click-type listener up to `document`, or a native action), then clicks exactly once and never again. Reports what it saw as `reaction`, including the new `'handled'`; with `strict` (default) a control with no handler is refused with `no handler attached` and not clicked. The `attempts` option now only scales the wait (M1-S11).
