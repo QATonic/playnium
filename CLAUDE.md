@@ -146,7 +146,8 @@ the last `window` runs, and passes them through pure functions:
   the same commit with both runs clean) / runs seen; `category: 'infra'` records (`infra.ts`,
   matched by message) are skipped everywhere; always-failing is *broken*, not flaky. Clusters group the latest run's unexpected
   failures by signature.
-- `html.ts` — single-file report; also writes `summary.json`.
+- `html.ts` — single-file report; also writes `summary.json`. Failed tests list their
+  attachments (`attachments.ts`): links relative to the report, Playnium markdown inline.
 
 Outcomes use Playwright's `test.outcome()`: an expected failure (`test.fail()`) counts as
 **passed** and is never clustered; a `test.fail()` that passes is an unexpected failure.

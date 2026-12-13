@@ -131,7 +131,10 @@ export default class PlayniumReporter implements Reporter {
     const rec: TestRecord = this.tests.get(key) ?? { id, ...(repeats ? { repeatEachIndex: test.repeatEachIndex } : {}), title: test.title, file, project, outcome: 'expected', attempts: [], durationMs: 0, errorSignature: null, errorHead: null };
     rec.attempts.push(result.status as Status);
     const attempt = rec.attempts.length - 1;
-    for (const a of result.attachments) {
+    // Only a failing attempt's attachments can end up in the report; a passing one's are
+    // dropped anyway, so they are not even looked at (P-2).
+    const failing = result.status !== 'passed' && result.status !== 'skipped';
+    for (const a of failing ? result.attachments : []) {
       const ref = attachmentRef(a, attempt, this.outDir);
       if (!a.path && a.body && inlinable(ref) && a.body.length <= INLINE_MAX_BYTES) this.bodies.set(ref, a.body.toString('utf8'));
       (rec.attachments ??= []).push(ref);

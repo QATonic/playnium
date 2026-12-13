@@ -24,8 +24,29 @@ whose name starts with `playnium-`.
 
 ## Acceptance criteria
 
-- [ ] `playnium.spec.ts` strict-mode case shows its `playnium-strict-mode.md` body inline in the report (verify by grepping the HTML for "Verdict")
-- [ ] Trace links are relative and work when the report folder is moved alongside `test-results`
-- [ ] Attachments larger than 64 KB are linked, not inlined
-- [ ] HTML size at 5,000 tests stays ≤ 2 MB (attachments are not embedded)
-- [ ] `pnpm gate` green
+- [x] `playnium.spec.ts` strict-mode case shows its `playnium-strict-mode.md` body inline in the report (verify by grepping the HTML for "Verdict")
+  (the case's nested run now adds the Playnium reporter; the eval asserts its `index.html` has
+  `<summary>playnium-strict-mode.md</summary><pre>` and `## Verdict`; red on the old reporter, commit 18e6109)
+- [x] Trace links are relative and work when the report folder is moved alongside `test-results`
+  (`test/attachments.e2e.test.ts`: a real run with `trace: 'on'`, both folders copied elsewhere,
+  every `href` is relative and resolves there)
+- [x] Attachments larger than 64 KB are linked, not inlined (e2e: a 70 KB `playnium-big.md` is a link
+  and none of its body is in the HTML; unit: `collectInline` skips it)
+- [x] HTML size at 5,000 tests stays ≤ 2 MB (attachments are not embedded) (unit test: 5,000 tests,
+  500 failing with a trace, a screenshot and an 8 KB explanation each, under 2 MB; bench: 730 KB with
+  500 inline 2 KB explanations)
+- [x] `pnpm gate` green (107 + 122 unit tests, eval 59/59; `eval:stress` 177/177)
+
+## Notes
+
+- Paths are stored relative to the **report** folder (the Scope says `outputDir`; the report's
+  is the one a link is relative to), `/`-separated. A file on another drive keeps no path.
+- Every attachment with a file is linked, not only traces: screenshots, `error-context`, and
+  Playwright's copies of path attachments (`attachments/<name>-<hash>`) are what users look for too.
+- Only failing attempts' attachments are recorded, and only unexpected failures keep them, so
+  history grows by a few references per failed test. Bodies never reach history.
+- Inline text goes through the reporter's redaction rules, line by line (security rule 7). The
+  inline total is capped at 512 KB per report so P-3 holds however many tests fail.
+- A trace's command path is relative to the config folder, where `npx playwright` runs.
+- Pre-existing, not changed here: `redact.e2e.test.ts` leaves `packages/reporter/test-results/`
+  behind (Playwright's default output dir is next to the nearest `package.json`); it is gitignored.
