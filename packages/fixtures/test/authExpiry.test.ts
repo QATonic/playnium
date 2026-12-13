@@ -220,19 +220,22 @@ test('watch: "reloaded" is noted only once the reload has finished, and stop() n
   assert.deepEqual(page.gotos, ['http://app.test/dashboard?token=s3cret']);
   assert.match(notes(annotations), /reloading \/dashboard/);
   assert.doesNotMatch(notes(annotations), /reloaded/, 'not before the reload has finished');
-  assert.equal(await watch.stop(), undefined, 'teardown does not wait on the reload');
   finish();
   await settle();
   assert.match(notes(annotations), /^reloaded \/dashboard$/m);
+  assert.equal(await watch.stop(), undefined);
   assert.doesNotMatch(notes(annotations), /s3cret/);
 });
 
 test('watch: a reload that another navigation replaced is noted without its error text (M1-S17)', async () => {
   const { ctx, watch, annotations, release } = setup();
   const page = new FakePage('about:blank');
-  page.gotoResult = Promise.reject(new Error('page.goto: Navigation to "http://app.test/dashboard?token=s3cret" is interrupted by another navigation'));
+  let fail!: () => void;
+  page.gotoResult = new Promise((_r, j) => { fail = () => j(new Error('page.goto: Navigation to "http://app.test/dashboard?token=s3cret" is interrupted by another navigation')); });
   navigate(ctx, page, { url: 'http://app.test/dashboard?token=s3cret', status: 401, cookie: header(OLD) });
   release();
+  await settle();
+  fail();
   await settle();
   assert.equal(await watch.stop(), undefined);
   assert.match(notes(annotations), /^the reload of \/dashboard did not finish: another navigation replaced it, or it failed$/m);
@@ -247,9 +250,25 @@ test('watch: a reload cut short by a closing page is not noted (M1-S17)', async 
   navigate(ctx, page, { url: 'http://app.test/dashboard', status: 401, cookie: header(OLD) });
   release();
   await settle();
-  assert.equal(await watch.stop(), undefined);
   page.closed = true;
   fail();
   await settle();
+  assert.equal(await watch.stop(), undefined);
   assert.doesNotMatch(notes(annotations), /reloaded|did not finish/);
+});
+
+test('watch: a reload that settles after stop() is not noted, whichever way it ends (M1-S17)', async () => {
+  for (const ending of ['resolve', 'reject'] as const) {
+    const { ctx, watch, annotations, release } = setup();
+    const page = new FakePage('about:blank');
+    let end!: () => void;
+    page.gotoResult = new Promise((r, j) => { end = ending === 'resolve' ? () => r(null) : () => j(new Error('context closed')); });
+    navigate(ctx, page, { url: 'http://app.test/dashboard', status: 401, cookie: header(OLD) });
+    release();
+    await settle();
+    assert.equal(await watch.stop(), undefined);
+    end(); // the page still reports open: the context closed first
+    await settle();
+    assert.doesNotMatch(notes(annotations), /reloaded|did not finish/, ending);
+  }
 });

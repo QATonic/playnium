@@ -131,6 +131,7 @@ export function watchSessionExpiry(context: BrowserContext, args: ExpiryWatchArg
   const expired = new Map<Page, { signal: ExpirySignal; request: Request; landedUrl: string }>();
   const lastNavigation = new Map<Page, Request>();
   const inFlight = new Set<Promise<void>>();
+  let stopped = false;
   const note = (description: string) => args.testInfo.annotations.push({ type: 'playnium:auth', description });
 
   const mainFramePage = (request: Request): Page | null => {
@@ -219,9 +220,11 @@ export function watchSessionExpiry(context: BrowserContext, args: ExpiryWatchArg
       // "reloaded" note is the test's signal that navigating again is safe: a goto issued
       // while this one is in flight can be interrupted by it (M1-S17). The error text is
       // never noted: it carries the full URL, query string included.
+      // Nothing is noted once the watch has stopped: the test is over, and a closing context
+      // can reject the reload before the page reports itself closed.
       void page.goto(signal.retryUrl).then(
-        () => note(`reloaded ${path}`),
-        () => { if (!page.isClosed()) note(`the reload of ${path} did not finish: another navigation replaced it, or it failed`); },
+        () => { if (!stopped) note(`reloaded ${path}`); },
+        () => { if (!stopped && !page.isClosed()) note(`the reload of ${path} did not finish: another navigation replaced it, or it failed`); },
       );
     }
     expired.clear();
@@ -231,6 +234,7 @@ export function watchSessionExpiry(context: BrowserContext, args: ExpiryWatchArg
   context.on('response', onResponse);
   return {
     stop: async () => {
+      stopped = true;
       context.off('request', onRequest);
       context.off('response', onResponse);
       while (inFlight.size) await Promise.all([...inFlight]);

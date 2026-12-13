@@ -587,6 +587,8 @@ test.describe('auth: a session that expires between two tests (M1-S02)', () => {
     // its next (auto-waiting) assertion sees.
     expect(response?.status()).toBe(401);
     await expect(page.locator('#user')).toHaveText(user);
+    // The README's advice (M1-S17): once the signed-in page shows, navigating again is safe.
+    expect((await page.goto('/account'))?.status()).toBe(200);
     expect(await loginCount(request, user)).toBe(loginsBefore + 1);
     expect(testInfo.annotations.find((a) => a.type === 'playnium:auth')?.description).toContain('GET /dashboard → 401');
   });
@@ -619,7 +621,7 @@ test.describe('auth: a 403 the test expects is not an expiry (M1-S02)', () => {
     expect((await page.goto('/forbidden'))?.status()).toBe(403);
     // A goto issued while Playnium's reload is in flight can be interrupted by it (M1-S17):
     // the test waits for the reload to finish, which is what the README tells users to do.
-    await expect.poll(auth('reloaded /forbidden')).toBe(true);
+    await expect.poll(() => testInfo.annotations.some((a) => a.type === 'playnium:auth' && a.description === 'reloaded /forbidden')).toBe(true);
     // With the new session the page still says 403.
     expect((await page.goto('/forbidden'))?.status()).toBe(403);
     await expect(page.locator('h1')).toHaveText('Forbidden');
