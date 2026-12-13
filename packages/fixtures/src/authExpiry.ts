@@ -213,10 +213,16 @@ export function watchSessionExpiry(context: BrowserContext, args: ExpiryWatchArg
       // Repeat the navigation only where the test left the page as the expiry did: a page
       // that has navigated since (or is navigating now) belongs to the test.
       if (!signal.retryUrl || page.isClosed() || page.url() !== landedUrl || lastNavigation.get(page) !== request) continue;
-      note(`reloading ${pathOf(signal.retryUrl)}`);
-      // Not awaited: the test's next auto-waiting step sees the reloaded page, and teardown
-      // must never wait on a navigation (a closing context rejects it, which is fine).
-      void page.goto(signal.retryUrl).catch(() => null);
+      const path = pathOf(signal.retryUrl);
+      note(`reloading ${path}`);
+      // Not awaited, and not in `inFlight`: teardown must never wait on a navigation. The
+      // "reloaded" note is the test's signal that navigating again is safe: a goto issued
+      // while this one is in flight can be interrupted by it (M1-S17). The error text is
+      // never noted: it carries the full URL, query string included.
+      void page.goto(signal.retryUrl).then(
+        () => note(`reloaded ${path}`),
+        () => { if (!page.isClosed()) note(`the reload of ${path} did not finish: another navigation replaced it, or it failed`); },
+      );
     }
     expired.clear();
   }

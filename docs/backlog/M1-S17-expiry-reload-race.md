@@ -43,10 +43,22 @@ How Playnium's repeat and the test's own navigation coexist (public behavior of 
 - C. Repeat only when the test has not navigated within a short window — rejected up front:
   timing-based.
 
+Decided (human, 2026-12-13): **keep the reload and close the eval race.** Option A as first
+written is not possible: making the test's own `page.goto` wait for Playnium's reload means
+patching `Page` (rule 1). Two other options were offered and not taken: no reload at all
+(drops M1-S02's promise), and re-requesting expired navigations inside a `context.route` (no
+race, but it turns the HTTP cache off and routes every request through Node).
+
 ## Acceptance criteria
 
-- [ ] An eval in which the test navigates immediately after the re-login never fails with
-      "interrupted by another navigation", 50/50 at `--repeat-each=50 --workers=8` (event-gated:
-      the server holds the retried response until the test's own goto has started)
-- [ ] The existing M1-S02 evals keep passing; the README's expiry section says what happens
-- [ ] `pnpm gate` and `pnpm eval:stress` green on CI
+Amended after the decision (the first draft asked for a goto right after the re-login to
+never fail, which only option A could give):
+
+- [ ] Playnium notes `reloaded /path` only once its reload has finished; a reload that another
+      navigation replaced is noted without its error text (it holds the full URL); a closed page
+      is not noted; teardown still never waits on the reload (unit tests)
+- [ ] The 403 eval waits for `reloaded /forbidden` before its own goto: red on the old build
+      (the note never came), then 50/50 at `--repeat-each=50 --workers=8`, three times
+- [ ] The existing M1-S02 evals keep passing; the README's expiry section and Limits say that
+      a goto issued while the reload is in flight can fail, and what to wait for instead
+- [ ] `pnpm gate` and `pnpm eval:stress` green

@@ -336,7 +336,8 @@ to `expiry.loginUrlPattern`, means the server has ended the session. Playnium th
 3. repeats the navigation if it started as a GET and the page is still where the expired
    one left it, so the test's next auto-waiting step sees the signed-in page. The test's own
    `goto` already returned the 401 response: assert on the page, not on that status. A form
-   POST is never repeated.
+   POST is never repeated. When the reload has finished, a `reloaded /path` annotation says
+   so; do not navigate again before that (see Limits).
 
 It signs in again at most once per test. After that, only navigations that carry the new
 session are judged, page by page (URL path):
@@ -372,8 +373,13 @@ Limits:
   re-login, expiry is still seen (cookie names are checked); after it, a second expiry is
   not, so the test is never failed for it.
 - Playnium's reload is skipped if the page has started another navigation that Playwright
-  has seen. A navigation the page starts in the same instant as the reload (a link the test
-  clicks just then) can be replaced by it.
+  has seen. A navigation the test or the page starts while the reload is in flight can lose
+  to it: the test's `page.goto` then fails with "interrupted by another navigation", and a
+  link the test clicks just then can be replaced. Before navigating again after an expiry,
+  wait for something only the signed-in page shows
+  (`await expect(page.locator('#user')).toBeVisible()`) or, when the page looks the same
+  either way (a 403 the test expects), for the `reloaded /path` annotation. Playnium cannot
+  make `page.goto` wait for its reload without patching Playwright (M1-S17).
 - Path-only descriptions can still hold an id or a token that lives in the path
   (`/reset/<token>`); they appear in annotations and in the second-expiry error.
 - Only cookies are put back into the live context; a session in `localStorage` (a storage

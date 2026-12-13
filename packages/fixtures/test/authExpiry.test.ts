@@ -235,7 +235,7 @@ test('watch: a reload that another navigation replaced is noted without its erro
   release();
   await settle();
   assert.equal(await watch.stop(), undefined);
-  assert.match(notes(annotations), /^the reload of \/dashboard did not finish: another navigation replaced it, or the page closed$/m);
+  assert.match(notes(annotations), /^the reload of \/dashboard did not finish: another navigation replaced it, or it failed$/m);
   assert.doesNotMatch(notes(annotations), /reloaded|s3cret|interrupted/);
 });
 
