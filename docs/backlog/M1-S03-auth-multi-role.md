@@ -3,7 +3,7 @@ id: M1-S03
 title: authProvider — multi-role pool and per-test role selection
 module: 1
 epic: auth
-status: review
+status: done
 size: M
 agent: fixture-author
 blocked-by: [M1-S01]

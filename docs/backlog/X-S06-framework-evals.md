@@ -3,7 +3,7 @@ id: X-S06
 title: Real React and Vue hydration evals
 module: X
 epic: quality
-status: review
+status: done
 size: M
 agent: fixture-author
 blocked-by: [X-S04, M1-S13]

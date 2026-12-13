@@ -3,7 +3,7 @@ id: M1-S09
 title: gotoReady — Svelte/SvelteKit and Angular hydration fingerprints
 module: 1
 epic: readiness
-status: review
+status: done
 size: M
 agent: fixture-author
 blocked-by: []

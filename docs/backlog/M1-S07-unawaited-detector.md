@@ -3,7 +3,7 @@ id: M1-S07
 title: Unawaited assertions in the reporter (was runtime unawaited-promise detector)
 module: 1
 epic: hygiene
-status: review
+status: done
 size: M
 agent: reporter-dev
 blocked-by: [M1-S06]
