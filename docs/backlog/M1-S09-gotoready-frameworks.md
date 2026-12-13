@@ -26,7 +26,7 @@ fingerprint exists; otherwise unchanged.
 
 - [x] Demo app gets two static pages mimicking each framework's markers with a delayed flip (no framework install)
   (`/framework-shell?fw=angular|sveltekit`; hydration is a held dynamic `import()` after load)
-- [x] `playnium.spec.ts` asserts `gotoReady` returns `hydrated:angular`, and `appIdle` (no claim) on a SvelteKit page (decision B)
+- [x] `playnium.spec.ts` asserts `gotoReady` returns `hydrated:angular`, and `appIdle` (no claim) on a SvelteKit page (amended per decision B)
   (plus a naive Angular case; 10/10 at `--workers=8`)
 - [x] A page with neither marker still returns `appIdle` (regression test)
   (`plain-app` evals from M1-S13, still green; unit tests: `ngh` alone and the SvelteKit global → `none`)
@@ -84,5 +84,13 @@ hydrated.
 - No-op proof: before the detector, the Angular eval got `appIdle` (red run, commit aaa0ea7).
   Hydration arrives through a dynamic `import()` that `appIdle` does not wait for, so only
   the fingerprint can hold `gotoReady`.
-- The SvelteKit eval pins decision B: `gotoReady` returns `appIdle` while hydration is still
+- Cold review: a root-only rule says hydrated while a routed page's host still has `ngh`
+  (every component host gets one). **Decided (human): the whole-page rule** — wait while any
+  `[ngh]` is left outside `@defer` (`ngb`) or a root lacks `__ngContext__`; Angular is checked
+  before React/Vue. The routed-page eval (root on release 1, route on release 2) failed
+  against the root-only rule (click lost, commit 5d452ad) and passes now.
+- Not verified in source: platform-server's call site of `annotateForHydration`. The rule
+  does not depend on it: a root with no `ngh` waits for `__ngContext__` either way.
+- Follow-up: X-S09, a real Angular SSR app with a lazy route in `examples/frameworks`.
+- The SvelteKit eval (a characterization case) pins decision B: `gotoReady` returns `appIdle` while hydration is still
   held, and the page hydrates once released.

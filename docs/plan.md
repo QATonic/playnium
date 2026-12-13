@@ -69,6 +69,7 @@ Priority = milestone, then this order. Blocked stories are skipped.
 19. X-S06 real React/Vue evals (blocked by X-S04, M1-S13)
 20. X-S08 React detector during selective hydration (Suspense; blocked by X-S06)
 21. M1-S09 Svelte/Angular fingerprints
+21b. X-S09 real Angular SSR eval with a lazy route (blocked by M1-S09)
 22. M1-S06, M1-S07 hygiene
 23. M4-S02, M4-S07, X-S03
 

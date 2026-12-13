@@ -106,19 +106,28 @@ Detection order:
    `data-playnium-ready="false"`) and flip it to `"true"` from your post-hydration
    hook. If the attribute is declared, `gotoReady` waits for it; if absent, the page
    has not opted in and detection continues.
-3. React / Next.js — a mount point or one of its first 200 descendants carries a
+3. Angular — see below. Checked first, so a React or Vue widget on an Angular page cannot
+   stand in for it.
+4. React / Next.js — a mount point or one of its first 200 descendants carries a
    `__reactFiber$` / `__reactContainer$` key. On a Next page only Next's own root counts
    (`#__next`, or the document for the App Router), so a React widget elsewhere on the page
    is not mistaken for the app.
-4. Vue / Nuxt — a mount point has `__vue_app__`; honors `nuxt-delay-hydration`. On a Nuxt
+5. Vue / Nuxt — a mount point has `__vue_app__`; honors `nuxt-delay-hydration`. On a Nuxt
    page React keys are ignored.
-5. Angular — a root host (a body child, usually `<app-root>`) has `ng-version`. With SSR
-   hydration the server also puts `ngh` on it, and Angular removes `ngh` when it hydrates
-   that host: `ng-version` + `ngh` means wait, `ng-version` alone means hydrated (or a
-   client-only app that has bootstrapped). Source: `@angular/core` 22.3,
-   `fesm2022/_debug_node-chunk.mjs` (`ng-version` on the root host, `ngh` removed in
-   `retrieveHydrationInfo`). Not on a Next or Nuxt page.
 6. Fallback — `appIdle` quiet window.
+
+Angular (M1-S09): present when a mount point (usually `<app-root>`, a body child) has
+`ng-version`, which the server renders too. Hydrated when every such root has
+`__ngContext__` (Angular sets it on each host it creates) **and no element on the page still
+has `ngh`**: with SSR hydration the server puts `ngh` on every component host and Angular
+removes it as it creates that component, so a routed page (a lazy `loadComponent`) that
+hydrates after bootstrap keeps `gotoReady` waiting. `ngh` inside an `@defer` block (`ngb`)
+hydrates on its own trigger and is not waited for. A root the server marked
+`ngSkipHydration` (ShadowDom, i18n without i18n hydration) or an SSR page without hydration
+has no `ngh`; it is waited for until Angular creates it. Source: `@angular/core` 22.3,
+`fesm2022/_debug_node-chunk.mjs` (`ng-version` on the root host, `ngh` removed in
+`retrieveHydrationInfo` and `renderComponent`, `__ngContext__` in `attachPatchData`, `ngb`
+for defer blocks). Not on a Next or Nuxt page.
 
 A framework counts as present only on a **fingerprint** it leaves: React keys, Next's
 `__NEXT_DATA__` or `self.__next_f`, Vue's `__vue_app__`, Nuxt's `__NUXT__`,
@@ -144,11 +153,13 @@ attribute. SvelteKit marks its presence (a `__sveltekit_<hash>` global) but expo
 hydrated signal: `hydrated` is module-local in `@sveltejs/kit` 3.5
 (`src/runtime/client/client.js`), and Svelte 5 keeps its handlers under a `Symbol` and its
 delegation roots in a module `Map`. So `gotoReady` returns `'appIdle'` on a SvelteKit page,
-possibly before hydration (M1-S09). Angular: SSR without `provideClientHydration()` renders
-`ng-version` with no `ngh`, so its page reads as hydrated before the client bootstraps;
-the root must be one of `<body>`'s first 20 children; `getAllAngularRootElements` is not
-used (standalone apps do not install it); clicks inside an `@defer` block that hydrates
-later are Angular's event replay's to keep, not the detector's. The React heuristic scans the first 200 nodes
+possibly before hydration (M1-S09). Angular: the root must be a mount point or one of `<body>`'s first 20
+children; `getAllAngularRootElements` is not used (standalone apps do not install it);
+clicks inside an `@defer` block that hydrates later are Angular's event replay's to keep,
+not the detector's; an `ngh` that never goes (an Angular fragment no app hydrates) holds
+`gotoReady` until `hydrationTimeout`, then it falls back and annotates; client-only routes
+that load after bootstrap leave no `ngh` to wait on (Playwright's auto-waiting covers their
+elements). Checked against static pages only; a real Angular app eval is X-S09. The React heuristic scans the first 200 nodes
 under the root; a page whose hydrated subtree starts deeper will fall back to `appIdle`.
 A client-rendered app (no SSR) leaves no fingerprint until it mounts. With the default
 `waitUntil: 'load'` an app mounted by its entry module has mounted by then. One that mounts

@@ -15,9 +15,10 @@ import { FRAMEWORK_STATE } from './frameworkState.js';
  * Detection order:
  *   1. `readySignal` option (selector or page function) — the explicit contract
  *   2. `[data-playnium-ready]` / `[data-hydrated="true"]` on <html> or <body>
- *   3. React / Next: a DOM node under a mount point carries a `__reactFiber$*` key
- *   4. Vue / Nuxt: a mount point has `__vue_app__`; nuxt-delay-hydration promise resolved
- *   5. Fallback: `appIdle` quiet window
+ *   3. Angular: every `ng-version` root created (`__ngContext__`) and no `[ngh]` host left
+ *   4. React / Next: a DOM node under a mount point carries a `__reactFiber$*` key
+ *   5. Vue / Nuxt: a mount point has `__vue_app__`; nuxt-delay-hydration promise resolved
+ *   6. Fallback: `appIdle` quiet window
  *
  * A framework counts as present only on a fingerprint (`frameworkState.ts`), never on an
  * element id. With no fingerprint the page gets `appIdle` right away; only a page that shows

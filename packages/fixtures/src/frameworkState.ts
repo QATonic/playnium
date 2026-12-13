@@ -69,7 +69,34 @@ function frameworkState(d, w) {
   }
   var nuxtFp = w.__NUXT__ ? '__NUXT__' : d.getElementById('__NUXT_DATA__') ? '__NUXT_DATA__' : delayPending ? 'nuxt-delay-hydration' : null;
 
-  // 2. React: fiber or container keys on a root or one of its first 200 descendants. On a
+  // 2. Angular (M1-S09; @angular/core 22, fesm2022/_debug_node-chunk.mjs). A root host with
+  //    ng-version means Angular is here (the server renders it too). Hydrated only when every
+  //    such root has __ngContext__ (set when Angular creates a host) and no element anywhere
+  //    still has ngh: the server puts ngh on every component host, and Angular removes it
+  //    when it creates that component, so a routed page that hydrates after bootstrap keeps
+  //    the page waiting. ngh inside an @defer block (ngb) hydrates on its own trigger and is
+  //    not waited for. Checked before React and Vue, so a widget of theirs cannot stand in for
+  //    an Angular page that is still hydrating. Not on a Next or Nuxt page.
+  if (!nextFp && !nuxtFp) {
+    var ngRoots = [];
+    for (var g = 0; g < roots.length; g++) {
+      var ng = roots[g];
+      if (ng && typeof ng.hasAttribute === 'function' && ng.hasAttribute('ng-version')) ngRoots.push(ng);
+    }
+    if (ngRoots.length) {
+      var pending = typeof d.querySelectorAll === 'function' ? d.querySelectorAll('[ngh]') : [];
+      for (var p = 0; p < pending.length && p < 1000; p++) {
+        var inDefer = typeof pending[p].closest === 'function' && pending[p].closest('[ngb]');
+        if (!inDefer) return { status: 'waiting', detector: 'angular', fingerprint: 'ngh' };
+      }
+      for (var q = 0; q < ngRoots.length; q++) {
+        if (ngRoots[q].__ngContext__ === undefined) return { status: 'waiting', detector: 'angular', fingerprint: 'ng-version' };
+      }
+      return { status: 'ready', detector: 'angular' };
+    }
+  }
+
+  // 3. React: fiber or container keys on a root or one of its first 200 descendants. On a
   //    Next page: #__next and its subtree, or the document itself (the App Router hydrates
   //    <html>), never other body children.
   var REACT = ['__reactFiber$', '__reactContainer$'];
@@ -92,7 +119,7 @@ function frameworkState(d, w) {
     }
   }
 
-  // 3. Vue: __vue_app__ on a root, unless nuxt-delay-hydration is still holding it back.
+  // 4. Vue: __vue_app__ on a root, unless nuxt-delay-hydration is still holding it back.
   if (!nextFp) {
     for (var v = 0; v < roots.length; v++) {
       if (roots[v].__vue_app__) {
@@ -103,22 +130,8 @@ function frameworkState(d, w) {
     }
   }
 
-  // 4. Angular (M1-S09): the root host carries ng-version, rendered by the server too, so it
-  //    means "Angular is here", not "hydrated". SSR with hydration also puts ngh on it, and
-  //    Angular removes ngh when it reads the host's hydration info, synchronously at bootstrap
-  //    (@angular/core 22, _debug_node-chunk.mjs). ng-version without ngh: hydrated, or a
-  //    client-only app that has bootstrapped. Not on a Next or Nuxt page.
-  if (!nextFp && !nuxtFp) {
-    for (var g = 0; g < roots.length; g++) {
-      var ng = roots[g];
-      if (!ng || typeof ng.hasAttribute !== 'function' || !ng.hasAttribute('ng-version')) continue;
-      return ng.hasAttribute('ngh')
-        ? { status: 'waiting', detector: 'angular', fingerprint: 'ngh' }
-        : { status: 'ready', detector: 'angular' };
-    }
-  }
   // SvelteKit has no detector (M1-S09, decision B): its __sveltekit_<hash> global says the app
-  // is there, but nothing it exposes says hydration has finished.
+  //    is there, but nothing it exposes says hydration has finished.
 
   // 5. Fingerprints of a framework that has not hydrated yet.
   if (nextFp) return { status: 'waiting', detector: 'react', fingerprint: nextFp };
