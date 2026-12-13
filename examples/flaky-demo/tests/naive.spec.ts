@@ -4,7 +4,7 @@
  * If one of them starts passing, either the demo lost its flakiness or Playwright
  * fixed the problem upstream — both worth knowing.
  */
-import { test, expect } from '@playwright/test';
+import { test, expect, errors } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 
 /**
@@ -38,7 +38,10 @@ test('busy-network: a networkidle timeout does not say what held it open', fails
   await page.goto('/busy-network');
   await expect(page.locator('#status')).toHaveText('loaded');
   const error = await page.waitForLoadState('networkidle', { timeout: 500 }).then(() => null, (e: Error) => e);
-  expect(error?.message ?? '').toMatch(/open streams/);
+  // It did time out (if networkidle ever settles here, this fails with another reason and
+  // check-eval flags it); the point is what the message leaves out.
+  expect(error).toBeInstanceOf(errors.TimeoutError);
+  expect(error!.message).toMatch(/open streams/);
 });
 
 test('auth: three tests that sign in through the UI pay for three logins', failsWith(/expect\(received\)\.toBeLessThan\(expected\)/), async ({ browser }) => {

@@ -2,11 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
 import { PLAYNIUM_INIT_SCRIPT } from '../src/initScript.js';
-import { renderIdleDiagnostics, type IdleDiagnostics } from '../src/appIdle.js';
+import { appendToMessage, renderIdleDiagnostics, type IdleDiagnostics } from '../src/appIdle.js';
 
 // M1-S08: the page-side bookkeeping behind appIdle's timeout message, run in a bare VM
 // realm with fake EventSource, WebSocket and MutationObserver.
-function loadScript() {
+function loadScript(extra: Record<string, unknown> = {}) {
   let now = 0;
   let observe: ((records: Array<{ type: string; target: unknown }>) => void) | undefined;
   class FakeStream {
@@ -29,6 +29,7 @@ function loadScript() {
     WebSocket: FakeStream,
     MutationObserver: class { constructor(cb: typeof observe) { observe = cb; } observe() {} },
   };
+  Object.assign(sandbox, extra);
   sandbox.window = sandbox;
   runInNewContext(PLAYNIUM_INIT_SCRIPT, sandbox);
   const raw = sandbox.__playnium as { setIgnore(p: string[]): void; setLongLived(ms: number): void; diagnostics(q: number): IdleDiagnostics };
@@ -106,6 +107,57 @@ test('the timeout message names each part', () => {
   assert.match(text, /pending fetch\/XHR: none/);
   assert.match(text, /open streams \(not waited on\): EventSource \/events/);
   assert.match(text, /long-lived requests, over 15000 ms \(not waited on\): \/api\/longpoll/);
-  assert.match(text, /DOM mutations in the last 10000 ms: 3 \(quiet for 40 ms, needs 10000 ms\)/);
+  assert.match(text, /DOM mutations in the last 10000 ms: about 3 \(quiet for 40 ms, needs 10000 ms\)/);
   assert.match(text, /ignored patterns: \/api\/heartbeat/);
+});
+
+test('constructor identity and subclassing survive the Proxy', () => {
+  const page = loadScript();
+  const WS = page.sandbox.WebSocket as new (u: string) => { constructor: unknown; readyState: number };
+  const ws = new WS('ws://localhost/a');
+  assert.equal(ws.constructor, WS);
+  // A subclass of the wrapped constructor is still counted, and is still the subclass.
+  const Sub = runInNewContext('(class Sub extends WebSocket { tag() { return 1; } })', page.sandbox) as new (u: string) => { tag(): number };
+  const sub = new Sub('ws://localhost/sub');
+  assert.equal(sub.tag(), 1);
+  assert.ok(sub instanceof (WS as unknown as typeof Sub));
+  assert.deepEqual(page.p.diagnostics(250).streams.map((x) => x.url), ['ws://localhost/a', 'ws://localhost/sub']);
+});
+
+test('at the limit, closed streams go first: an old open WebSocket is kept', () => {
+  const page = loadScript();
+  page.open('WebSocket', 'ws://localhost/live');
+  for (let i = 0; i < 150; i++) page.open('EventSource', `/events/${i}`).close();
+  assert.deepEqual(page.p.diagnostics(250).streams, [{ kind: 'WebSocket', url: 'ws://localhost/live' }]);
+});
+
+test('without WeakRef, streams are still listed', () => {
+  const page = loadScript({ WeakRef: undefined });
+  const es = page.open('EventSource', '/events');
+  assert.deepEqual(page.p.diagnostics(250).streams, [{ kind: 'EventSource', url: '/events' }]);
+  es.close();
+  assert.deepEqual(page.p.diagnostics(250).streams, []);
+});
+
+test('appendToMessage keeps message and stack in step, for V8 and for Playwright stacks', () => {
+  const v8 = new Error('Timeout 500ms exceeded.');
+  appendToMessage(v8, 'EXTRA');
+  assert.equal(v8.message, 'Timeout 500ms exceeded.\n\nEXTRA');
+  assert.ok(v8.stack!.startsWith('Error: Timeout 500ms exceeded.\n\nEXTRA\n    at '), v8.stack);
+  // Playwright 1.63 starts the stack with the bare message, prefixed by the API call.
+  const pw = new Error('page.waitForFunction: Timeout 500ms exceeded.');
+  pw.stack = 'page.waitForFunction: Timeout 500ms exceeded.\n    at appIdle (appIdle.ts:1:1)';
+  appendToMessage(pw, 'EXTRA');
+  assert.equal(pw.stack, 'page.waitForFunction: Timeout 500ms exceeded.\n\nEXTRA\n    at appIdle (appIdle.ts:1:1)');
+  // A stack in some other shape is left alone.
+  const other = new Error('x');
+  other.stack = 'something else';
+  appendToMessage(other, 'EXTRA');
+  assert.equal(other.stack, 'something else');
+});
+
+test('with waitForDom off, quiet time is not reported as required', () => {
+  const d: IdleDiagnostics = { pending: ['/api/x'], longLived: [], streams: [], mutations: 0, quietForMs: 5, ignore: [], longLivedMs: 15000 };
+  assert.match(renderIdleDiagnostics(d, 250, false), /quiet for 5 ms, not required: waitForDom is off/);
+  assert.match(renderIdleDiagnostics(d, 250), /quiet for 5 ms, needs 250 ms/);
 });

@@ -54,8 +54,11 @@ Paste the table into the PR when a story touches `initScript.ts`, `safeClick.ts`
 - The strict-mode explainer re-resolves each candidate locator on failure only.
 - M1-S08: the init script wraps the `EventSource` and `WebSocket` constructors (a Proxy
   `construct`, one array push per stream opened) and logs mutations in 50 ms buckets (one
-  array push per busy 50 ms, at most 600 kept). Nothing per request; the hot paths
-  (fetch/XHR wrappers, the MutationObserver callback) gain one comparison.
+  array push per busy 50 ms, at most 600 kept). The fetch/XHR wrappers are unchanged; the
+  MutationObserver callback gains one comparison. Measured by hand (Chromium headless, 40
+  interleaved loads per variant, init script before vs after M1-S08): init script median
+  0.20 ms both (p90 0.20 / 0.30 ms, timer resolution 0.1 ms); 100,000 mutations in 2,000
+  microtask batches, 30 runs each: median 106.3 ms before, 103.6 ms after (noise). P-1 holds.
 - M1-S02 adds `request`/`response` listeners to contexts that start from a `playnium.auth`
   session: Playwright then delivers an event per request; only main-frame navigations do
   more (one `allHeaders()` read each). Contexts without `auth` are unchanged.

@@ -51,10 +51,13 @@ export async function appIdle(page: Page, options: AppIdleOptions = {}): Promise
     await waitIdle(page, opts);
   } catch (error) {
     // A timeout says what held the page open (M1-S08). Playwright's own TimeoutError is
-    // kept (same class, same stack), only its message gains the diagnostics.
+    // kept (same class, same stack), only its message gains the diagnostics. Diagnostics
+    // never change which error is thrown, nor hold it back past DIAGNOSTICS_TIMEOUT_MS.
     if (error instanceof errors.TimeoutError) {
-      const d = await idleDiagnostics(page, { quietMs: opts.quietMs }).catch(() => null);
-      if (d) appendToMessage(error, renderIdleDiagnostics(d, opts.quietMs));
+      const d = await boundedDiagnostics(page, opts.quietMs);
+      if (d) {
+        try { appendToMessage(error, renderIdleDiagnostics(d, opts.quietMs, opts.waitForDom)); } catch {}
+      }
     }
     throw error;
   }
@@ -105,23 +108,54 @@ export async function idleDiagnostics(page: Page, options: { quietMs?: number } 
   }, options.quietMs ?? APP_IDLE_DEFAULTS.quietMs);
 }
 
-export function renderIdleDiagnostics(d: IdleDiagnostics, quietMs: number): string {
+/** How long a timed-out appIdle waits for its diagnostics before throwing without them. */
+const DIAGNOSTICS_TIMEOUT_MS = 1000;
+
+// After a timeout the page may be stuck (a busy main thread), and `page.evaluate` has no time
+// limit of its own. waitForFunction has one: its function returns an always-truthy wrapper, so
+// it resolves at once on a responsive page, and gives up after DIAGNOSTICS_TIMEOUT_MS on a stuck one.
+async function boundedDiagnostics(page: Page, quietMs: number): Promise<IdleDiagnostics | null> {
+  try {
+    const handle = await page.waitForFunction((q) => {
+      const p = (window as unknown as { __playnium?: { __v?: unknown; diagnostics?: (q: number) => unknown } }).__playnium;
+      return { d: p && p.__v === 1 && typeof p.diagnostics === 'function' ? p.diagnostics(q) : null };
+    }, quietMs, { timeout: DIAGNOSTICS_TIMEOUT_MS });
+    try {
+      return ((await handle.jsonValue()) as { d: IdleDiagnostics | null }).d;
+    } finally {
+      await handle.dispose().catch(() => {});
+    }
+  } catch {
+    return null;
+  }
+}
+
+export function renderIdleDiagnostics(d: IdleDiagnostics, quietMs: number, waitForDom = true): string {
   const list = (xs: string[]) => (xs.length ? xs.join(', ') : 'none');
   return [
     '[playnium] appIdle: what held the page open',
     `  pending fetch/XHR: ${list(d.pending)}`,
     `  open streams (not waited on): ${list(d.streams.map((s) => `${s.kind} ${s.url}`))}`,
     `  long-lived requests, over ${d.longLivedMs} ms (not waited on): ${list(d.longLived)}`,
-    `  DOM mutations in the last ${quietMs} ms: ${d.mutations} (quiet for ${d.quietForMs} ms, needs ${quietMs} ms)`,
+    `  DOM mutations in the last ${quietMs} ms: about ${d.mutations} (quiet for ${d.quietForMs} ms, ${waitForDom ? `needs ${quietMs} ms` : 'not required: waitForDom is off'})`,
     `  ignored patterns: ${list(d.ignore)}`,
   ].join('\n');
 }
 
-function appendToMessage(error: Error, extra: string): void {
-  const head = `${error.name}: ${error.message}`;
-  error.message = `${error.message}\n\n${extra}`;
-  // The stack starts with the old message; keep the two in step so reporters show it once.
-  if (error.stack?.startsWith(head)) error.stack = `${error.name}: ${error.message}${error.stack.slice(head.length)}`;
+/**
+ * Adds `extra` to the message, and to the stack's head so the stack (what Node and
+ * `console.error` print) says it too. V8 starts a stack with `Name: message`; Playwright 1.63
+ * rewrites it to start with the bare message (`page.waitForFunction: Timeout …`).
+ */
+export function appendToMessage(error: Error, extra: string): void {
+  const old = error.message;
+  // Read the stack first: V8 builds it lazily, from the message at that moment.
+  const stack = error.stack;
+  error.message = `${old}\n\n${extra}`;
+  if (typeof stack !== 'string') return;
+  for (const head of [`${error.name}: ${old}`, old]) {
+    if (stack.startsWith(head)) { error.stack = `${head === old ? '' : `${error.name}: `}${error.message}${stack.slice(head.length)}`; return; }
+  }
 }
 
 /**

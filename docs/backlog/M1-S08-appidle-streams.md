@@ -39,7 +39,18 @@ URLs, mutations in the last `quietMs`, and the ignore patterns in effect.
   `IdleDiagnostics`; the optional `quietMs` sets the window for `mutations` (appIdle passes its
   own). `renderIdleDiagnostics` is internal. Flagged in the PR.
 - The timeout error is Playwright's own `TimeoutError` with the diagnostics appended to its
-  message (and stack head), so `instanceof errors.TimeoutError` still holds.
+  message and to the head of its stack (which Playwright 1.63 starts with the bare message,
+  not `TimeoutError:`), so `instanceof errors.TimeoutError` still holds. The diagnostics are
+  read through `waitForFunction` bounded to 1 s, so a stuck page still gets appIdle's
+  timeout, and a render failure (a foreign `__playnium` with odd data) keeps the plain error.
+- Cold review (fixed): stack head not rewritten on Playwright-shaped stacks, unbounded
+  diagnostics read, render errors replacing the timeout, naive case not checking it timed
+  out, `ws.constructor !== WebSocket`, open streams evicted before closed ones.
+- No-op proof: with diagnostics stubbed to report nothing, both playnium M1-S08 cases fail
+  (`Received string: "page.waitForFunction: Timeout 500ms exceeded."` and
+  `expect(received).not.toBeNull()`).
+- Bench (P-1, by hand): see `docs/performance.md`; no measurable change.
+- `docs/security.md` rule 3 gained a sentence on stream URLs: needs human approval.
 - The init script contract stays `__v: 1`: a v1 object without `diagnostics()` (an older
   script) gives `null`, and appIdle then throws the plain timeout.
 - Streams are counted from their constructors (Proxies, like fetch) and listed while their

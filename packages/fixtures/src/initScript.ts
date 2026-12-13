@@ -152,23 +152,34 @@ export const PLAYNIUM_INIT_SCRIPT = String.raw`
   };
 
   // Streams: EventSource and WebSocket are counted for diagnostics, never waited on. The
-  // constructors are Proxies (like fetch), so instanceof, statics and toString() read through.
-  // Instances are held weakly; at most 100 are remembered.
+  // constructors are Proxies (like fetch): instanceof, statics, .name and subclassing read
+  // through, and prototype.constructor is pointed at the Proxy so ws.constructor ===
+  // WebSocket still holds. toString() reports native code without the name (as for any
+  // Proxy). Instances are held weakly; at most 100 are remembered, closed ones dropped first.
   const streams = [];
+  const isOpen = (e) => { const s = e.ref.deref(); return !!s && s.readyState < 2; };
   const watchStream = (name) => {
     const C = window[name];
     if (typeof C !== 'function' || typeof Proxy !== 'function') return;
     try {
-      window[name] = new Proxy(C, {
+      const P = new Proxy(C, {
         construct(target, args, newTarget) {
           const s = Reflect.construct(target, args, newTarget);
           try {
-            if (streams.length >= 100) streams.splice(0, streams.length - 99);
+            if (streams.length >= 100) {
+              const open = streams.filter(isOpen);
+              streams.length = 0;
+              streams.push(...open.slice(-99));
+            }
             streams.push({ kind: name, url: strip(args[0] == null ? '' : args[0]), ref: typeof WeakRef === 'function' ? new WeakRef(s) : { deref: () => s } });
           } catch {}
           return s;
         },
       });
+      window[name] = P;
+      try {
+        if (C.prototype && C.prototype.constructor === C) Object.defineProperty(C.prototype, 'constructor', { value: P, writable: true, configurable: true, enumerable: false });
+      } catch {}
     } catch {}
   };
   watchStream('EventSource');
