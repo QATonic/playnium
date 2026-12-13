@@ -3,7 +3,7 @@ id: M1-S17
 title: auth expiry — the repeated navigation interrupts the test's next goto
 module: 1
 epic: auth
-status: todo
+status: in-progress
 size: S
 agent: fixture-author
 blocked-by: []

@@ -617,8 +617,10 @@ test.describe('auth: a 403 the test expects is not an expiry (M1-S02)', () => {
     const before = await loginCount(request, user); // the session exists: setup signed in
     const auth = (text: string) => () => testInfo.annotations.some((a) => a.type === 'playnium:auth' && a.description?.includes(text));
     expect((await page.goto('/forbidden'))?.status()).toBe(403);
-    await expect.poll(auth('signed in again')).toBe(true);
-    // With the new session the page still says 403 (Playnium's reload, or this goto).
+    // A goto issued while Playnium's reload is in flight can be interrupted by it (M1-S17):
+    // the test waits for the reload to finish, which is what the README tells users to do.
+    await expect.poll(auth('reloaded /forbidden')).toBe(true);
+    // With the new session the page still says 403.
     expect((await page.goto('/forbidden'))?.status()).toBe(403);
     await expect(page.locator('h1')).toHaveText('Forbidden');
     await expect.poll(auth('not an expiry')).toBe(true);
