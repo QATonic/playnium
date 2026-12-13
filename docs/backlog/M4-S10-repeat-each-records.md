@@ -3,7 +3,7 @@ id: M4-S10
 title: Reporter — keep --repeat-each repetitions apart instead of overwriting them
 module: 4
 epic: history
-status: review
+status: done
 size: S
 agent: reporter-dev
 blocked-by: []
