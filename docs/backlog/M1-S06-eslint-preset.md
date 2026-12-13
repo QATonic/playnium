@@ -3,7 +3,7 @@ id: M1-S06
 title: ESLint preset — Playnium rules on top of eslint-plugin-playwright
 module: 1
 epic: hygiene
-status: todo
+status: in-progress
 size: S
 agent: fixture-author
 blocked-by: []
