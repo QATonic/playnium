@@ -3,7 +3,7 @@ id: X-S06
 title: Real React and Vue hydration evals
 module: X
 epic: quality
-status: in-progress
+status: review
 size: M
 agent: fixture-author
 blocked-by: [X-S04, M1-S13]
@@ -35,7 +35,8 @@ not when hydration finishes; only a real app can tell us whether that matters.
 - [x] Naive counterparts fail 10/10 (20/20 with the declared `Received: 0`)
 - [x] If the React detector proves early (click lost after `hydrated:react`), a follow-up story is written and linked, and README Limits say so
   (not answerable with this scenario, see Notes: follow-up X-S08 written, README Limits point at it)
-- [ ] `pnpm gate` green
+- [x] `pnpm gate` green
+  (gate: eval 81 + frameworks 6 expected, 11 + 2 naive reasons; stress 243 + 18 passed)
 
 ## Out of scope
 
