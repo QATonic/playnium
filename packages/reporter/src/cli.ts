@@ -59,13 +59,14 @@ function main(argv: string[]): number {
   const window = values.window === undefined ? 20 : Number(values.window);
   if (!Number.isInteger(window) || window < 1) throw new UsageError('--window takes a whole number of runs, 1 or more');
   // Security rule 4: Playnium writes only under .playnium/ (and the report folder).
-  if (command !== 'list' && basename(dirname(file)) !== '.playnium') throw new Refused(`${file} is not in a .playnium folder; the quarantine file must be (security rule 4)`);
+  const writable = () => { if (basename(dirname(file)) !== '.playnium') throw new Refused(`${file} is not in a .playnium folder; the quarantine file must be (security rule 4)`); };
 
   switch (command) {
     case 'add': {
       if (!id || rest.length) throw new UsageError('add takes one test id');
       const reason = values.reason?.trim();
       if (!reason) throw new UsageError('add needs --reason: why it is quarantined (a ticket, a cause)');
+      writable();
       const entries = readEntries(file);
       if (entries.has(id)) throw new Refused(`"${printable(id)}" is already quarantined (since ${entries.get(id)!.since}); remove it first to change it`);
       if (!isTestId(id)) throw new Refused(`"${printable(id)}" is not a test id: project::file::title › path, as the Playnium report shows it`);
@@ -86,6 +87,7 @@ function main(argv: string[]): number {
     }
     case 'remove': {
       if (!id || rest.length) throw new UsageError('remove takes one test id');
+      writable();
       const entries = readEntries(file);
       if (!entries.delete(id)) throw new Refused(`"${printable(id)}" is not quarantined in ${shown(file)}`);
       write(file, entries);
@@ -138,7 +140,9 @@ function write(file: string, entries: Map<string, QuarantineEntry>) {
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
   try {
-    writeFileSync(tmp, serializeQuarantine(entries), 'utf8');
+    // 'wx': never through something already at that path (a planted symlink).
+    rmSync(tmp, { force: true });
+    writeFileSync(tmp, serializeQuarantine(entries), { encoding: 'utf8', flag: 'wx' });
     renameSync(tmp, file);
   } finally {
     rmSync(tmp, { force: true });

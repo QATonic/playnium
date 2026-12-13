@@ -128,7 +128,9 @@ no effect while the folder itself is ignored, so ignore its contents instead:
 ```gitignore
 .playnium/*
 !.playnium/quarantine.json
-``` `summary.json` carries
+```
+
+`summary.json` carries
 `totals.quarantined` and `quarantine: { active, failed, readyToRelease, suggested, unknown }`.
 
 **The exit code.** When every reason a run failed is a quarantined test, the reporter turns
@@ -165,8 +167,10 @@ Exit codes: 0 done, 1 refused (typo guard, already quarantined, not quarantined,
 id, a file outside a `.playnium` folder, a malformed file), 2 wrong usage. The typo guard
 reads your local history: an id only CI has run is not in it, so point `--history` at a copy
 of CI's history (restored from its cache) rather than reaching for `--force`. `add` prints
-an add command only for an id that is safe to paste in double quotes (no `$`, backtick,
-`\`, `"`, `!`, `%`); for any other, quote it yourself. The file is written sorted, with a fixed field order, through a temp
+an add command only for an id that is safe to paste in double quotes: letters, marks and
+digits of any script, currency signs other than `$`, spaces and `._:/@,+=#()[]{}<>|&;*?~^'›-`.
+Any other character (`$`, a backtick, `\`, `!`, `%`, straight or curly quotes, which
+PowerShell reads as double quotes) means you quote the id yourself. The file is written sorted, with a fixed field order, through a temp
 file and a rename; a file that is not valid is refused, never overwritten. The CLI reads and
 writes only those two files: no shell, no network.
 
@@ -483,6 +487,8 @@ No failures.
     and `merge-reports` sets the merged status itself, so the gate does not apply there.
     Add `@playnium/reporter` to each shard's reporters for the gate, or gate on the merged
     `summary.json`.
+  - An `afterAll` failure is reported on the last test of its group: if that test is
+    quarantined, the hook's failure is excused with it.
   - The CLI takes no lock: two edits at the same moment can lose one. The file is meant to
     change through reviewed commits, one at a time.
 
@@ -502,8 +508,8 @@ No failures.
 - **History in CI needs your cache** ([recipes](#history-in-ci)). Two jobs that run at the
   same time on one branch both restore the same history, and the later save wins, so the
   other job's run is missing from the next restore.
-- Sharded CI runs produce one history line per shard; merging across shards is planned
-  (M4-S01, which will first try `playwright merge-reports --reporter=@playnium/reporter`).
+- Sharded CI runs produce one history line per shard unless you merge them with
+  `playwright merge-reports` ([Sharded runs](#sharded-runs)).
 - **Flips need git.** Without a known commit and a clean working tree on both runs, a flip
   never counts; only retries-to-pass do (the report says so for the run). That covers a
   laptop with uncommitted changes, a machine without `git`, and a CI container job where git

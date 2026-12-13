@@ -25,18 +25,20 @@ export const SUGGEST_MIN_SCORE = 0.3;
 export const SUGGEST_MIN_RUNS = 5;
 
 /** A test id as history writes it: `project::file::title` (the project may be empty). */
-export const isTestId = (id: string) => id.split('::').length >= 3 && !/[\x00-\x1f\x7f]/.test(id);
+export const isTestId = (id: string) => id.split('::').length >= 3 && !/[\x00-\x1f\x7f-\x9f]/.test(id);
 
 /**
- * The id as one double-quoted shell argument, or `null` when quoting cannot make it safe to
- * paste: inside double quotes, POSIX shells still expand `$`, backticks, `\\` and (bash,
- * interactive) `!`; PowerShell expands `$` and backticks; cmd.exe expands `%VAR%`. Test
- * titles come from test code and, through a shared history, from other branches.
+ * The id as one double-quoted shell argument, or `null` when it has a character outside a
+ * short allowlist. Test titles come from test code and, through a shared history, from other
+ * branches; inside double quotes, POSIX shells still expand `$`, backticks, `\` and `!`,
+ * cmd.exe `%VAR%`, and PowerShell `$`, backticks and the curly quotes U+201C–U+201E, which
+ * it reads as double quotes. An allowlist, not a denylist: letters, marks and digits of any
+ * script, currency signs but `$`, and ASCII punctuation no shell expands inside double quotes.
  */
+const PASTEABLE = /^[\p{L}\p{M}\p{N}\p{Sc} ._:/@,+=#()[\]{}<>|&;*?~^'›-]+$/u;
 export function shellArg(id: string): string | null {
-  if (/[$`"\\!%\x00-\x1f\x7f]/.test(id)) return null;
-  const quoted = JSON.stringify(id);
-  return quoted === `"${id}"` ? quoted : null;
+  // `$` is a currency sign (\p{Sc}) too: every shell expands it.
+  return PASTEABLE.test(id) && !id.includes('$') ? `"${id}"` : null;
 }
 
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;

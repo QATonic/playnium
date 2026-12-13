@@ -1003,6 +1003,27 @@ test.describe.serial('checkout', () => {
     }
   });
 
+  test('a quarantined test whose beforeAll failure skipped the rest of its group still fails the run', async ({ baseURL }, testInfo) => {
+    test.setTimeout(300_000);
+    const spec = `
+import { test, expect } from '@playwright/test';
+test.describe('cart', () => {
+  test.beforeAll(() => { expect(0.1 + 0.2).toBe(0.3); });
+  test('known flaky: totals', () => {});
+  test('checks out', () => {});
+});
+`;
+    // Playwright reports the beforeAll failure on the group's first test; the second never runs.
+    const files = { '.playnium/quarantine.json': JSON.stringify({ '::nested.spec.ts::cart › known flaky: totals': { since: '2026-12-01T00:00:00.000Z', reason: 'r' } }) };
+    const { code, output, dir } = await nestedRun(testInfo, baseURL, spec, {}, { playniumReport: true, files });
+    try {
+      expect(code, output).toBe(1);
+      expect(qSummary(dir).totals).toMatchObject({ failed: 0, quarantined: 1, skipped: 1 });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test('quarantine: { gate: false } keeps Playwright\'s exit code and still splits the totals', async ({ baseURL }, testInfo) => {
     test.setTimeout(300_000);
     const { code, output, dir } = await nestedRun(testInfo, baseURL, QUARANTINE_SPEC, {}, { playniumReport: { quarantine: { gate: false } }, files: QUARANTINE_FILE });

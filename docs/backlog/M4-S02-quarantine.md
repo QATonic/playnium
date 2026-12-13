@@ -94,5 +94,20 @@ quarantine for tests with score ≥ 0.3 over ≥ 5 runs; it never auto-adds.
     `--window`; a test runs the built `dist/cli.js`; README wording on worker crashes and
     infra totals;
   - documented: no lock in the CLI.
+- **Second cold review** (of the fix commit): BLOCKs 1 and 3 are confirmed fixed. BLOCK 2 was
+  still open: PowerShell reads the curly quotes U+201C–U+201E as double quotes, and the
+  reviewer ran an injected command through one.
+  - `shellArg` is now an allowlist: letters, marks and digits of any script; currency signs
+    but `$`; spaces and `._:/@,+=#()[]{}<>|&;*?~^'›-`.
+  - It is unit-tested with curly quotes, C1 controls, and German and Japanese titles.
+  - `isTestId` now also refuses C1 controls.
+- **Also from the second review:**
+  - fixed: the README code fence; the temp file is created with `wx` (never through
+    something already at that path); the `.playnium` folder check runs only for
+    `add`/`remove`, after usage checks; the stale "merging planned" line;
+  - added: an eval for a `beforeAll` failure in a quarantined test (floor 94). With the
+    did-not-run check disabled, both did-not-run evals fail;
+  - documented: `afterAll` failures land on the group's last test;
+  - for the PR: `--window` is new CLI surface.
 - **PRD 04's open question** (config list or file) is answered by this story's scope (a file).
   PRD edits are left to the human: proposed in the PR description.

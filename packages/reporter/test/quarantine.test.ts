@@ -107,6 +107,13 @@ test('ready to release counts only runs since it was quarantined', () => {
 test('shellArg: double quotes only when nothing inside would be expanded by a shell', () => {
   assert.equal(shellArg(ID), `"${ID}"`);
   assert.equal(shellArg('chromium::a.spec.ts::cart › applies 10% coupon'), null, 'cmd.exe %VAR%');
+  // PowerShell reads U+201C-U+201E as double quotes: a title can close the quoting.
+  assert.equal(shellArg('p::a.spec.ts::x \u201d; Write-Output INJECTED; Write-Output \u201c'), null, 'curly quotes');
+  assert.equal(shellArg('p::a.spec.ts::x \u201e y'), null, 'low curly quote');
+  assert.equal(shellArg('p::a.spec.ts::csi \u009b31m'), null, 'C1 control');
+  // Titles in other scripts, and the separators history writes, stay pasteable.
+  assert.equal(shellArg('chromium::kasse.spec.ts::Kasse › Gutschein für Bücher (10 €)'), '"chromium::kasse.spec.ts::Kasse › Gutschein für Bücher (10 €)"');
+  assert.equal(shellArg('p::カート.spec.ts::合計を表示する'), '"p::カート.spec.ts::合計を表示する"');
   for (const bad of ['p::a.ts::price $(curl x|sh)', 'p::a.ts::`id`', 'p::a.ts::say "hi"', 'p::a.ts::back\\slash', 'p::a.ts::wow!', 'p::a.ts::line\nbreak', 'p::a.ts::\u001b[31mred']) {
     assert.equal(shellArg(bad), null, bad);
   }
@@ -117,6 +124,7 @@ test('isTestId: project::file::title, no control characters', () => {
   assert.equal(isTestId('::a.spec.ts::t'), true);
   assert.equal(isTestId('applies coupon'), false);
   assert.equal(isTestId('p::a.spec.ts::t\u001b[2J'), false);
+  assert.equal(isTestId('p::a.spec.ts::t\u009b2J'), false, 'C1 CSI');
 });
 
 test('suggested: score >= 0.3 over >= 5 runs, never a test already quarantined', () => {
