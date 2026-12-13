@@ -52,9 +52,30 @@ out. **`appIdle` waits for the app's own fetch/XHR to finish and the DOM to go q
 | `longLivedMs` | `15000` | a request open longer than this is a stream, not pending work |
 | `waitForDom` | `true` | also require DOM mutations to settle |
 
-Limits: only sees `fetch` and `XMLHttpRequest` issued by the page. `EventSource`,
-`WebSocket`, `<img>`/`<script>` loads, and service-worker fetches are not counted —
+Limits: only waits on `fetch` and `XMLHttpRequest` issued by the page. `EventSource`,
+`WebSocket`, `<img>`/`<script>` loads, and service-worker fetches are not waited on —
 by design, since those are the connections that break `networkidle`.
+
+**When it times out**, the error (still Playwright's `TimeoutError`) says what held the
+page open (M1-S08):
+
+```
+Timeout 500ms exceeded.
+
+[playnium] appIdle: what held the page open
+  pending fetch/XHR: none
+  open streams (not waited on): EventSource /events
+  long-lived requests, over 15000 ms (not waited on): none
+  DOM mutations in the last 10000 ms: 0 (quiet for 412 ms, needs 10000 ms)
+  ignored patterns: /api/heartbeat
+```
+
+The same picture is available as data with `idleDiagnostics(page, { quietMs? })`, a sibling
+of `pendingRequests(page)`: `{ pending, longLived, streams, mutations, quietForMs, ignore,
+longLivedMs }`, or `null` on a page without Playnium's instrumentation. Open
+`EventSource`/`WebSocket` connections are counted for this only (at most 100 remembered,
+held weakly); `mutations` reaches back about 30 s at most. `ignore` shows the patterns the
+last `appIdle()` call set on the page.
 
 `ignore` patterns reach the page with the `appIdle()` call and apply to requests already
 in flight as well, so a long-poll or stream the page opened during load is dropped at once;

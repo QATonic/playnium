@@ -6,6 +6,8 @@
  *   - a DOM mutation counter (for `safeClick` dead-click detection)
  *   - a navigation counter
  *   - a record of which nodes have click-type listeners, and `handled(el)` (for `safeClick`)
+ *   - open EventSource/WebSocket URLs and recent mutation counts, for `appIdle`'s timeout
+ *     message (counted only: appIdle never waits on streams)
  *
  * Kept as a plain string so it has no imports and survives bundling unchanged.
  *
@@ -40,6 +42,7 @@ export const PLAYNIUM_INIT_SCRIPT = String.raw`
   let mutations = 0;
   let navigations = 0;
   let ignore = [];              // compiled RegExps, set by the fixture
+  let ignoreSources = [];       // the same patterns as the user wrote them, for diagnostics
   let longLivedMs = 15000;      // requests older than this are treated as background
 
   // Query strings and fragments carry tokens and ids; the path is enough to tell the
@@ -138,6 +141,49 @@ export const PLAYNIUM_INIT_SCRIPT = String.raw`
     };
   }
 
+  // Recent mutations for diagnostics: (time, count) buckets of 50 ms, at most 600 of them, so
+  // "mutations in the last quietMs" costs one array push per busy 50 ms, never per record.
+  const mutationLog = [];
+  const logMutations = (n, t) => {
+    const last = mutationLog[mutationLog.length - 1];
+    if (last && t - last[0] < 50) { last[1] += n; return; }
+    mutationLog.push([t, n]);
+    if (mutationLog.length > 600) mutationLog.shift();
+  };
+
+  // Streams: EventSource and WebSocket are counted for diagnostics, never waited on. The
+  // constructors are Proxies (like fetch), so instanceof, statics and toString() read through.
+  // Instances are held weakly; at most 100 are remembered.
+  const streams = [];
+  const watchStream = (name) => {
+    const C = window[name];
+    if (typeof C !== 'function' || typeof Proxy !== 'function') return;
+    try {
+      window[name] = new Proxy(C, {
+        construct(target, args, newTarget) {
+          const s = Reflect.construct(target, args, newTarget);
+          try {
+            if (streams.length >= 100) streams.splice(0, streams.length - 99);
+            streams.push({ kind: name, url: strip(args[0] == null ? '' : args[0]), ref: typeof WeakRef === 'function' ? new WeakRef(s) : { deref: () => s } });
+          } catch {}
+          return s;
+        },
+      });
+    } catch {}
+  };
+  watchStream('EventSource');
+  watchStream('WebSocket');
+  // EventSource: CLOSED is 2. WebSocket: CLOSING is 2, CLOSED is 3.
+  const openStreams = () => {
+    const open = [];
+    for (let i = streams.length - 1; i >= 0; i--) {
+      const s = streams[i].ref.deref();
+      if (!s || typeof s.readyState !== 'number' || s.readyState >= 2) { streams.splice(i, 1); continue; }
+      open.unshift({ kind: streams[i].kind, url: streams[i].url });
+    }
+    return open;
+  };
+
   // DOM mutations — counted, not stored, so this stays cheap on large pages.
   const startObserver = () => {
     try {
@@ -152,6 +198,7 @@ export const PLAYNIUM_INIT_SCRIPT = String.raw`
         if (!n) return;
         mutations += n;
         lastActivity = performance.now();
+        logMutations(n, lastActivity);
       });
       mo.observe(document.documentElement, {
         subtree: true, childList: true, attributes: true, characterData: true,
@@ -211,11 +258,12 @@ export const PLAYNIUM_INIT_SCRIPT = String.raw`
   window.__playnium = Object.freeze({
     __v: ${PLAYNIUM_CONTRACT_VERSION},
     setIgnore(patterns) {
-      const compiled = [];
+      const compiled = [], sources = [];
       for (const src of Array.isArray(patterns) ? patterns : []) {
-        try { compiled.push(new RegExp(String(src))); } catch {}
+        try { compiled.push(new RegExp(String(src))); sources.push(String(src)); } catch {}
       }
       ignore = compiled;
+      ignoreSources = sources;
       // Patterns arrive with the first appIdle() call, after the page may already have
       // opened a long-poll or stream during load. Apply them to what is in flight too.
       for (const [id, v] of inflight) {
@@ -234,6 +282,22 @@ export const PLAYNIUM_INIT_SCRIPT = String.raw`
       return live;
     },
     quietFor() { return performance.now() - lastActivity; },
+    // What appIdle saw, for its timeout message (M1-S08): URLs without query strings only.
+    diagnostics(quietMs) {
+      const now = performance.now();
+      const window_ = typeof quietMs === 'number' && quietMs >= 0 ? quietMs : 250;
+      const pending = [], longLived = [];
+      for (const [, v] of inflight) {
+        if (ignored(v.url)) continue;
+        (now - v.startedAt < longLivedMs ? pending : longLived).push(v.url);
+      }
+      let recent = 0;
+      for (const [t, n] of mutationLog) if (now - t <= window_) recent += n;
+      return {
+        pending, longLived, streams: openStreams(), mutations: recent,
+        quietForMs: Math.round(now - lastActivity), ignore: ignoreSources.slice(), longLivedMs,
+      };
+    },
     counters() {
       return { mutations, navigations, href: location.href };
     },

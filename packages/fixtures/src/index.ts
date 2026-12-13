@@ -11,7 +11,7 @@ import { attachStrictModeExplanationFromPages } from './strictMode.js';
 import { resolvePlayniumOptions } from './options.js';
 
 export { PLAYNIUM_INIT_SCRIPT } from './initScript.js';
-export { appIdle, pendingRequests, APP_IDLE_DEFAULTS, type AppIdleOptions } from './appIdle.js';
+export { appIdle, pendingRequests, idleDiagnostics, APP_IDLE_DEFAULTS, type AppIdleOptions, type IdleDiagnostics } from './appIdle.js';
 export { gotoReady, GOTO_READY_DEFAULTS, type GotoReadyOptions } from './gotoReady.js';
 export { safeClick, SAFE_CLICK_DEFAULTS, type SafeClickOptions, type SafeClickResult } from './safeClick.js';
 export type { AuthOptions } from './auth.js';

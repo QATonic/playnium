@@ -164,8 +164,8 @@ test('busy-network: idleDiagnostics(page) returns the same picture as data (M1-S
   expect(d!.pending).toEqual([]);
   expect(d!.ignore).toEqual(['/api/heartbeat']);
   expect(typeof d!.mutations).toBe('number');
-  // A page without Playnium's instrumentation has nothing to report.
-  await page.goto('about:blank');
+  // A page that owns window.__playnium itself has no Playnium instrumentation to report on.
+  await page.goto('/foreign-global?clobber=1');
   expect(await idleDiagnostics(page)).toBeNull();
 });
 

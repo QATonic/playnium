@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import { errors, type Page } from '@playwright/test';
 
 /**
  * `appIdle` — wait until the *application's own* requests are done.
@@ -47,7 +47,21 @@ export async function appIdle(page: Page, options: AppIdleOptions = {}): Promise
     { ignore: opts.ignore, longLivedMs: opts.longLivedMs },
   );
 
-  await page.waitForFunction(
+  try {
+    await waitIdle(page, opts);
+  } catch (error) {
+    // A timeout says what held the page open (M1-S08). Playwright's own TimeoutError is
+    // kept (same class, same stack), only its message gains the diagnostics.
+    if (error instanceof errors.TimeoutError) {
+      const d = await idleDiagnostics(page, { quietMs: opts.quietMs }).catch(() => null);
+      if (d) appendToMessage(error, renderIdleDiagnostics(d, opts.quietMs));
+    }
+    throw error;
+  }
+}
+
+function waitIdle(page: Page, opts: Required<AppIdleOptions>): Promise<unknown> {
+  return page.waitForFunction(
     ({ quietMs, waitForDom }) => {
       const w = window as unknown as { __playnium?: { __v?: unknown; pending(): string[]; quietFor(): number } };
       const p = w.__playnium;
@@ -59,6 +73,55 @@ export async function appIdle(page: Page, options: AppIdleOptions = {}): Promise
     { quietMs: opts.quietMs, waitForDom: opts.waitForDom },
     { timeout: opts.timeout, polling: 50 },
   );
+}
+
+/** What `appIdle` sees on a page: the picture its timeout message describes. */
+export interface IdleDiagnostics {
+  /** fetch/XHR it waits on (no query strings). */
+  pending: string[];
+  /** fetch/XHR open longer than `longLivedMs`: treated as streams, not waited on. */
+  longLived: string[];
+  /** Open EventSource and WebSocket connections: counted, never waited on. */
+  streams: Array<{ kind: 'EventSource' | 'WebSocket'; url: string }>;
+  /** DOM mutations in the last `quietMs` (up to about 30 s back). */
+  mutations: number;
+  /** Time since the last request or mutation, in ms. */
+  quietForMs: number;
+  /** The ignore patterns in effect on the page (set by the last appIdle call). */
+  ignore: string[];
+  longLivedMs: number;
+}
+
+/**
+ * The same picture `appIdle` reports when it times out, as data; null on a page without
+ * Playnium's instrumentation (a page that owns `window.__playnium`, or one loaded before
+ * the init script). `quietMs` sets the window for `mutations`.
+ */
+export async function idleDiagnostics(page: Page, options: { quietMs?: number } = {}): Promise<IdleDiagnostics | null> {
+  return page.evaluate((quietMs) => {
+    const p = (window as unknown as { __playnium?: { __v?: unknown; diagnostics?: (q: number) => unknown } }).__playnium;
+    // A v1 object from an older init script has no diagnostics(): nothing to report.
+    return p && p.__v === 1 && typeof p.diagnostics === 'function' ? (p.diagnostics(quietMs) as IdleDiagnostics) : null;
+  }, options.quietMs ?? APP_IDLE_DEFAULTS.quietMs);
+}
+
+export function renderIdleDiagnostics(d: IdleDiagnostics, quietMs: number): string {
+  const list = (xs: string[]) => (xs.length ? xs.join(', ') : 'none');
+  return [
+    '[playnium] appIdle: what held the page open',
+    `  pending fetch/XHR: ${list(d.pending)}`,
+    `  open streams (not waited on): ${list(d.streams.map((s) => `${s.kind} ${s.url}`))}`,
+    `  long-lived requests, over ${d.longLivedMs} ms (not waited on): ${list(d.longLived)}`,
+    `  DOM mutations in the last ${quietMs} ms: ${d.mutations} (quiet for ${d.quietForMs} ms, needs ${quietMs} ms)`,
+    `  ignored patterns: ${list(d.ignore)}`,
+  ].join('\n');
+}
+
+function appendToMessage(error: Error, extra: string): void {
+  const head = `${error.name}: ${error.message}`;
+  error.message = `${error.message}\n\n${extra}`;
+  // The stack starts with the old message; keep the two in step so reporters show it once.
+  if (error.stack?.startsWith(head)) error.stack = `${error.name}: ${error.message}${error.stack.slice(head.length)}`;
 }
 
 /**

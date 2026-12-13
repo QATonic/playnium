@@ -132,7 +132,9 @@ adds, removes of listeners never added, and mismatched capture flags.
 
 1. No `eval`, `new Function`, `vm.runInContext` anywhere in `packages/*/src` after X-S01.
 2. No outbound network calls from any package.
-3. Nothing in the init script reads request headers, bodies, cookies, or storage.
+3. Nothing in the init script reads request headers, bodies, cookies, or storage. (M1-S08:
+   it also keeps EventSource/WebSocket URLs, cut at `?`/`#` like request URLs, to list open
+   streams in appIdle's timeout message; messages on those streams are never read.)
 4. Files written by Playnium: only under `.playnium/`, `playnium-report/`, or `testInfo.outputPath()`.
    One exception (M4-S05, pending human approval): the reporter appends its job summary to
    the file named by `GITHUB_STEP_SUMMARY`, which GitHub Actions creates and reads (rule 8);

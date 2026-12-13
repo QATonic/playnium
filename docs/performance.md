@@ -52,6 +52,10 @@ Paste the table into the PR when a story touches `initScript.ts`, `safeClick.ts`
 
 - `gotoReady`'s React detector scans up to 200 nodes once per navigation (~0.3 ms).
 - The strict-mode explainer re-resolves each candidate locator on failure only.
+- M1-S08: the init script wraps the `EventSource` and `WebSocket` constructors (a Proxy
+  `construct`, one array push per stream opened) and logs mutations in 50 ms buckets (one
+  array push per busy 50 ms, at most 600 kept). Nothing per request; the hot paths
+  (fetch/XHR wrappers, the MutationObserver callback) gain one comparison.
 - M1-S02 adds `request`/`response` listeners to contexts that start from a `playnium.auth`
   session: Playwright then delivers an event per request; only main-frame navigations do
   more (one `allHeaders()` read each). Contexts without `auth` are unchanged.
