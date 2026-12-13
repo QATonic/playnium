@@ -3,7 +3,7 @@ id: M1-S04
 title: authProvider — TOTP helper for 2FA logins
 module: 1
 epic: auth
-status: todo
+status: in-progress
 size: S
 agent: fixture-author
 blocked-by: [M1-S01]
