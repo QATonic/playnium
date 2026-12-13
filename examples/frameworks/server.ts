@@ -3,8 +3,11 @@
  * example from flaky-demo, which stays zero-dependency. Each page is rendered on the server
  * and hydrated by its framework once the test releases the gate (apps/gate.ts).
  */
+import './apps/angularServerMode.js'; // X-S09: before any Angular module
+import '@angular/compiler'; // JIT for the Angular page: before any other Angular module
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
 import { build } from 'esbuild';
 import { createElement } from 'react';
 import { renderToString as renderReact } from 'react-dom/server';
@@ -12,6 +15,10 @@ import { renderToString as renderVue } from 'vue/server-renderer';
 import { App } from './apps/react.js';
 import { createApp } from './apps/vue.js';
 import { AddButton, SuspenseApp } from './apps/reactSuspense.js';
+import { enableProdMode, mergeApplicationConfig } from '@angular/core';
+import { bootstrapApplication, provideClientHydration } from '@angular/platform-browser';
+import { provideServerRendering, renderApplication } from '@angular/platform-server';
+import { AddItemPage, AppShell, config as angularConfig } from './apps/angular.js';
 
 const PORT = Number(process.env.PORT ?? 4320);
 
@@ -20,7 +27,7 @@ async function bundle(entry: string): Promise<string> {
     entryPoints: [fileURLToPath(new URL(entry, import.meta.url))],
     bundle: true, write: false, format: 'esm', platform: 'browser', minify: true, target: 'es2022',
     define: {
-      'process.env.NODE_ENV': '"production"',
+      'process.env.NODE_ENV': '"production"', ngDevMode: 'false',
       __VUE_OPTIONS_API__: 'true', __VUE_PROD_DEVTOOLS__: 'false', __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'false',
     },
   });
@@ -30,7 +37,27 @@ const scripts = {
   '/react.js': await bundle('./apps/react.client.ts'),
   '/vue.js': await bundle('./apps/vue.client.ts'),
   '/react-suspense.js': await bundle('./apps/reactSuspense.client.ts'),
+  '/angular.js': await bundle('./apps/angular.client.ts'),
 };
+
+// X-S09: platform-server renders the route with hydration annotations (ngh); the page
+// bootstraps with provideClientHydration().
+enableProdMode(); // as a production server runs; the page bundle defines ngDevMode=false
+const angularServerConfig = mergeApplicationConfig(angularConfig(() => Promise.resolve(AddItemPage)), { providers: [provideClientHydration(), provideServerRendering()] });
+// The Angular CLI inlines the early event contract into index.html when hydration's event
+// replay is on (the default): it records clicks made before hydration and replays them after.
+const eventContract = readFileSync(fileURLToPath(new URL(import.meta.resolve('@angular/core/event-dispatch-contract.min.js'))), 'utf8');
+const renderAngular = (contract: boolean) => renderApplication(
+  (context) => bootstrapApplication(AppShell, angularServerConfig, context),
+  {
+    url: '/angular',
+    // At the start of <body>, as the CLI puts it: the record call it gets uses document.body.
+    document: '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Angular SSR</title>' +
+      '<script type="module" src="/angular.js"></script></head><body>' +
+      (contract ? `<script type="text/javascript" id="ng-event-dispatch-contract">${eventContract}</script>` : '') +
+      '<app-root></app-root></body></html>',
+  },
+);
 
 const page = (title: string, mount: string, markup: string, script: string) => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>${title}</title>
@@ -59,8 +86,10 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     case '/vue': return send(200, 'text/html', page('Vue SSR', 'app', await renderVue(createApp()), '/vue.js'));
     // X-S08: the root hydrates at once, the button's Suspense boundary waits for /chunk.js.
     case '/react-suspense': return send(200, 'text/html', page('React SSR with Suspense', 'root', renderReact(createElement(SuspenseApp, { Button: AddButton })), '/react-suspense.js'));
+    case '/angular': return send(200, 'text/html', await renderAngular(url.searchParams.get('contract') !== '0'));
     case '/react.js':
     case '/vue.js':
+    case '/angular.js':
     case '/react-suspense.js': return send(200, 'text/javascript', scripts[url.pathname]);
     // The lazy boundary's chunk: held like /api/gate until /api/release (no key: at once).
     case '/chunk.js':

@@ -1,14 +1,17 @@
 # @playnium/example-frameworks
 
-Real server-rendered React and Vue pages for `gotoReady`'s framework detectors (X-S06). A
-separate example from `examples/flaky-demo`, which stays zero-dependency: this one depends
-on `react`, `react-dom` and `vue`, and bundles each client with `esbuild` when the server starts.
+Real server-rendered React, Vue and Angular pages for `gotoReady`'s framework detectors
+(X-S06, X-S08, X-S09). A separate example from `examples/flaky-demo`, which stays
+zero-dependency: this one depends on `react`, `react-dom`, `vue` and Angular 22
+(`@angular/core`, `common`, `compiler`, `platform-browser`, `platform-server`, `router`,
+`rxjs`), and bundles each client with `esbuild` when the server starts.
 
 | page | rendered with | hydrated with | fingerprint `gotoReady` sees |
 |---|---|---|---|
 | `/react` | `react-dom/server` `renderToString` | `hydrateRoot` | `__reactContainer$…` on `#root` |
 | `/vue` | `vue/server-renderer` `renderToString` | `createSSRApp(...).mount` | `__vue_app__` on `#app` |
 | `/react-suspense` | `react-dom/server` `renderToString` | `hydrateRoot` at once; the button in a `<Suspense>` + `lazy()` boundary | `__reactContainer$…` on `#root`, then `__reactFiber$…` on the boundary's elements |
+| `/angular` | `@angular/platform-server` `renderApplication` with `provideClientHydration()` | `bootstrapApplication` at once; the button in a lazy `loadComponent` route | `ng-version` + `__ngContext__` on `<app-root>`, `ngh` on the routed page until it hydrates |
 
 Every page renders an enabled "Add item" button that appends to `#items` once hydrated.
 
@@ -42,5 +45,22 @@ early. `/react-suspense` does (X-S08): `hydrateRoot` runs before `load`, so the 
   never released and `hydrationTimeout: 1000`, it falls back with the fingerprint
   `dehydrated Suspense boundary` instead of answering `hydrated:react` (the answer before X-S08).
 
+**`/angular`** (X-S09): Angular 22, standalone and zoneless, compiled JIT (`@angular/compiler`
+in both bundles, decorators called as functions), so no Angular build step. The server sets
+`ngServerMode` and runs `enableProdMode()` as a CLI-built server would; the page bundle
+defines `ngDevMode=false`. The route's chunk is `/chunk.js?key=…`, held like `/react-suspense`'s.
+By default the page inlines the CLI's early event contract at the start of `<body>`, so
+hydration replays early clicks; `?contract=0` leaves it out.
+
+- naive (`contract=0`): the click before the release is lost.
+- `playnium` (`contract=0`): `gotoReady` waits until the routed page has no `ngh`, returns
+  `hydrated:angular`, and the next click works; with the chunk never released and
+  `hydrationTimeout: 1000` it falls back with the fingerprint `ngh` (a root-only check would
+  answer `hydrated:angular`).
+- Scenario check (default, event replay on): the early click is replayed after the release.
+- Zoneless Angular renders after the click's task, so these cases count `#items li` with a
+  short auto-wait; a click that reached no handler never renders.
+
 Not covered: Next.js and Nuxt builds (their payload fingerprints are unit-tested and covered
-by flaky-demo's `/fingerprint`), Svelte and Angular (M1-S09).
+by flaky-demo's `/fingerprint`), Svelte (no detector, M1-S09), Angular's `@defer` blocks with
+incremental hydration triggers, zone.js-based Angular apps, and an AOT (CLI) build.

@@ -4,8 +4,8 @@
 // The same contract as examples/flaky-demo/scripts/check-eval.mjs.
 import { existsSync, readFileSync } from 'node:fs';
 
-const MIN_PASSED = 10;
-const MIN_REASON_CHECKS = 3; // one per naive case; raise it when you add one
+const MIN_PASSED = 15;
+const MIN_REASON_CHECKS = 4; // one per naive case; raise it when you add one
 
 let REPEAT = 1;
 for (const arg of process.argv.slice(2)) {

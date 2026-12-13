@@ -162,7 +162,12 @@ clicks inside an `@defer` block that hydrates later are Angular's event replay's
 not the detector's; an `ngh` that never goes (an Angular fragment no app hydrates) holds
 `gotoReady` until `hydrationTimeout`, then it falls back and annotates; client-only routes
 that load after bootstrap leave no `ngh` to wait on (Playwright's auto-waiting covers their
-elements). Checked against static pages only; a real Angular app eval is X-S09. The React heuristic scans the first 200 nodes
+elements). Checked against real Angular 22 SSR (X-S09, `examples/frameworks` `/angular`): the
+root has `__ngContext__` at once, a lazy `loadComponent` route keeps its `ngh` until its chunk
+arrives, and `gotoReady` waits for it. With the Angular CLI's early event contract (inlined
+whenever hydration replays events, the default), a click made before the route hydrates is
+recorded and replayed once it hydrates: not lost, only late. Without it (a server that does
+not inline the contract), the click is lost, as on React and Vue. The React heuristic scans the first 200 nodes
 under the root; a page whose hydrated subtree starts deeper will fall back to `appIdle`.
 A client-rendered app (no SSR) leaves no fingerprint until it mounts. With the default
 `waitUntil: 'load'` an app mounted by its entry module has mounted by then. One that mounts
