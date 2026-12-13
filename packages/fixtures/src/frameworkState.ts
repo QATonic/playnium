@@ -11,7 +11,8 @@
  *
  * A framework counts as present only on a fingerprint it leaves (M1-S13): React keys on a DOM
  * node, Next's `__NEXT_DATA__` / `self.__next_f`, Vue's `__vue_app__`, Nuxt's `__NUXT__` /
- * `__NUXT_DATA__` / delay-hydration promise, Angular's `ng-version` (+ `ngh` while hydrating). Element ids (`#root`, `#app`, `#__next`,
+ * `__NUXT_DATA__` / delay-hydration promise, Angular's `ng-version` (+ `ngh` while hydrating), and a React
+ * Suspense boundary still dehydrated under a hydrated root (X-S08). Element ids (`#root`, `#app`, `#__next`,
  * `#__nuxt`) are only where to look: Vite, Svelte, Preact, Solid and hand-written pages use
  * them too, and reading them as "React/Vue present" made gotoReady wait out
  * `hydrationTimeout` on every navigation of such a page.
@@ -100,21 +101,52 @@ function frameworkState(d, w) {
   //    Next page: #__next and its subtree, or the document itself (the App Router hydrates
   //    <html>), never other body children.
   var REACT = ['__reactFiber$', '__reactContainer$'];
+  //    The root's keys come before its Suspense boundaries hydrate (X-S08): hydrateRoot marks
+  //    the container at once, and a boundary whose lazy chunk or data has not arrived stays
+  //    server HTML, where React drops a click instead of replaying it. React's SSR brackets
+  //    each boundary with <!--$--> … <!--/$--> (<!--$?--> streaming, <!--$!--> client render);
+  //    the markers keep their fiber key, but an element between them has none until its
+  //    boundary hydrates. So the root is ready only when no element in a boundary under it
+  //    lacks __reactFiber$. Text nodes never carry keys, so a text-only boundary cannot be
+  //    told apart and does not hold the page. Comments only, through a tree walker: cheap on
+  //    every poll. The first 500 comments under the root.
+  var reactReady = function (scope) {
+    var walker = null;
+    try { walker = scope && typeof d.createTreeWalker === 'function' ? d.createTreeWalker(scope, 128) : null; } catch (e) { walker = null; }
+    if (!walker || typeof walker.nextNode !== 'function') return { status: 'ready', detector: 'react' };
+    var isStart = function (data) { return typeof data === 'string' && data.charAt(0) === '$'; };
+    for (var seen = 0; seen < 500; seen++) {
+      var c = walker.nextNode();
+      if (!c) break;
+      if (!isStart(c.data)) continue;
+      var depth = 0;
+      for (var sib = c.nextSibling, steps = 0; sib && steps < 500; sib = sib.nextSibling, steps++) {
+        if (sib.nodeType === 8) {
+          if (sib.data === '/$') { if (depth === 0) break; depth--; } else if (isStart(sib.data)) depth++;
+          continue;
+        }
+        if (sib.nodeType === 1 && !hasKey(sib, ['__reactFiber$'])) {
+          return { status: 'waiting', detector: 'react', fingerprint: 'dehydrated Suspense boundary' };
+        }
+      }
+    }
+    return { status: 'ready', detector: 'react' };
+  };
   if (!nuxtFp) {
-    if (hasKey(d, ['__reactContainer$'])) return { status: 'ready', detector: 'react' };
+    if (hasKey(d, ['__reactContainer$'])) return reactReady(d.documentElement);
     var reactRoots = roots;
     if (nextFp) {
       reactRoots = [];
       var nextRoot = d.getElementById('__next');
       if (nextRoot) reactRoots.push(nextRoot);
-      if (d.documentElement && hasKey(d.documentElement, REACT)) return { status: 'ready', detector: 'react' };
-      if (d.body && hasKey(d.body, REACT)) return { status: 'ready', detector: 'react' };
+      if (d.documentElement && hasKey(d.documentElement, REACT)) return reactReady(d.documentElement);
+      if (d.body && hasKey(d.body, REACT)) return reactReady(d.body);
     }
     for (var r = 0; r < reactRoots.length; r++) {
-      if (hasKey(reactRoots[r], REACT)) return { status: 'ready', detector: 'react' };
+      if (hasKey(reactRoots[r], REACT)) return reactReady(reactRoots[r]);
       var all = typeof reactRoots[r].querySelectorAll === 'function' ? reactRoots[r].querySelectorAll('*') : [];
       for (var n = 0; n < all.length && n < 200; n++) {
-        if (hasKey(all[n], REACT)) return { status: 'ready', detector: 'react' };
+        if (hasKey(all[n], REACT)) return reactReady(reactRoots[r]);
       }
     }
   }

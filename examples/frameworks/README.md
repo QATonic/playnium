@@ -8,6 +8,7 @@ on `react`, `react-dom` and `vue`, and bundles each client with `esbuild` when t
 |---|---|---|---|
 | `/react` | `react-dom/server` `renderToString` | `hydrateRoot` | `__reactContainer$…` on `#root` |
 | `/vue` | `vue/server-renderer` `renderToString` | `createSSRApp(...).mount` | `__vue_app__` on `#app` |
+| `/react-suspense` | `react-dom/server` `renderToString` | `hydrateRoot` at once; the button in a `<Suspense>` + `lazy()` boundary | `__reactContainer$…` on `#root`, then `__reactFiber$…` on the boundary's elements |
 
 Both pages render an enabled "Add item" button that appends to `#items` once hydrated.
 
@@ -29,9 +30,16 @@ JSON report (no unexpected outcome, floors, declared failure reasons). `pnpm eva
 runs it at `--repeat-each=3 --workers=8`. Port 4320.
 
 What this proves: the detectors recognise real React 19 and Vue 3.5 roots, and the click
-after `gotoReady` works. Not what it might seem to: `gotoReady` reaches the detector through
-`appIdle` (the gate runs before `hydrateRoot`), so whether `__reactContainer$` is set too
-early is not tested here; selective hydration (`<Suspense>`) is X-S08.
+after `gotoReady` works. On `/react` and `/vue`, `gotoReady` reaches the detector through
+`appIdle` (the gate runs before hydration), so they do not test whether a detector fires
+early. `/react-suspense` does (X-S08): `hydrateRoot` runs before `load`, so the root's
+`__reactContainer$` key is there at the first look, while the button's boundary waits for
+`/chunk.js?key=…`, a real module request the server holds until the release.
+
+- naive: the click before the release is lost; React 19 does not replay it.
+- `playnium`: `gotoReady` waits for the boundary and the first click works; with the chunk
+  never released and `hydrationTimeout: 1000`, it falls back with the fingerprint
+  `dehydrated Suspense boundary` instead of answering `hydrated:react` (the answer before X-S08).
 
 Not covered: Next.js and Nuxt builds (their payload fingerprints are unit-tested and covered
 by flaky-demo's `/fingerprint`), Svelte and Angular (M1-S09).
