@@ -54,6 +54,10 @@ M4-S06 ships.**
 page's own navigation requests in Node (`request.allHeaders()`, never in the page) to check
 that the request carried the session; values are compared, never logged. Annotations hold method and
 path only. The renewed session stays in memory, like the first one: nothing is written.
+Roles (M1-S03): at the end of a test Playnium reads the context's cookies in Node
+(`context.cookies()`) and compares them with the role's session to see whether the test
+signed out; values are compared, never logged or attached. Each role's session is held in
+memory per worker, like the single one.
 
 **T-5 Auth session at rest.** `authProvider` (M1-S01) holds a `storageState` with live
 session cookies.

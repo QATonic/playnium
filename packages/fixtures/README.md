@@ -275,6 +275,8 @@ test('dashboard', async ({ page }) => {
 | `auth.login` | none (auth is off) | `({ request }) => Promise<StorageState \| void>`. `request` is a fresh API request context bound to your `baseURL` that throws on a 4xx/5xx response. The cookies it holds when `login` returns become the session. Return a storage state yourself to use that instead. |
 | `auth.expiry.statuses` | `[401, 403]` | Statuses of a page navigation that mean the session has expired. `[]` turns status detection off. |
 | `auth.expiry.loginUrlPattern` | none | A navigation redirected to a URL matching this pattern (the full URL) means the session has expired. |
+| `auth.roles` | none | Named roles, `{ [name]: { login, expiry? } }`, each signed in once per worker (see [Several roles](#several-roles-authroles-and-authas)). `auth.login` is the role `"default"`. |
+| `auth.role` | `"default"` if `auth.login` is set, else none | The role the test signs in as. None: the test starts signed out. |
 
 How it behaves:
 
@@ -347,11 +349,10 @@ Limits:
   (`/reset/<token>`); they appear in annotations and in the second-expiry error.
 - Only cookies are put back into the live context; a session in `localStorage` (a storage
   state you return) applies from the next test.
-- Only for contexts that start from the worker's session (Playwright's `context`, and
-  pages from it). A context you create yourself is not watched.
-- One role. Suites that need an admin and a customer in the same run are not covered yet
-  (planned).
-- The first test of a worker triggers `login` even if that test never opens a page.
+- Only for contexts that start from the worker's session (Playwright's `context` and
+  pages from it, and `authAs` pages). A context you create yourself is not watched.
+- The first test of a worker that uses a role triggers that role's `login`, even if the
+  test never opens a page.
 - `login` runs inside that first test, so its time counts against that test's timeout. A
   login slower than your test timeout fails the test, and the new worker Playwright starts
   will log in again.
@@ -367,6 +368,83 @@ Limits:
 - `test.use({ playnium: { auth } })` in a test file replaces the whole `playnium` object
   from your config (Playwright does not merge option objects), so repeat your other
   `playnium` settings there or keep `auth` in the config.
+
+#### Several roles: `auth.roles` and `authAs`
+
+Give each role its own login. A test signs in as `auth.role`; `authAs(role)` opens a second
+role beside it in the same test (M1-S03).
+
+```ts
+// playwright.config.ts
+const signIn = (user: string) => async ({ request }) => {
+  await request.post('/api/login', { data: { user, password: process.env.E2E_PASSWORD } });
+};
+
+export default defineConfig<{ playnium: PlayniumOptions }>({
+  use: {
+    playnium: {
+      auth: {
+        roles: { admin: { login: signIn('e2e-admin') }, user: { login: signIn('e2e-user') } },
+        role: 'user', // the suite's default
+      },
+    },
+  },
+});
+```
+
+```ts
+test('a user sees no admin panel', async ({ page }) => {
+  await page.goto('/dashboard'); // signed in as user
+});
+
+test.describe('admin area', () => {
+  test.use({ playnium: { auth: { role: 'admin' } } }); // merged over the config (M1-S14)
+  test('sees the admin panel', async ({ page }) => { await page.goto('/dashboard'); });
+});
+
+test('an admin approves what a user submitted', async ({ page, authAs }) => {
+  const admin = await authAs('admin'); // a Page in its own signed-in context
+  await page.goto('/requests/new');    // the test's own role: user
+  await admin.goto('/approvals');
+});
+```
+
+| role matrix | `page` | `authAs('admin')` | `authAs('user')` |
+|---|---|---|---|
+| `role: 'user'` | user | admin, own context | user, own context |
+| `role: 'admin'` | admin | admin, own context | user, own context |
+| no `role`, no `login` | signed out | admin | user |
+
+- Each role is signed in once per worker, the first time a test needs it, and has its own
+  `expiry` handling (`roles.admin.expiry`). Its failures name it:
+  `login for role "admin" failed: …`.
+- An unknown role fails the test during setup (or the `authAs` call) with
+  `[playnium] auth: unknown role "admn"; known roles: admin, user`.
+- `auth.login` is shorthand for a role named `"default"`; it can sit beside `roles`, but not
+  together with a `roles.default`.
+- **Signing out is per test.** When a test ends and its context no longer holds the role's
+  session cookies (the test signed out, and the app cleared the cookie), Playnium forgets
+  that role's session: the role's next test signs in again, other roles keep theirs. A
+  `playnium:auth` annotation says so. A sign-out in an `authAs` page counts the same way.
+- `authAs` pages get the test's context options (Playwright applies `use` options such as
+  `viewport` and `locale` to every context a test creates), the role's session, and
+  Playnium's instrumentation. Playnium closes them after the test; `page.context()` gives
+  you the context.
+
+Limits:
+
+- Roles share one browser per worker: their contexts are isolated (cookies, storage), the
+  browser process is not.
+- A sign-out the server records but that leaves the cookie in place is not seen at the end
+  of the test; the role's next test then meets a dead session, which the expiry handling
+  above catches on its first 401 (or `loginUrlPattern` redirect) navigation, at the cost of
+  that test's first response.
+- An app that sets a new session cookie value during a test (rotation) makes Playnium
+  forget the session at the end of it: one extra login for that role's next test.
+- A role chosen in a nested `describe` replaces the `playnium` value of the `describe`
+  around it (only the project's value is merged in, see the merge rule below): set the
+  roles in the config, or repeat them.
+- The strict-mode explainer looks at the test's own context only, not at `authAs` pages.
 
 #### Two-factor accounts: `totp(secret, options?)`
 

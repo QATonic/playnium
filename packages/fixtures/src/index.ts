@@ -3,7 +3,10 @@ import { PLAYNIUM_INIT_SCRIPT } from './initScript.js';
 import { appIdle, pendingRequests, type AppIdleOptions } from './appIdle.js';
 import { gotoReady, type GotoReadyOptions } from './gotoReady.js';
 import { safeClick, type SafeClickOptions, type SafeClickResult } from './safeClick.js';
-import { DEFAULT_ROLE, isWorkerSession, renewWorkerSession, workerSession, type AuthOptions, type WorkerSessionArgs } from './auth.js';
+import {
+  currentWorkerSession, forgetWorkerSession, isWorkerSession, renewWorkerSession, requireRole, selectedRole, stillSignedIn, workerSession,
+  type AuthOptions, type WorkerSessionArgs,
+} from './auth.js';
 import { watchSessionExpiry } from './authExpiry.js';
 import { createIsolation, runId, type Isolation, type IsolationOptions } from './isolation.js';
 import { dirname, join } from 'node:path';
@@ -14,7 +17,7 @@ export { PLAYNIUM_INIT_SCRIPT } from './initScript.js';
 export { appIdle, pendingRequests, idleDiagnostics, APP_IDLE_DEFAULTS, type AppIdleOptions, type IdleDiagnostics } from './appIdle.js';
 export { gotoReady, GOTO_READY_DEFAULTS, type GotoReadyOptions } from './gotoReady.js';
 export { safeClick, SAFE_CLICK_DEFAULTS, type SafeClickOptions, type SafeClickResult } from './safeClick.js';
-export type { AuthOptions } from './auth.js';
+export type { AuthOptions, AuthRole } from './auth.js';
 export { totp, type TotpOptions } from './totp.js';
 export type { Isolation, IsolationOptions } from './isolation.js';
 export { explainStrictModeError, renderStrictReport, attachStrictModeExplanation, type StrictCandidate } from './strictMode.js';
@@ -27,7 +30,7 @@ export interface PlayniumOptions {
   appIdle?: AppIdleOptions;
   gotoReady?: GotoReadyOptions;
   safeClick?: SafeClickOptions;
-  /** Sign in once per worker through your login API and reuse the session in every test. */
+  /** Sign in once per worker and role through your login API and reuse the session in every test. */
   auth?: AuthOptions;
   /** Attach a strict-mode explanation on failure. Default true. */
   explainStrictMode?: boolean;
@@ -60,6 +63,11 @@ export interface PlayniumFixtures {
   gotoReady: (url: string, options?: GotoReadyOptions) => Promise<string>;
   /** Wait until something can handle the click, click once, and report what happened. Never re-clicks. */
   safeClick: (locator: Locator, options?: SafeClickOptions) => Promise<SafeClickResult>;
+  /**
+   * A page in a new context signed in as `role` (one of `playnium.auth.roles`), beside the
+   * test's own page. Playnium closes it after the test (M1-S03).
+   */
+  authAs: (role: string) => Promise<Page>;
 }
 
 /**
@@ -106,10 +114,12 @@ export const test = base.extend<PlayniumFixtures, PlayniumWorkerFixtures>({
   // Playwright's documented way to hand a signed-in state to the built-in `context`:
   // override the `storageState` option. A `storageState` set in the config is replaced
   // while `playnium.auth` is set; one set with `test.use()` in a file still wins.
+  // The test's role (M1-S03) picks the session; no role means the test starts signed out.
   storageState: async ({ storageState, playnium: raw, playwright, baseURL, ignoreHTTPSErrors }, use, testInfo) => {
     const playnium = resolvePlayniumOptions(raw, testInfo);
-    if (!playnium.auth?.login) { await use(storageState); return; }
-    await use(await workerSession(sessionArgs(playnium.auth, playwright, baseURL, ignoreHTTPSErrors, testInfo)));
+    const role = selectedRole(playnium.auth); // throws on an unknown role, naming the known ones
+    if (!role) { await use(storageState); return; }
+    await use(await workerSession(sessionArgs(playnium.auth!, role, playwright, baseURL, ignoreHTTPSErrors, testInfo)));
   },
 
   // Instrumentation and the explainer hang off the built-in `context`, not an auto fixture,
@@ -123,14 +133,19 @@ export const test = base.extend<PlayniumFixtures, PlayniumWorkerFixtures>({
     // Re-login on expiry (M1-S02) only for a context that starts from a Playnium session. A
     // test that set its own storageState with test.use() keeps it untouched, and no login runs.
     let expiry: ReturnType<typeof watchSessionExpiry> | undefined;
-    if (playnium.auth?.login && isWorkerSession(storageState)) {
-      const args = sessionArgs(playnium.auth, playwright, baseURL, ignoreHTTPSErrors, testInfo);
+    let args: WorkerSessionArgs | undefined;
+    const role = isWorkerSession(storageState) ? selectedRole(playnium.auth) : undefined;
+    if (role) {
+      args = sessionArgs(playnium.auth!, role, playwright, baseURL, ignoreHTTPSErrors, testInfo);
+      const renewArgs = args;
       expiry = watchSessionExpiry(context, {
-        session: storageState, renew: () => renewWorkerSession(args), expiry: playnium.auth.expiry, role: DEFAULT_ROLE, testInfo,
+        session: storageState as Parameters<typeof watchSessionExpiry>[1]['session'],
+        renew: () => renewWorkerSession(renewArgs), expiry: requireRole(playnium.auth, role).expiry, role, testInfo,
       });
     }
     await use(context);
     const failure = await expiry?.stop();
+    if (args) await forgetIfSignedOut(context, args, testInfo);
     if (playnium.explainStrictMode !== false) await attachStrictModeExplanationFromPages(context.pages(), testInfo);
     if (failure) throw failure;
   },
@@ -173,16 +188,59 @@ export const test = base.extend<PlayniumFixtures, PlayniumWorkerFixtures>({
     const playnium = resolvePlayniumOptions(raw, testInfo);
     await use((locator, options) => safeClick(locator, { ...playnium.safeClick, ...options }));
   },
+
+  // A second role in the same test (M1-S03). Nothing is created until it is called, so a test
+  // that asks for it but never calls it costs nothing; one that does not ask launches nothing.
+  authAs: async ({ browser, playnium: raw, playwright, baseURL, ignoreHTTPSErrors }, use, testInfo) => {
+    const playnium = resolvePlayniumOptions(raw, testInfo);
+    const opened: Array<{ context: BrowserContext; args: WorkerSessionArgs; stop: () => Promise<Error | undefined> }> = [];
+    await use(async (role) => {
+      const { expiry } = requireRole(playnium.auth, role);
+      const args = sessionArgs(playnium.auth!, role, playwright, baseURL, ignoreHTTPSErrors, testInfo);
+      const session = await workerSession(args);
+      const context = await browser.newContext({ baseURL, ignoreHTTPSErrors, storageState: session });
+      await context.addInitScript(PLAYNIUM_INIT_SCRIPT);
+      ours.add(context);
+      const watch = watchSessionExpiry(context, { session, renew: () => renewWorkerSession(args), expiry, role, testInfo });
+      opened.push({ context, args, stop: () => watch.stop() });
+      return context.newPage();
+    });
+    let failure: Error | undefined;
+    for (const { context, args, stop } of opened) {
+      failure ??= await stop();
+      await forgetIfSignedOut(context, args, testInfo);
+      await context.close();
+    }
+    if (failure) throw failure;
+  },
 });
 
 export { expect } from '@playwright/test';
 
 function sessionArgs(
-  auth: AuthOptions, playwright: { request: WorkerSessionArgs['request'] }, baseURL: string | undefined,
+  auth: AuthOptions, role: string, playwright: { request: WorkerSessionArgs['request'] }, baseURL: string | undefined,
   ignoreHTTPSErrors: boolean | undefined, testInfo: { config: { configFile?: string; rootDir: string } },
 ): WorkerSessionArgs {
   const { configFile, rootDir } = testInfo.config;
-  return { auth, request: playwright.request, dir: join(configFile ? dirname(configFile) : rootDir, '.playnium', 'auth'), baseURL, ignoreHTTPSErrors };
+  return { auth, role, request: playwright.request, dir: join(configFile ? dirname(configFile) : rootDir, '.playnium', 'auth'), baseURL, ignoreHTTPSErrors };
+}
+
+/**
+ * A test that signed out (M1-S03) leaves the role's session dead on the server. If the
+ * context no longer holds the role's session cookies, forget that session so the role's next
+ * test signs in again; other roles keep theirs. The cookies are compared, never logged.
+ */
+async function forgetIfSignedOut(context: BrowserContext, args: WorkerSessionArgs, testInfo: { annotations: { type: string; description?: string }[] }): Promise<void> {
+  const session = await currentWorkerSession(args);
+  if (!session) return;
+  const cookies = await context.cookies().catch(() => undefined); // a context closed by the test
+  if (!cookies || stillSignedIn(session, cookies)) return;
+  if (forgetWorkerSession(args, session)) {
+    testInfo.annotations.push({
+      type: 'playnium:auth',
+      description: `the session cookies of role "${args.role}" changed in this test (signed out or replaced); the role's next test signs in again`,
+    });
+  }
 }
 
 /** Install Playnium instrumentation on a page you manage yourself (no fixture). */

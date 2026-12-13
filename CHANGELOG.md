@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### @playnium/fixtures 0.1.0
+- Roles: `playnium.auth.roles` gives each role its own login and session, `auth.role` picks the test's role, and the `authAs(role)` fixture opens a second role in the same test. A test that signs out costs only that role's next test one login (M1-S03).
 - `appIdle` timeouts say what held the page open: pending fetch/XHR, open EventSource/WebSocket streams, long-lived requests, recent DOM mutations and the ignore patterns in effect, added to Playwright's own `TimeoutError`. `idleDiagnostics(page)` returns the same picture as data (M1-S08).
 - `totp(secret, { digits, period, algorithm })`: RFC 6238 one-time codes for two-factor logins in `playnium.auth.login`, on `node:crypto` with no dependency; checked against the RFC's test vectors (M1-S04).
 - `playnium.auth` signs in again once when a page navigation shows the session has expired (`auth.expiry`: statuses, default `[401, 403]`, and an optional `loginUrlPattern`), puts the new cookies into the live context and repeats the navigation. A second expiry in the same test fails it with a clear message (M1-S02).
