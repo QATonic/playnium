@@ -3,7 +3,7 @@ id: X-S08
 title: React detector during selective hydration — a dehydrated Suspense boundary
 module: X
 epic: quality
-status: review
+status: done
 size: M
 agent: fixture-author
 blocked-by: [X-S06]
