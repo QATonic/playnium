@@ -77,7 +77,7 @@ function render(args: GithubSummaryArgs, flaky: FlakeScore[], clusterRows: numbe
   const t = latest.totals;
   const lines: string[] = ['### Playnium', ''];
 
-  lines.push(`**${t.passed} passed · ${t.failed} failed · ${t.flaky} flaky · ${t.skipped} skipped** · ${flaky.length} flaky in history`, '');
+  lines.push(`**${t.passed} passed · ${t.failed} failed · ${t.flaky} flaky · ${t.skipped} skipped${t.quarantined ? ` · ${t.quarantined} quarantined` : ''}** · ${flaky.length} flaky in history`, '');
   const where = [
     latest.git?.branch ? code(clip(latest.git.branch, 40)) : '',
     latest.git?.sha ? `${latest.git?.branch ? '@ ' : ''}${code(latest.git.sha.slice(0, 8))}` : '',

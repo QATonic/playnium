@@ -2,6 +2,26 @@ import { posix } from 'node:path';
 import type { AttachmentRef, FailureCluster, FlakeScore, RunRecord, TestRecord } from './types.js';
 import { signatureTarget } from './signature.js';
 import { attachmentHref, esc, isTrace, shellSafePath } from './attachments.js';
+import { RELEASE_AFTER_RUNS, SUGGEST_MIN_RUNS, SUGGEST_MIN_SCORE, type QuarantineReport } from './quarantine.js';
+
+// M4-S02: shown when the file has entries or the history suggests some. The add command is
+// quoted for a POSIX shell or PowerShell; an id with a double quote in it is left for a human.
+const addCommand = (id: string) => (id.includes('"') ? '' : `<code>pnpm exec playnium quarantine add ${esc(JSON.stringify(id))} --reason "…"</code>`);
+function quarantineSection(q: QuarantineReport | undefined): string {
+  if (!q || (q.entries.length === 0 && q.unknown.length === 0 && q.suggested.length === 0)) return '';
+  const day = (iso: string) => esc(iso.slice(0, 10));
+  const entries = q.entries.length === 0 ? '<p class="muted">No tests are quarantined.</p>' : `<table><tr><th>test</th><th>since · owner</th><th>reason</th><th>last ${RELEASE_AFTER_RUNS}</th></tr>${q.entries
+    .map((e) => `<tr><td>${esc(e.title)}${e.ready ? ' <b class="ok">ready to release</b>' : ''}<br><span class="muted">${esc(e.file)} · ${esc(e.project)}${e.thisRun === 'unexpected' ? ' · <span class="warn">failed this run</span>' : e.thisRun === null ? ' · not run this run' : ''}</span></td><td>${day(e.since)}${e.owner ? `<br><span class="muted">${esc(e.owner)}</span>` : ''}</td><td>${esc(e.reason)}</td><td class="trend">${e.trend}</td></tr>`)
+    .join('')}</table>`;
+  const unknown = q.unknown.length === 0 ? '' : `<p class="muted">Not in recent history (renamed or deleted?): ${q.unknown.map((id) => `<code>${esc(id)}</code>`).join(', ')}</p>`;
+  const suggested = q.suggested.length === 0 ? '' : `<h3>Suggested for quarantine</h3><p class="muted">Flake score at least ${Math.round(SUGGEST_MIN_SCORE * 100)}% over at least ${SUGGEST_MIN_RUNS} runs. Playnium never adds a test: a human does, in a reviewed change.</p><table><tr><th>score</th><th>test</th><th>trend</th></tr>${q.suggested.slice(0, 20)
+    .map((s) => `<tr><td class="warn">${Math.round(s.score * 100)}%</td><td>${esc(s.title)}<br><span class="muted">${esc(s.file)} · ${esc(s.project)}</span><br>${addCommand(s.id)}</td><td class="trend">${s.trend}</td></tr>`)
+    .join('')}</table>`;
+  return `<h2>Quarantine</h2>
+<p class="muted">Quarantined tests still run; their failures do not count as failures (<code>.playnium/quarantine.json</code>). A test that passed its last ${RELEASE_AFTER_RUNS} runs is ready to release: <code>pnpm exec playnium quarantine remove "&lt;id&gt;"</code>.</p>
+${entries}${unknown}${suggested}
+`;
+}
 
 // Two clusters can share a headline (`expect(locator).toBeVisible() failed`) and differ only
 // in the locator, which lives in the signature (M4-S03). Shown normalized, as clustered.
@@ -43,13 +63,16 @@ export function renderHtml(args: {
   inline?: Map<AttachmentRef, string>;
   /** The report folder relative to the config folder, `/`-separated: for the show-trace command. */
   reportDir?: string;
+  /** Quarantined tests, ready to release, suggestions (M4-S02). */
+  quarantine?: QuarantineReport;
 }): string {
   const { latest, runs, scores, clusters, passRates } = args;
   const inline = args.inline ?? new Map<AttachmentRef, string>();
   const infra = args.infra ?? [];
   const t = latest.totals;
   const flaky = scores.filter((s) => s.score > 0).slice(0, 50);
-  const failed = latest.tests.filter((x) => x.outcome === 'unexpected' && x.category !== 'infra');
+  const quarantinedIds = new Set(args.quarantine?.entries.map((e) => e.id) ?? []);
+  const failed = latest.tests.filter((x) => x.outcome === 'unexpected' && x.category !== 'infra' && !quarantinedIds.has(x.id));
   const unawaited = latest.tests.filter((x) => x.unawaited?.length);
 
   return `<!doctype html>
@@ -59,7 +82,7 @@ export function renderHtml(args: {
 :root{--bg:#fff;--fg:#1a1a1a;--muted:#6b6b6b;--line:#e6e6e6;--ok:#1f7a3f;--bad:#b3261e;--warn:#9a6700;--card:#fafafa}
 @media(prefers-color-scheme:dark){:root{--bg:#111;--fg:#eee;--muted:#9a9a9a;--line:#2a2a2a;--ok:#5fcf80;--bad:#ff7b72;--warn:#e3b341;--card:#181818}}
 body{margin:0;padding:16px;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif;max-width:960px;margin-inline:auto}
-h1{font-size:20px;margin:0 0 4px}h2{font-size:16px;margin:28px 0 8px}
+h1{font-size:20px;margin:0 0 4px}h2{font-size:16px;margin:28px 0 8px}h3{font-size:14px;margin:20px 0 6px}
 .meta{color:var(--muted);font-size:13px}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin:16px 0}
 .tile{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
@@ -83,7 +106,8 @@ details summary{cursor:pointer}
   <div class="tile"><span class="muted">flaky this run</span><b class="${t.flaky ? 'warn' : ''}">${t.flaky}</b></div>
   <div class="tile"><span class="muted">flaky in history</span><b class="${flaky.length ? 'warn' : ''}">${flaky.length}</b></div>
   <div class="tile"><span class="muted">skipped</span><b>${t.skipped}</b></div>
-</div>
+${t.quarantined === undefined && !args.quarantine?.entries.length ? '' : `  <div class="tile"><span class="muted">quarantined, failed</span><b class="${t.quarantined ? 'warn' : ''}">${t.quarantined ?? 0}</b></div>
+`}</div>
 
 <h2>Pass rate, last ${passRates.length} runs</h2>
 <div class="bar" title="${passRates.join(', ')}">${passRates.map((p) => `<i style="height:${Math.max(4, p)}%" class="${p < 90 ? 'low' : ''}"></i>`).join('')}</div>
@@ -105,7 +129,7 @@ ${infra.length === 0 ? '<p class="muted">None.</p>' : `<p class="muted">The envi
   .map((x) => `<tr><td>${esc(x.title)}<br><span class="muted">${esc(x.file)} · ${esc(x.project)}${repetition(x)}</span></td><td><code>${esc(x.errorHead ?? '')}</code></td></tr>`)
   .join('')}</table>`}
 
-${unawaited.length === 0 ? '' : `<h2>Assertions nobody awaited</h2>
+${quarantineSection(args.quarantine)}${unawaited.length === 0 ? '' : `<h2>Assertions nobody awaited</h2>
 <p class="muted">Still running when their test ended (M1-S07). An unawaited <code>expect.poll</code> or <code>toPass</code> lets a test pass without its result: add <code>await</code>.</p><table><tr><th>test</th><th>assertion</th><th>at</th></tr>${unawaited
   .flatMap((x) => x.unawaited!.map((u) => `<tr><td>${esc(x.title)}<br><span class="muted">${esc(x.file)} · ${esc(x.project)}${repetition(x)}</span></td><td><code>${esc(u.assertion)}</code></td><td><code>${esc(u.location)}</code></td></tr>`))
   .join('')}</table>

@@ -108,7 +108,8 @@ export function summary(runs: RunRecord[]) {
   const scores = flakeScores(runs);
   const flakyNow = scores.filter((s) => s.score > 0).length;
   const passRates = runs.slice(-20).map((r) => {
-    const total = r.totals.passed + r.totals.failed + r.totals.flaky;
+    // Quarantined failures are still failures of the suite (M4-S02): only the gate excuses them.
+    const total = r.totals.passed + r.totals.failed + (r.totals.quarantined ?? 0) + r.totals.flaky;
     return total ? Math.round(((r.totals.passed + r.totals.flaky) / total) * 100) : 100;
   });
   return { latest, flakyNow, passRates, runsSeen: runs.length };
