@@ -3,7 +3,7 @@ id: M1-S03
 title: authProvider — multi-role pool and per-test role selection
 module: 1
 epic: auth
-status: in-progress
+status: review
 size: M
 agent: fixture-author
 blocked-by: [M1-S01]
@@ -32,7 +32,8 @@ own cache file and its own expiry handling.
 - [x] Role names are validated against `auth.roles` at fixture setup; unknown role → clear error listing known roles
   (setup failure eval, `authAs('nope')` eval checks the message, unit tests)
 - [x] README: role matrix example; Limits: roles share one browser per worker (contexts are isolated, the process is not)
-- [ ] `pnpm gate` green
+- [x] `pnpm gate` green
+  (gate: fixtures 152/0, reporter 147/0, eval 81 expected + 11 naive reasons; stress 243 passed, 33 naive)
 
 ## Notes
 
