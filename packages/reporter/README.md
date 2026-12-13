@@ -77,6 +77,24 @@ strict-mode explainer's `playnium-strict-mode.md`) is shown inline, as plain tex
 (`TestRecord.attachments`: name, content type, path) are for this run's report only; neither
 they nor the contents are written to history.
 
+## Assertions nobody awaited
+
+An `expect.poll` or `expect(fn).toPass()` without `await` keeps running after its test has
+ended, and the test passes without its result. Playwright reports every assertion to
+reporters as a step with the test's own line; one still running when its test ends was not
+awaited. The reporter lists those under **Assertions nobody awaited** in the HTML report, in
+`summary.json` (`unawaited: [{ test, file, assertion, location }]`), on stdout and in the job
+summary (M1-S07). It works for any `expect`, Playwright's own included, and adds nothing to
+the test process. `unawaited: 'error'` fails the run.
+
+```
+[playnium] 1 assertion nobody awaited: Expect "poll toBe" at tests/cart.spec.ts:42
+```
+
+The ESLint preset's `missing-playwright-await` (`@playnium/eslint-config`) catches the same
+mistakes before the run; this catches the ones lint cannot see, such as a helper that
+returns an assertion's promise and a caller that drops it.
+
 ## Options
 
 | option | default | meaning |
@@ -86,8 +104,9 @@ they nor the contents are written to history.
 | `window` | `20` | runs analyzed for scores and clusters |
 | `stdout` | `true` | one-line summary at the end |
 | `redact` | `{ builtins: true }` | scrub secrets and personal data from error text, see below |
+| `unawaited` | `'warn'` | assertions nobody awaited: `'warn'` lists them, `'error'` also fails the run, `'off'` ignores them |
 
-`summary.json` is for CI: `{ run, totals, flakyInHistory, infra, clusters }`. `infra` is
+`summary.json` is for CI: `{ run, totals, flakyInHistory, infra, clusters, unawaited }`. `infra` is
 the number of infrastructure failures in this run; they are also counted in `totals.failed`.
 
 ## Redaction
@@ -371,6 +390,12 @@ No failures.
 
 ## Limits
 
+- **Assertions nobody awaited: only ones still running when the test ended.** An unawaited
+  locator or page assertion (`toBeVisible`, `toHaveTitle`) is not listed: Playwright already
+  fails that test when its page closes ("session closed"), at the right line. One that
+  finished before the test ended is not listed either. A test that timed out or was
+  interrupted is skipped (its awaited assertion was cut off). The reporter cannot fail one
+  test, only the run (`'error'`), and it lists, it does not attach to the test.
 - **History in CI needs your cache** ([recipes](#history-in-ci)). Two jobs that run at the
   same time on one branch both restore the same history, and the later save wins, so the
   other job's run is missing from the next restore.

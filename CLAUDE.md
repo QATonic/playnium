@@ -152,6 +152,9 @@ the last `window` runs, and passes them through pure functions:
   failures by signature.
 - `html.ts` — single-file report; also writes `summary.json`. Failed tests list their
   attachments (`attachments.ts`): links relative to the report, Playnium markdown inline.
+- `unawaited.ts` — `onStepBegin`/`onStepEnd` track open `expect` steps per attempt; one still
+  open at `onTestEnd` was not awaited (M1-S07). Listed in the report, never in history;
+  `unawaited: 'error'` fails the run from `onEnd`.
 - `githubSummary.ts` — when `GITHUB_STEP_SUMMARY` is set, appends a markdown summary for the
   run page. Nested Playwright runs in tests and evals delete that variable.
 

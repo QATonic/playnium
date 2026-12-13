@@ -76,13 +76,25 @@ a step (`category: 'expect'`) with the test's own `location`. An unawaited `expe
 `toPass` gets `onStepBegin` and no `onStepEnd` before `onTestEnd`; awaited ones end first.
 So `@playnium/reporter` can list them, with the right line, for any `expect` (Playwright's
 own included), at no runtime cost and with no API change in `@playnium/fixtures`. It cannot
-attach to the test or fail it; `'error'` would fail the run from `onEnd`. **Open (human).**
+attach to the test or fail it; `'error'` would fail the run from `onEnd`. **Decided (human, 2026-12-13): the reporter.**
 
 ## Acceptance criteria
 
-- [ ] `playnium.spec.ts`: a test that deliberately omits `await` on `expect(...).toBeVisible()` receives attachment `playnium-unawaited.md` naming the line
-- [ ] With `strict: true` that test fails; with default it passes with the attachment
-- [ ] Overhead ≤ 0.1 ms per wrapped call (see `performance.md` benchmark)
-- [ ] Does not wrap when `page` is already proxied by another library (detect and skip with one log line)
-- [ ] README Limits: cannot see promises created in `page.evaluate` or in non-Playwright helpers
+Amended per the decisions above (the reporter design; the silent-pass case):
+
+- [x] `playnium.spec.ts`: a run whose test leaves `expect.poll` or `toPass` unawaited gets it listed by `@playnium/reporter` (`summary.json` `unawaited`, the HTML report) with its line; the naive counterpart passes silently with plain Playwright
+- [x] Default `'warn'` leaves every outcome as Playwright reports it; `unawaited: 'error'` fails a run whose tests all passed
+- [x] Overhead ≤ 0.1 ms per tracked call: 0.16 µs per step event, in the reporter process (`performance.md`)
+- [x] ~~Does not wrap when `page` is already proxied~~: nothing is wrapped (decision)
+- [x] README Limits: only assertions still running at test end; unawaited locator assertions already fail in Playwright; the reporter lists, it does not attach or fail one test
 - [ ] `pnpm gate` green
+
+## Notes
+
+- Evals: two nested runs with the Playnium reporter (warn: listed with lines, awaited and
+  failing-awaited tests not listed; error: exit 1 with every test passed). No-op proof: before
+  the reporter change both failed (`unawaited` undefined; exit 0), commit c445158.
+- A wrapped `expect` was built first and dropped (see Decision needed): it moved every
+  assertion's location to Playnium's `dist`.
+- `nestedRun` moved to `examples/flaky-demo/tests/nestedRun.ts` (shared by both specs) and takes
+  reporter options.

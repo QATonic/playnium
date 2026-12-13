@@ -33,21 +33,21 @@ test('an open step with no location is listed with an unknown line', () => {
 });
 
 // The reporter end to end, on fake Playwright objects.
-function fakeTest(title: string) {
+function fakeTest(title: string, dir: string) {
   const project = { name: 'p', repeatEach: 1 };
   return {
-    title, location: { file: '/repo/tests/a.spec.ts', line: 1, column: 1 }, repeatEachIndex: 0,
+    title, location: { file: join(dir, 'tests', 'a.spec.ts'), line: 1, column: 1 }, repeatEachIndex: 0,
     parent: { project: () => project }, titlePath: () => ['', 'p', 'tests/a.spec.ts', title], outcome: () => 'expected',
   };
 }
 const fakeResult = (status = 'passed') => ({ status, startTime: new Date(), duration: 5, attachments: [], errors: [] });
 
-async function run(options: Record<string, unknown>, scenario: (r: PlayniumReporter) => void) {
+async function run(options: Record<string, unknown>, scenario: (r: PlayniumReporter, dir: string) => void) {
   const dir = mkdtempSync(join(tmpdir(), 'playnium-unawaited-'));
   try {
     const reporter = new PlayniumReporter({ stdout: false, outputDir: join(dir, 'report'), historyFile: join(dir, 'history.jsonl'), ...options });
     reporter.onBegin({ configFile: join(dir, 'playwright.config.ts'), rootDir: dir } as never, {} as never);
-    scenario(reporter);
+    scenario(reporter, dir);
     const end = await reporter.onEnd({ status: 'passed', startTime: new Date(), duration: 10 } as never);
     const summary = JSON.parse(readFileSync(join(dir, 'report', 'summary.json'), 'utf8'));
     const html = readFileSync(join(dir, 'report', 'index.html'), 'utf8');
@@ -58,14 +58,14 @@ async function run(options: Record<string, unknown>, scenario: (r: PlayniumRepor
   }
 }
 
-function unawaitedTest(r: PlayniumReporter, title = 'poll not awaited', status = 'passed') {
-  const t = fakeTest(title); const res = fakeResult(status);
-  r.onStepBegin(t as never, res as never, step('Expect "poll toBe"', 4) as never);
+function unawaitedTest(r: PlayniumReporter, dir: string, title = 'poll not awaited', status = 'passed') {
+  const t = fakeTest(title, dir); const res = fakeResult(status);
+  r.onStepBegin(t as never, res as never, { category: 'expect', title: 'Expect "poll toBe"', location: { file: join(dir, 'tests', 'a.spec.ts'), line: 4, column: 3 } } as never);
   r.onTestEnd(t as never, res as never);
 }
 
 test('default warn: listed in summary.json and the HTML report, the run keeps its status, history keeps none of it', async () => {
-  const { end, summary, html, history } = await run({}, (r) => unawaitedTest(r));
+  const { end, summary, html, history } = await run({}, (r, d) => unawaitedTest(r, d));
   assert.equal(end, undefined);
   assert.deepEqual(summary.unawaited, [{ test: 'poll not awaited', file: 'tests/a.spec.ts', assertion: 'Expect "poll toBe"', location: 'tests/a.spec.ts:4' }]);
   assert.match(html, /Assertions nobody awaited/);
@@ -74,16 +74,16 @@ test('default warn: listed in summary.json and the HTML report, the run keeps it
 });
 
 test("'error' fails the run; 'off' records nothing", async () => {
-  const strict = await run({ unawaited: 'error' }, (r) => unawaitedTest(r));
+  const strict = await run({ unawaited: 'error' }, (r, d) => unawaitedTest(r, d));
   assert.deepEqual(strict.end, { status: 'failed' });
-  const off = await run({ unawaited: 'off' }, (r) => unawaitedTest(r));
+  const off = await run({ unawaited: 'off' }, (r, d) => unawaitedTest(r, d));
   assert.equal(off.end, undefined);
   assert.deepEqual(off.summary.unawaited, []);
   assert.doesNotMatch(off.html, /Assertions nobody awaited/);
 });
 
 test("a timed-out or interrupted attempt's open steps were cut off, not unawaited; nothing listed means no section", async () => {
-  const { end, summary, html } = await run({ unawaited: 'error' }, (r) => { unawaitedTest(r, 'a', 'timedOut'); unawaitedTest(r, 'b', 'interrupted'); });
+  const { end, summary, html } = await run({ unawaited: 'error' }, (r, d) => { unawaitedTest(r, d, 'a', 'timedOut'); unawaitedTest(r, d, 'b', 'interrupted'); });
   assert.equal(end, undefined);
   assert.deepEqual(summary.unawaited, []);
   assert.doesNotMatch(html, /Assertions nobody awaited/);

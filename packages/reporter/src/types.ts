@@ -1,3 +1,5 @@
+import type { UnawaitedAssertion } from './unawaited.js';
+
 export type Status = 'passed' | 'failed' | 'timedOut' | 'skipped' | 'interrupted';
 export type Outcome = 'expected' | 'unexpected' | 'flaky' | 'skipped';
 
@@ -33,6 +35,11 @@ export interface TestRecord {
    * history.
    */
   attachments?: AttachmentRef[];
+  /**
+   * Assertions still running when an attempt ended: nobody awaited them (M1-S07). Set on the
+   * latest run's records for the report; not written to history.
+   */
+  unawaited?: UnawaitedAssertion[];
 }
 
 export interface AttachmentRef {

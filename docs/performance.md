@@ -50,6 +50,9 @@ Paste the table into the PR when a story touches `initScript.ts`, `safeClick.ts`
 
 ## Known costs we accept
 
+- M1-S07's unawaited-assertion tracking runs in the reporter, not the test: per step event,
+  one string compare, and a Set add/delete for `expect` steps. Manual bench, Windows 11, median
+  of 15 × 20,000 begin+end pairs: 0.16 µs per step (budget: 0.1 ms per tracked call).
 - `gotoReady`'s React detector scans up to 200 nodes once per navigation (~0.3 ms).
 - The strict-mode explainer re-resolves each candidate locator on failure only.
 - M4-S01: an unnamed run (no `PLAYNIUM_RUN_ID`) costs nothing new in `onEnd`. A named run
