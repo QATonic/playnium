@@ -3,7 +3,7 @@
  * example from flaky-demo, which stays zero-dependency. Each page is rendered on the server
  * and hydrated by its framework once the test releases the gate (apps/gate.ts).
  */
-import { createServer } from 'node:http';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { createElement } from 'react';
@@ -35,8 +35,17 @@ const page = (title: string, mount: string, markup: string, script: string) => `
 // Per-test gates, so parallel workers never share one.
 const gates = new Map<string, { released: boolean; send?: () => void }>();
 
-createServer(async (req, res) => {
-  const url = new URL(req.url ?? '/', `http://localhost:${PORT}`);
+createServer((req, res) => {
+  handle(req, res).catch((error: unknown) => {
+    // A render bug answers 500 instead of an unhandled rejection that stops the server.
+    console.error(error);
+    if (!res.headersSent) res.writeHead(500);
+    res.end();
+  });
+}).listen(PORT, '127.0.0.1', () => console.log(`frameworks demo on http://127.0.0.1:${PORT}`));
+
+async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const url = new URL(req.url ?? '/', `http://127.0.0.1:${PORT}`);
   const key = url.searchParams.get('key') ?? '';
   const send = (status: number, type: string, body: string) => { res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' }); res.end(body); };
   switch (url.pathname) {
@@ -63,4 +72,4 @@ createServer(async (req, res) => {
     }
     default: return send(404, 'text/plain', 'not found');
   }
-}).listen(PORT, () => console.log(`frameworks demo on http://localhost:${PORT}`));
+}

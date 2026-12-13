@@ -67,9 +67,10 @@ Priority = milestone, then this order. Blocked stories are skipped.
 **M-D′ Module 1+4 done**
 
 19. X-S06 real React/Vue evals (blocked by X-S04, M1-S13)
-20. M1-S09 Svelte/Angular fingerprints
-21. M1-S06, M1-S07 hygiene
-22. M4-S02, M4-S07, X-S03
+20. X-S08 React detector during selective hydration (Suspense; blocked by X-S06)
+21. M1-S09 Svelte/Angular fingerprints
+22. M1-S06, M1-S07 hygiene
+23. M4-S02, M4-S07, X-S03
 
 ### Done
 

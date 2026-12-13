@@ -13,6 +13,7 @@ for (const framework of ['react', 'vue'] as const) {
     const loaded = page.waitForEvent('load');
     let returned = false;
     const ready = gotoReady(`/${framework}?key=${key}`).finally(() => { returned = true; });
+    ready.catch(() => {}); // a failed assertion below must not leave an unhandled rejection
     await loaded;
     // One round trip after load: a plain goto would have resolved by now (the naive case).
     await page.evaluate(() => 0);

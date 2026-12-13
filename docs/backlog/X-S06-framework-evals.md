@@ -34,7 +34,7 @@ not when hydration finishes; only a real app can tell us whether that matters.
   (`--repeat-each=10 --workers=8`: 60 passed; check-eval PASS, 20 naive reasons matched)
 - [x] Naive counterparts fail 10/10 (20/20 with the declared `Received: 0`)
 - [x] If the React detector proves early (click lost after `hydrated:react`), a follow-up story is written and linked, and README Limits say so
-  (it did not: see Notes; no follow-up needed)
+  (not answerable with this scenario, see Notes: follow-up X-S08 written, README Limits point at it)
 - [ ] `pnpm gate` green
 
 ## Out of scope
@@ -49,11 +49,19 @@ Next.js and Nuxt full builds (too heavy for the gate); Svelte/Angular (M1-S09).
   Vue SSR leave no fingerprint before their JS runs, so `gotoReady` reaches the detector
   through its `appIdle` fallback (the held gate is an app request), then reads the fingerprint
   again: `hydrated:react` / `hydrated:vue`, never `appIdle`.
-- The React detector is not early here. `__reactContainer$` is set by `hydrateRoot` before
-  hydration commits, but React attaches its root listeners at the same moment and hydrates
-  synchronously on a discrete event, replaying the click: 10/10 clicks right after
-  `hydrated:react` worked at `--workers=8`. No follow-up story.
+- What this eval proves: the detectors recognise real React 19 and Vue 3.5 production roots
+  (a renamed key would return `appIdle` and fail), and the click after `gotoReady` works.
+  What it does not: whether `__reactContainer$` is early. The gate precedes `hydrateRoot`, so
+  `gotoReady` reads the key only after `appIdle`'s `quietMs`, long after the commit (cold
+  review). The early case is selective hydration: a `<Suspense>` boundary still dehydrated
+  after React's synchronous flush drops the click (`stopPropagation`). Follow-up: X-S08.
+- The `returned === false` check rules out a `gotoReady` that returns within one round trip
+  of `load`; that it waits for the app is `appIdle`'s eval in flaky-demo. What is asserted
+  here is the detector name and the click.
 - No-op proof: `gotoReady` replaced by a plain `goto` that returns the right detector name
   fails both cases (it has returned before the release).
-- New dependencies, in this private example only: `react`/`react-dom` 19.3.1, `vue` 3.5.47,
+- New dependencies, in this private example only (devDependencies; nothing here is published): `react`/`react-dom` 19.3.1, `vue` 3.5.47,
   `esbuild` (already in the tree through tsx), `@types/react(-dom)`. `pnpm audit` covers them.
+  `vue` brings `postcss`, which now also satisfies tsup's optional peer in the lockfile
+  (harmless for a CSS-free build). `@vue/server-renderer` peer-depends on `vue`, so the
+  leaner `@vue/runtime-dom` alone is not an option.

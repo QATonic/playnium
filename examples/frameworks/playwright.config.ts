@@ -15,10 +15,10 @@ export default defineConfig({
     // Read by scripts/check-eval.mjs: outcomes, and why each naive case failed.
     ['json', { outputFile: stress ? 'test-results-stress/eval-report.json' : 'test-results/eval-report.json' }],
   ],
-  use: { baseURL: `http://localhost:${PORT}`, trace: 'retain-on-failure' },
+  use: { baseURL: `http://127.0.0.1:${PORT}`, trace: 'retain-on-failure' },
   webServer: {
     command: 'npx tsx server.ts',
-    url: `http://localhost:${PORT}`,
+    url: `http://127.0.0.1:${PORT}`,
     reuseExistingServer: !process.env.CI,
     env: { PORT: String(PORT) },
   },

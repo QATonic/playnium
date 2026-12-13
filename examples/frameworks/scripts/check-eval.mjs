@@ -2,7 +2,7 @@
 //  1. no unexpected outcome, and at least MIN_PASSED expected ones;
 //  2. every failure of a naive case matches the error it declares (`eval:expected-error`).
 // The same contract as examples/flaky-demo/scripts/check-eval.mjs.
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 
 const MIN_PASSED = 6;
 const MIN_REASON_CHECKS = 2; // one per naive case; raise it when you add one
@@ -17,7 +17,12 @@ for (const arg of process.argv.slice(2)) {
   REPEAT = Number(m[1]);
 }
 const stress = process.env.PLAYNIUM_EVAL_STRESS === '1';
-const report = JSON.parse(readFileSync(new URL(stress ? '../test-results-stress/eval-report.json' : '../test-results/eval-report.json', import.meta.url), 'utf8'));
+const reportFile = new URL(stress ? '../test-results-stress/eval-report.json' : '../test-results/eval-report.json', import.meta.url);
+if (!existsSync(reportFile)) {
+  console.error(`[eval:frameworks] FAIL\n - no Playwright JSON report at ${reportFile.pathname}: run the suite with the config's reporters (a --reporter flag replaces them)`);
+  process.exit(1);
+}
+const report = JSON.parse(readFileSync(reportFile, 'utf8'));
 const ANSI = /\u001b\[[0-9;]*m/g;
 const specs = [];
 const walk = (suite) => { for (const s of suite.specs ?? []) specs.push(s); for (const c of suite.suites ?? []) walk(c); };

@@ -39,8 +39,9 @@ reporter: [['list'], ['html'], ['@playnium/reporter']],
 
 Every fixture ships with a reproducible red-to-green eval in [`examples/flaky-demo`](examples/flaky-demo):
 plain Playwright fails, Playnium passes, and CI enforces it. Two gaps remain: the
-strict-mode explainer's output is not yet checked by its eval (X-S05), and React/Vue
-detection has no real-framework eval (X-S06).
+strict-mode explainer's output is not yet checked by its eval (X-S05), and React's detector
+is not yet tested during selective hydration (X-S08). Real React and Vue pages are in
+[`examples/frameworks`](examples/frameworks) (X-S06).
 
 **Status (2026-11-30):** not yet on npm. A CTO review found issues to fix before the first
 publish (the `safeClick` double-click is fixed in M1-S11; others remain). See each

@@ -34,7 +34,7 @@ lands. This section shrinks as they ship.
 
 | issue | workaround today | story |
 |---|---|---|
-| React/Vue detection has no eval against a real React or Vue app yet. | Prefer the `data-playnium-ready` contract where you can. | X-S06 |
+| React detection is not yet tested during selective hydration: `__reactContainer$` is set at `hydrateRoot()`, before a `<Suspense>` boundary hydrates. | On a Suspense-heavy app (Next App Router, streaming SSR), use `readySignal` or the `data-playnium-ready` contract. | X-S08 |
 
 ## Fixtures
 
@@ -144,8 +144,12 @@ returns `'appIdle'` before it mounts. Playwright's auto-waiting assertions and a
 wait for its elements; for a synchronous read right after `gotoReady`, use `readySignal` or
 the `data-playnium-ready` contract. A `gotoReady` called outside a running test (a script,
 global setup) cannot annotate and just falls back. The React detector fires on `__reactContainer$`, which React sets
-when `hydrateRoot()` is called, not when hydration finishes; React replays early clicks,
-but no eval against a real React app proves it yet (X-S06).
+when `hydrateRoot()` is called, not when hydration finishes. `examples/frameworks` checks it
+against real React 19 and Vue 3.5 SSR roots (X-S06), but only where hydration commits right
+away: a click inside a `<Suspense>` boundary that is still dehydrated can be dropped, and
+that case is not tested yet (X-S08). A plain (non-Next/Nuxt) SSR page has no fingerprint
+before `hydrateRoot()`/`mount()`: if that waits on a dynamic `import()`, `gotoReady` returns
+`'appIdle'` first.
 
 ### `safeClick(locator, options?)`
 
@@ -192,8 +196,8 @@ Limits:
   `click()` you would have had. Listeners on `window` are not counted, because they say
   nothing about one control (Playwright adds its own there).
 - React 17+ attaches its listeners to the root container at `hydrateRoot()`; before that a
-  button is unhandled and `safeClick` waits. No eval against a real React app proves it yet
-  (X-S06).
+  button is unhandled and `safeClick` waits. No `safeClick` eval runs against a real React
+  app yet (the X-S08 page is where one belongs).
 - A listener added with `{ once: true }` that already fired, or removed through an
   `AbortSignal`, still counts. Again the safe direction: one click, no wait.
 - `reaction` is page-wide. A ticking clock or a polling request next to a dead button

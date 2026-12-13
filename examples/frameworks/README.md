@@ -15,7 +15,8 @@ Both pages render an enabled "Add item" button that appends to `#items` once hyd
 answers `GET /api/gate?key=…`, which it holds until a test posts `/api/release?key=…`
 (`apps/gate.ts`; the same idea as flaky-demo's `/hydration`). A held fetch, not a held
 `<script>`: the page's `load` event fires before hydration, as it does when an app awaits
-data or a lazy chunk first. Without a key the page hydrates as soon as its bundle runs.
+data before hydrating. (A lazy chunk, `import()`, is not an app request: `gotoReady` would
+not wait for it, see the fixtures README Limits.) Without a key the page hydrates as soon as its bundle runs.
 
 - `naive` (`tests/naive.spec.ts`, plain Playwright): `goto`, click, release. The click
   reaches a button with no handler; each case declares the error it must fail with.
@@ -26,6 +27,11 @@ data or a lazy chunk first. Without a key the page hydrates as soon as its bundl
 `pnpm eval` runs this suite after flaky-demo's; `scripts/check-eval.mjs` reads Playwright's
 JSON report (no unexpected outcome, floors, declared failure reasons). `pnpm eval:stress`
 runs it at `--repeat-each=3 --workers=8`. Port 4320.
+
+What this proves: the detectors recognise real React 19 and Vue 3.5 roots, and the click
+after `gotoReady` works. Not what it might seem to: `gotoReady` reaches the detector through
+`appIdle` (the gate runs before `hydrateRoot`), so whether `__reactContainer$` is set too
+early is not tested here; selective hydration (`<Suspense>`) is X-S08.
 
 Not covered: Next.js and Nuxt builds (their payload fingerprints are unit-tested and covered
 by flaky-demo's `/fingerprint`), Svelte and Angular (M1-S09).
