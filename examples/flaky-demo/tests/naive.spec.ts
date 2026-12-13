@@ -38,6 +38,7 @@ test('angular: a click before an SSR Angular app hydrates is lost', failsWith(/e
 
 test('busy-network: networkidle never settles', failsWith(/page\.goto: Timeout \d+ms exceeded[\s\S]*waiting until "networkidle"/), async ({ page }) => {
   test.fail(true, 'SSE stream + heartbeat polling keep the network busy forever.');
+  // eslint-disable-next-line playwright/no-networkidle -- the naive case: what the preset bans, failing
   await page.goto('/busy-network', { waitUntil: 'networkidle', timeout: 3000 });
   await expect(page.locator('#status')).toHaveText('loaded');
 });
@@ -46,6 +47,7 @@ test('busy-network: a networkidle timeout does not say what held it open', fails
   test.fail(true, 'Playwright reports the timeout, not the SSE stream that kept the network busy.');
   await page.goto('/busy-network');
   await expect(page.locator('#status')).toHaveText('loaded');
+  // eslint-disable-next-line playwright/no-networkidle -- the naive case: what the preset bans, failing
   const error = await page.waitForLoadState('networkidle', { timeout: 500 }).then(() => null, (e: Error) => e);
   // It did time out (if networkidle ever settles here, this fails with another reason and
   // check-eval flags it); the point is what the message leaves out.

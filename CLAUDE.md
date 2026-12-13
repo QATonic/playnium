@@ -37,11 +37,12 @@ pnpm build             # tsup, both packages -> dist/ (ESM + CJS + d.ts)
 pnpm typecheck
 pnpm eval              # run flaky-demo, then enforce the red-to-green contract
 pnpm eval:stress       # the same suite at --repeat-each=3 --workers=8; CI runs it after the gate
+pnpm lint              # build @playnium/eslint-config, then lint the repo with it
 pnpm check-internals   # forbid Playwright internals / prototype patches / eval in packages/*/src
 pnpm backlog validate  # also: next | list | set <id> <status>
 ```
 
-`gate` = typecheck → build → fixtures unit tests → reporter unit tests → check-internals → backlog validate → eval.
+`gate` = typecheck → build → fixtures, reporter and eslint-config unit tests → lint → check-internals → backlog validate → eval.
 
 Single tests:
 
@@ -57,7 +58,10 @@ Things that will trip you up:
 
 - The demo consumes `@playnium/*` through `workspace:*` → `dist/`. **Rebuild (`pnpm build`)
   after editing `packages/*/src`** before running the demo directly, or you test stale code.
-- `pnpm lint` is a no-op today: no package defines a `lint` script (ESLint preset is M1-S06).
+- `pnpm lint` lints the repo with its own preset (`eslint.config.mjs`, which imports
+  `packages/eslint-config/dist`). The Playwright rules apply to `examples/*/tests` only (the
+  packages' unit tests use `node:test`); the evals turn off the web-first assertion rules,
+  because they assert a post-condition once on purpose.
 - `@playnium/fixtures` unit tests cover pure code (aka parser, report rendering, source
   greps) plus page-side source run in `node:vm` against fakes (`handledRule`, the init
   script's request bookkeeping). Anything that needs a real page is covered by the eval harness.
@@ -194,6 +198,8 @@ with `pnpm backlog set`, not by hand.
 
 - `packages/fixtures` — `@playnium/fixtures`: `appIdle`, `gotoReady`, `safeClick`,
   strict-mode explainer, `test` export that bundles them.
+- `packages/eslint-config` — `@playnium/eslint-config`: flat config on
+  `eslint-plugin-playwright` plus `playnium/no-playwright-internals`.
 - `packages/reporter` — `@playnium/reporter`: run history (`.playnium/history.jsonl`),
   flake scoring, failure clustering, HTML report.
 - `examples/flaky-demo` — a deliberately flaky app plus `naive.spec.ts` (expected to

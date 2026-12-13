@@ -54,7 +54,7 @@ jobs:
             || { echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
           node -e '
             const tag = process.env.GITHUB_REF_NAME.replace(/^v/, "");
-            const bad = ["fixtures", "reporter"]
+            const bad = ["fixtures", "reporter", "eslint-config"]
               .map((p) => [p, require(`./packages/${p}/package.json`).version])
               .filter(([, v]) => v !== tag);
             if (bad.length) { console.error(`::error::tag ${tag} != ${bad.map(([p, v]) => `${p}@${v}`).join(", ")}`); process.exit(1); }
@@ -73,7 +73,7 @@ jobs:
       - name: Pack
         run: |
           mkdir -p tarballs
-          for p in fixtures reporter; do (cd "packages/$p" && npm pack --pack-destination ../../tarballs); done
+          for p in fixtures reporter eslint-config; do (cd "packages/$p" && npm pack --pack-destination ../../tarballs); done
           ls -l tarballs
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -116,7 +116,7 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           case "$version" in *-*) dist_tag=next ;; *) dist_tag=latest ;; esac
-          for p in fixtures reporter; do
+          for p in fixtures reporter eslint-config; do
             name="@playnium/$p"
             if npm view "$name@$version" version >/dev/null 2>&1; then
               echo "$name@$version is already on npm; skipping"; continue

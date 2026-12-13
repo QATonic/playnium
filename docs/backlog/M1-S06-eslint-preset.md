@@ -25,8 +25,23 @@ plus a custom rule `playnium/no-playwright-internals` banning `playwright-core/l
 
 ## Acceptance criteria
 
-- [ ] `pnpm lint` runs the preset over `packages/` and `examples/` and passes
-- [ ] Custom rule has fixture tests: one file that imports internals → error; one clean file → no error
-- [ ] `peerDependencies`: `eslint >=9`, `eslint-plugin-playwright >=2`; no runtime deps
-- [ ] README: install snippet, rule table with rationale per rule
+- [x] `pnpm lint` runs the preset over `packages/` and `examples/` and passes
+- [x] Custom rule has fixture tests: one file that imports internals → error; one clean file → no error
+- [x] `peerDependencies`: `eslint >=9`, `eslint-plugin-playwright >=2`; no runtime deps
+- [x] README: install snippet, rule table with rationale per rule
 - [ ] `pnpm gate` green
+
+## Notes
+
+- Scope: the internals rule runs on every file; the Playwright rules on `examples/*/tests`
+  only. The packages' unit tests use `node:test`, where `expect-expect` and friends report
+  every test (284 warnings on a first run). Evals turn off `prefer-web-first-assertions` and
+  `prefer-to-have-count` in `eslint.config.mjs`: they assert a fixture's post-condition once,
+  and a retrying assertion would let a no-op fixture pass.
+- Found by the first run and fixed: four eval titles began with "test" (`valid-title`); the two
+  naive `networkidle` cases carry an `eslint-disable-next-line` with the reason.
+- Exports: `default` (the config) and `plugin` (the rule alone, for non-test code). `plugin`
+  is beyond the story's text; flagged in the PR.
+- No-op proof: with the rule's pattern matching nothing, 3 of 7 tests fail.
+- The release workflow packs and publishes the package with the other two (same version).
+- `lint` is part of `pnpm gate`.

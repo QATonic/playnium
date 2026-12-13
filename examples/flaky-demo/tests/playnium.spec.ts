@@ -511,6 +511,7 @@ test.describe('auth: one API login serves every test in the worker', () => {
 
   test.describe('opt out', () => {
     test.use({ storageState: { cookies: [], origins: [] } });
+
     test('a storageState set with test.use() wins, so a test can start signed out', async ({ page }) => {
       const response = await page.goto('/dashboard');
       expect(response?.status()).toBe(401);
@@ -533,6 +534,7 @@ test.describe('auth: a rejected login', () => {
         },
       },
     });
+
     // Setup fails before the test body runs, so the error is collected here and checked
     // by the passing test below: an assertion inside a test.fail() case proves nothing.
     test.afterEach(async ({}, testInfo) => { errors.push(testInfo.error?.message); });
@@ -571,7 +573,7 @@ test.describe('auth: a session that expires between two tests (M1-S02)', () => {
   let loginsBefore = 0;
   test.use({ playnium: { auth: { login: signInAs(user) } } });
 
-  test('test 1 of 2 is signed in; then the server ends the session', async ({ page, request }) => {
+  test('1 of 2: is signed in; then the server ends the session', async ({ page, request }) => {
     await page.goto('/dashboard');
     await expect(page.locator('#user')).toHaveText(user);
     loginsBefore = await loginCount(request, user);
@@ -579,7 +581,7 @@ test.describe('auth: a session that expires between two tests (M1-S02)', () => {
     expect(ended.expired).toBeGreaterThan(0);
   });
 
-  test('test 2 of 2 signs in again once and gets the page it asked for', async ({ page, request }, testInfo) => {
+  test('2 of 2: signs in again once and gets the page it asked for', async ({ page, request }, testInfo) => {
     const response = await page.goto('/dashboard');
     // The test's own goto saw the expired session; the reload after the new login is what
     // its next (auto-waiting) assertion sees.
@@ -629,6 +631,7 @@ test.describe('auth: a test that sets its own storageState never runs login (M1-
     playnium: { auth: { login: async () => { throw new Error('this login must not run'); } } },
     storageState: { cookies: [], origins: [] },
   });
+
   test('a signed-out test passes even though login would throw', async ({ page }) => {
     expect((await page.goto('/dashboard'))?.status()).toBe(401);
   });
@@ -712,8 +715,10 @@ test.describe('auth: an unknown role in test.use fails setup (M1-S03)', () => {
 
   test.describe('with role "admn"', () => {
     test.use({ playnium: { auth: { roles: ROLES, role: 'admn' } } });
+
     // Setup fails before the body runs: collected here, checked by the passing test below.
     test.afterEach(async ({}, testInfo) => { errors.push(testInfo.error?.message); });
+
     // Declared as test.fail(title, body): a test.fail() inside the body would never run.
     test.fail('setup fails before the body runs', async ({ page }) => {
       await page.goto('/dashboard');
@@ -733,7 +738,7 @@ test.describe('auth: a test that signs out does not sign out the next one (M1-S0
   let before = { user: 0, admin: 0 };
   test.use({ playnium: { auth: { roles: { user: { login: signInAs(user) }, admin: { login: signInAs(admin) } }, role: 'user' } } });
 
-  test('test 1 of 2 signs out', async ({ page, request, authAs }) => {
+  test('1 of 2: signs out', async ({ page, request, authAs }) => {
     await authAs('admin'); // the admin session exists in this worker too
     expect((await page.goto('/dashboard'))?.status()).toBe(200);
     before = { user: await loginCount(request, user), admin: await loginCount(request, admin) };
@@ -741,7 +746,7 @@ test.describe('auth: a test that signs out does not sign out the next one (M1-S0
     expect((await page.goto('/dashboard'))?.status()).toBe(401); // really signed out
   });
 
-  test('test 2 of 2 starts signed in: one new login, for that role only', async ({ page, request, authAs }, testInfo) => {
+  test('2 of 2: starts signed in: one new login, for that role only', async ({ page, request, authAs }, testInfo) => {
     // The first navigation already works: no expired session, no sign-in again mid-test.
     expect((await page.goto('/dashboard'))?.status()).toBe(200);
     expect(await page.locator('#user').textContent()).toBe(user);
