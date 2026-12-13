@@ -1,16 +1,17 @@
 import type { FullConfig, FullResult, Reporter, Suite, TestCase, TestResult } from '@playwright/test/reporter';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { HistoryStore } from './store.js';
 import { ANSI, errorHead, errorSignature, errorTarget } from './signature.js';
 import { createRedactor, type RedactOptions } from './redact.js';
 import { failureClusters, flakeScores, infraFailures, summary } from './analyze.js';
 import { isInfraFailure } from './infra.js';
 import { renderHtml } from './html.js';
-import type { RunRecord, Status, TestRecord } from './types.js';
+import { attachmentRef, collectInline, inlinable, INLINE_MAX_BYTES } from './attachments.js';
+import type { AttachmentRef, RunRecord, Status, TestRecord } from './types.js';
 
-export type { RunRecord, TestRecord, FlakeScore, FailureCluster } from './types.js';
+export type { RunRecord, TestRecord, AttachmentRef, FlakeScore, FailureCluster } from './types.js';
 export { errorSignature, errorHead } from './signature.js';
 export { flakeScores, failureClusters, summary } from './analyze.js';
 export { HistoryStore } from './store.js';
@@ -50,6 +51,15 @@ const TOKEN_CHAR = /[A-Za-z0-9._~+\/=%@:-]/;
 // stored headline and sit directly against the values they wrap, which hides those values
 // from the redaction rules.
 
+/** The file's text if it is at most INLINE_MAX_BYTES; null if bigger or unreadable. */
+function readSmall(file: string): string | null {
+  try {
+    return statSync(file).size > INLINE_MAX_BYTES ? null : readFileSync(file, 'utf8');
+  } catch {
+    return null;
+  }
+}
+
 function gitInfo(cwd: string): RunRecord['git'] {
   // No shell (a timeout then kills git itself, not a cmd.exe that leaves it holding the pipe),
   // in the config's directory (the repository the tests belong to, not wherever the runner
@@ -88,6 +98,10 @@ export default class PlayniumReporter implements Reporter {
   private appFailed = new Set<string>();
   private readonly opts: Required<Omit<PlayniumReporterOptions, 'redact'>>;
   private readonly redact: (text: string) => string;
+  private outDir = '';
+  // Bodies of in-memory Playnium markdown attachments small enough to inline: the record keeps
+  // a reference only, and history never sees the text (M4-S04).
+  private bodies = new Map<AttachmentRef, string>();
 
   constructor(options: PlayniumReporterOptions = {}) {
     this.opts = { historyFile: options.historyFile ?? '', outputDir: options.outputDir ?? 'playnium-report', window: options.window ?? 20, stdout: options.stdout ?? true };
@@ -101,6 +115,7 @@ export default class PlayniumReporter implements Reporter {
     this.rootDir = config.configFile ? dirname(config.configFile) : config.rootDir;
     this.startedAt = new Date();
     if (!this.opts.historyFile) this.opts.historyFile = join(this.rootDir, '.playnium', 'history.jsonl');
+    this.outDir = resolve(this.rootDir, this.opts.outputDir);
   }
 
   onTestEnd(test: TestCase, result: TestResult) {
@@ -115,6 +130,12 @@ export default class PlayniumReporter implements Reporter {
     const key = repeats ? `${id}#${test.repeatEachIndex}` : id;
     const rec: TestRecord = this.tests.get(key) ?? { id, ...(repeats ? { repeatEachIndex: test.repeatEachIndex } : {}), title: test.title, file, project, outcome: 'expected', attempts: [], durationMs: 0, errorSignature: null, errorHead: null };
     rec.attempts.push(result.status as Status);
+    const attempt = rec.attempts.length - 1;
+    for (const a of result.attachments) {
+      const ref = attachmentRef(a, attempt, this.outDir);
+      if (!a.path && a.body && inlinable(ref) && a.body.length <= INLINE_MAX_BYTES) this.bodies.set(ref, a.body.toString('utf8'));
+      (rec.attachments ??= []).push(ref);
+    }
     rec.durationMs += result.duration;
     rec.outcome = test.outcome();
     const msg = result.error?.message ?? result.errors[0]?.message;
@@ -139,7 +160,7 @@ export default class PlayniumReporter implements Reporter {
     // An expected outcome (including test.fail() cases) is not a failure to cluster.
     if (rec.outcome === 'expected') { rec.errorSignature = null; rec.errorHead = null; }
     // Only an unexpected failure is set aside as infra; a retry-to-pass stays a flaky event.
-    if (rec.outcome !== 'unexpected') delete rec.category;
+    if (rec.outcome !== 'unexpected') { delete rec.category; delete rec.attachments; }
     // A test.fail() case that passed is unexpected but carries no error object.
     if (rec.outcome === 'unexpected' && !rec.errorSignature && result.status === 'passed') {
       rec.errorHead = 'Expected to fail, but passed';
@@ -176,9 +197,16 @@ export default class PlayniumReporter implements Reporter {
     const { passRates } = summary(runs);
     const infra = infraFailures(run);
 
-    const outDir = resolve(this.rootDir, this.opts.outputDir);
+    const outDir = this.outDir;
     mkdirSync(outDir, { recursive: true });
-    writeFileSync(join(outDir, 'index.html'), renderHtml({ latest: run, runs, scores, clusters, passRates, infra }), 'utf8');
+    // Playnium's own markdown, shown inline under its failed test, redacted line by line like
+    // every other text the report shows. Read now, not stored: history keeps references.
+    const inline = collectInline(tests, (ref) => {
+      const text = ref.path ? readSmall(resolve(outDir, ref.path)) : this.bodies.get(ref);
+      return text == null ? null : text.split('\n').map(this.redact).join('\n');
+    });
+    const reportDir = relative(this.rootDir, outDir).split(sep).join('/');
+    writeFileSync(join(outDir, 'index.html'), renderHtml({ latest: run, runs, scores, clusters, passRates, infra, inline, reportDir }), 'utf8');
     writeFileSync(join(outDir, 'summary.json'), JSON.stringify({ run: run.runId, totals, flakyInHistory: scores.filter((s) => s.score > 0).length, infra: infra.length, clusters: clusters.map((c) => ({ head: c.head, count: c.count })) }, null, 2));
 
     if (this.opts.stdout) {

@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
-import { attachmentHref, attachmentRef, collectInline, INLINE_MAX_BYTES, inlinable, isTrace } from '../src/attachments.ts';
-import { renderHtml } from '../src/html.ts';
-import type { AttachmentRef, RunRecord, TestRecord } from '../src/types.ts';
+import { attachmentHref, attachmentRef, collectInline, INLINE_MAX_BYTES, inlinable, isTrace } from '../src/attachments.js';
+import { renderHtml } from '../src/html.js';
+import type { AttachmentRef, RunRecord, TestRecord } from '../src/types.js';
 
 // M4-S04: the report links a failed test's attachments and shows Playnium's markdown inline.
 const root = resolve('/proj');

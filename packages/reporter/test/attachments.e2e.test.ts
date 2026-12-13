@@ -18,7 +18,8 @@ test('a failed test links its trace and attachments, inlines small Playnium mark
     mkdirSync(join(dir, 'tests'));
     writeFileSync(join(dir, 'playwright.config.ts'), `
 import { defineConfig } from '@playwright/test';
-export default defineConfig({ testDir: 'tests', use: { trace: 'on' }, reporter: [[${JSON.stringify(reporter)}, { stdout: false }]] });
+// outputDir set: Playwright's default is next to the nearest package.json, outside this folder.
+export default defineConfig({ testDir: 'tests', outputDir: 'test-results', use: { trace: 'on' }, reporter: [[${JSON.stringify(reporter)}, { stdout: false }]] });
 `);
     writeFileSync(join(dir, 'tests', 'attach.spec.ts'), `
 import { test } from '@playwright/test';
@@ -45,7 +46,8 @@ test('fails with attachments', async ({}, testInfo) => {
     assert.ok(html.includes('&lt;b&gt;not html&lt;/b&gt;'));
     assert.ok(!html.includes('abc123def456ghi789'), 'the token is redacted');
     assert.ok(!html.includes('x'.repeat(1000)), 'the big file is not inlined');
-    assert.match(html, /<a href="[^"]*playnium-big\.md">playnium-big\.md<\/a>/);
+    // Playwright copies a path attachment under `attachments/<name>-<hash>`; the link follows it.
+    assert.match(html, /<a href="\.\.\/test-results\/[^"]+\.md">playnium-big\.md<\/a>/);
     assert.match(html, /<summary>playnium-memo\.md<\/summary><pre>## From memory/);
     assert.match(html, /<code>npx playwright show-trace "test-results\/[^"]+\/trace\.zip"<\/code>/);
 
