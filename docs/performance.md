@@ -11,7 +11,7 @@ benchmark. `scripts/bench` (X-S03) will parse the table below, so this file is t
 | P-1 | init-script overhead per page load | ≤ 2 ms median | `/busy-network`, 20 loads, Chromium headless |
 | P-2 | `onTestEnd` per test | ≤ 1 ms median | 5,000 synthetic results |
 | P-3 | `renderHtml` at 5,000 tests | ≤ 2,000 ms; output ≤ 2 MB | fixture `RunRecord` |
-| P-4 | `HistoryStore.read(20)` at 50 MB | ≤ 100 ms | generated file |
+| P-4 | `HistoryStore.read(20)` at 50 MB | ≤ 100 ms (met by M4-S07: 20–57 ms; was 95–118 ms) | generated file |
 | P-5 | `errorSignature` | ≤ 50 µs per call | 10,000 calls, mixed corpus |
 | P-6 | `appIdle` resolution latency after last request | ≤ `quietMs` + 60 ms | `/busy-network` |
 | P-7 | `safeClick` overhead on a live click | ≤ 30 ms beyond `locator.click` | `/hydration` after hydration |
@@ -28,7 +28,7 @@ benchmark. `scripts/bench` (X-S03) will parse the table below, so this file is t
   per-request objects beyond the Map entry, removed on completion.
 - **`onTestEnd` is O(1).** Push a status, add a duration, compute one signature. All
   cross-test analysis lives in `onEnd`.
-- **`onEnd` reads a window, not the file.** M4-S07 makes `read()` tail the file.
+- **`onEnd` reads a window, not the file.** `read()` reads from the end and stops at the runs it needs (M4-S07).
 - **HTML is text, not a framework.** No bundled JS; the report is a string template.
   Attachments are linked, not embedded (M4-S04).
 - **Polling intervals are explicit.** `waitForFunction` polling is 25–50 ms; never tighter.
@@ -108,12 +108,18 @@ Paste the table into the PR when a story touches `initScript.ts`, `safeClick.ts`
   (M4-S08; no shell, no optional locks, 10 s timeout). Measured on this repository, Windows 11,
   20 runs: all three calls median 123 ms (p90 152 ms), `status` alone 49 ms (p90 54 ms); once
   per run, after the tests. `isInfraFailure` costs ~1 µs per failing attempt in `onTestEnd`.
-- `HistoryStore.read` loads the whole file today; P-4 will fail at 50 MB until M4-S07 tails it.
+- M4-S07: `HistoryStore.read` reads from the end in chunks of 64 KB doubling to 8 MB, and stops
+  at the runs it needs. Manual bench, Windows 11, generated 50 MB files, median of 15, two runs:
+  200 runs × 1,300 tests `read(20)` 19.5–22.0 ms (whole-file reader 94.8–118.4 ms); 100 runs ×
+  2,600 tests 51.4–56.6 ms (106.5–115.9 ms). Pruning costs, per run, in `onEnd`: under both
+  caps, counting the runs scans the file for newlines without decoding it (33–45 ms at 50 MB;
+  skipped when the size alone is over `maxBytes`); a prune copies the kept bytes once
+  (68–128 ms at 50 MB), about once every 20 runs thanks to the 90% headroom.
   M4-S09's schema check scans newest-first and skips newer-schema lines without using up the
   window, so each skipped line costs one more parse. Manual bench (Windows 11, 200 tests per
   run, `window` 20, median of 15): 100 runs 10.9 → 10.8 ms, 1,000 runs 66.8 → 62.0 ms; with the
   last 20 lines from a newer schema 11.2 → 14.9 ms and 63.6 → 73.9 ms. Since CI now keeps
-  history, the file grows by one line per CI run until M4-S07 caps it.
+  history, the file grows by one line per CI run; M4-S07 caps it.
 - M1-S11's `addEventListener` hook (manual bench, Windows 11, Chromium headless, `/busy-network`,
   40 interleaved loads per variant, two runs): init script ≤ 0.1 ms (timer resolution) for
   both versions; `load` median 10.7–10.8 ms vs 10.4–10.6 ms before the hook (no script:

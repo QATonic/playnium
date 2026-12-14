@@ -139,8 +139,10 @@ X-S01 is `done`, so `check-internals` fails the build on `new Function`/`eval` i
 `onTestEnd`, keyed `project::file::titlePath` (one record per `--repeat-each` repetition,
 same `id`). In `onEnd` it appends a `RunRecord` line to
 `.playnium/history.jsonl` (`store.ts`, append-only, next to the Playwright config; each line
-carries `schema`, `read` skips newer ones; CI restores and saves it with `actions/cache`), reads
-the last `window` runs, and passes them through pure functions:
+carries `schema`, `read` skips newer ones; CI restores and saves it with `actions/cache`), prunes
+it past `history.maxRuns`/`maxBytes` (M4-S07: the one rewrite, atomic, never below the runs
+read), reads the last `window` runs from the end of the file (`tail.ts`), and passes them
+through pure functions:
 
 - `signature.ts` — ordered regex `RULES` that strip volatile detail from the first error
   line and from the target locator (`Locator:` line, or the Call log's first `waiting for`;
