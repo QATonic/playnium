@@ -90,14 +90,77 @@ for (const [why, input] of KEPT) {
   test(`keeps: ${why}`, () => assert.equal(redact(input), input));
 }
 
-test('worst-case 4,000-character lines stay far inside the 1 ms onTestEnd budget order of magnitude', () => {
-  // Dotted and hyphenated runs made the first email and credentials rules quadratic (24–47 ms).
-  for (const line of ['a.'.repeat(2000), 'a-'.repeat(2000), 'a.'.repeat(1000) + '@' + 'a.'.repeat(999) + '1', 'x://'.repeat(1000)]) {
-    const started = performance.now();
-    redact(line);
-    assert.ok(performance.now() - started < 20, `${line.slice(0, 12)}… took too long`);
+// Worst-case line shapes, each `n` characters long. Dotted and hyphenated runs made the
+// first email and credentials rules quadratic (24–47 ms on 4,000 characters).
+const WORST_CASE: Record<string, (n: number) => string> = {
+  dotted: (n) => 'a.'.repeat(n / 2),
+  hyphenated: (n) => 'a-'.repeat(n / 2),
+  'email-like': (n) => 'a.'.repeat(n / 4) + '@' + 'a.'.repeat(n / 4 - 1) + '1',
+  'x:// runs': (n) => 'x://'.repeat(n / 4),
+};
+
+// Complexity, not speed: a wall-clock limit failed the gate on a busy machine (X-S10), and
+// absolute budgets are X-S03's (`pnpm bench`). One sample times a line STEP times longer
+// once; the other times the short line STEP times. Same characters, so linear rules make
+// that ratio about 1 and a quadratic one about STEP (4–7 measured, diluted by the linear
+// rules). Both samples span about the same wall time and alternate, the fastest of each is
+// kept, and load only ever adds time, so it mostly cancels out. The short line is 1,000
+// characters: below ~800 the bounded windows in the credentials rule are not yet full and
+// look superlinear. Measured (X-S10 Notes): current rules 0.6–2.1, quadratic ones 3.3–9.6.
+const SHORT = 1000;
+const STEP = 8;
+const SAMPLES = 7;
+const MAX_GROWTH = 3;
+// A quadratic rule exceeds MAX_GROWTH on every measurement; noise rarely does it twice.
+const MEASUREMENTS = 3;
+
+function growth(fn: (text: string) => string, line: (n: number) => string): number {
+  const short = line(SHORT);
+  const long = line(SHORT * STEP);
+  fn(short);
+  fn(long); // warm up: compile the regexes and the replacer before timing anything
+  let bestShort = Infinity;
+  let bestLong = Infinity;
+  for (let i = 0; i < SAMPLES; i++) {
+    let started = performance.now();
+    for (let j = 0; j < STEP; j++) fn(short);
+    bestShort = Math.min(bestShort, performance.now() - started);
+    started = performance.now();
+    fn(long);
+    bestLong = Math.min(bestLong, performance.now() - started);
   }
+  return bestLong / bestShort;
+}
+
+/** Throws unless `fn` scales about linearly on every worst-case shape. */
+function assertLinear(fn: (text: string) => string, shapes: Record<string, (n: number) => string> = WORST_CASE): void {
+  for (const [shape, line] of Object.entries(shapes)) {
+    const seen: number[] = [];
+    for (let m = 0; m < MEASUREMENTS; m++) {
+      seen.push(growth(fn, line));
+      if (seen.at(-1)! < MAX_GROWTH) break;
+    }
+    const ratios = seen.map((r) => r.toFixed(1)).join(', ');
+    assert.ok(seen.at(-1)! < MAX_GROWTH, `${shape}: ${STEP}x longer line costs ${ratios}x the time per character (limit ${MAX_GROWTH}x): superlinear`);
+  }
+}
+
+test('redact time grows linearly with line length on worst-case lines', () => {
+  assertLinear(redact);
 });
+
+// No-op proof for the guard above: the rules as they were before 77dd65b, which were
+// quadratic on these shapes, must fail it. Each runs as a custom pattern after the builtins.
+const QUADRATIC: Array<[rule: string, pattern: RegExp, shape: string]> = [
+  ['email', /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b/, 'dotted'],
+  ['credentials', /\b([a-z][a-z0-9+.-]*:\/\/)[^\/\s:@]+:[^\/\s@]+@/i, 'hyphenated'],
+];
+for (const [rule, pattern, shape] of QUADRATIC) {
+  test(`the growth guard fails on the quadratic ${rule} rule from before 77dd65b`, () => {
+    const slow = createRedactor({ patterns: [pattern] });
+    assert.throws(() => assertLinear(slow, { [shape]: WORST_CASE[shape]! }), /superlinear/);
+  });
+}
 
 test('every occurrence on a line is redacted, not just the first', () => {
   assert.equal(redact('a@example.com invited b@example.com'), '[redacted:email] invited [redacted:email]');
