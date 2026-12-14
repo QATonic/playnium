@@ -158,6 +158,10 @@ the last `window` runs, and passes them through pure functions:
   `unawaited: 'error'` fails the run from `onEnd`.
 - `githubSummary.ts` — when `GITHUB_STEP_SUMMARY` is set, appends a markdown summary for the
   run page. Nested Playwright runs in tests and evals delete that variable.
+- `quarantine.ts` — `.playnium/quarantine.json` (M4-S02): quarantined failures go to
+  `totals.quarantined`, out of clusters; `shouldPass` turns a run whose only failures are
+  quarantined into passed from `onEnd` (`quarantine.gate`). `cli.ts` is the `playnium` bin
+  (`quarantine add|remove|list`); it is the only writer of that file.
 
 Outcomes use Playwright's `test.outcome()`: an expected failure (`test.fail()`) counts as
 **passed** and is never clustered; a `test.fail()` that passes is an unexpected failure.
@@ -205,7 +209,7 @@ with `pnpm backlog set`, not by hand.
 - `packages/eslint-config` — `@playnium/eslint-config`: flat config on
   `eslint-plugin-playwright` plus `playnium/no-playwright-internals`.
 - `packages/reporter` — `@playnium/reporter`: run history (`.playnium/history.jsonl`),
-  flake scoring, failure clustering, HTML report.
+  flake scoring, failure clustering, HTML report, quarantine and the `playnium` CLI.
 - `examples/flaky-demo` — a deliberately flaky app plus `naive.spec.ts` (expected to
   fail) and `playnium.spec.ts` (expected to pass). This is the eval harness.
 - `examples/frameworks` — real React/Vue/Angular SSR pages (deps: react, react-dom, vue,

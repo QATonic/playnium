@@ -77,6 +77,10 @@ Paste the table into the PR when a story touches `initScript.ts`, `safeClick.ts`
 - M1-S02 adds `request`/`response` listeners to contexts that start from a `playnium.auth`
   session: Playwright then delivers an event per request; only main-frame navigations do
   more (one `allHeaders()` read each). Contexts without `auth` are unchanged.
+- M4-S02's quarantine runs in `onEnd` only: one pass over the records of the runs read
+  (`max(window, 10)`), not entries × runs. Measured, Windows 11, 20 runs × 5,000 tests with
+  100 entries: 7.6 ms per run. Counting tests that did not run walks the suite once, and only
+  when the run failed with a quarantine file present. `onTestEnd` is unchanged.
 - M4-S05 builds the GitHub job summary in `onEnd`, once per run, from the already computed
   scores and clusters: string operations on at most 10 rows, no file reads. Manual bench:
   66 µs per call for 20 clusters and 50 flaky tests, rendered up to a few times to fit 2 KB.

@@ -60,7 +60,7 @@ ${f === 'c' ? "test('c fails', () => { throw new Error('boom'); });" : ''}
     const run = JSON.parse(lines()[0]!) as Run;
     assert.equal(run.runId, 'ci-run-42-1');
     assert.equal(run.tests.length, 7);
-    assert.deepEqual(run.totals, { passed: 5, failed: 1, flaky: 1, skipped: 0 });
+    assert.deepEqual(run.totals, { passed: 5, failed: 1, flaky: 1, skipped: 0, quarantined: 0 });
     // Retries stay inside a shard, and survive the merge.
     assert.deepEqual(run.tests.find((t) => t.title === 'b passes on retry')?.attempts, ['failed', 'passed']);
     // The run started when the first shard did, not when the merge ran.
@@ -120,7 +120,7 @@ test('fails on the first try of the job only', () => { expect(process.env.FIRST_
     assert.deepEqual(run.tests[0]!.attempts, ['failed', 'passed']);
     assert.equal(run.tests[0]!.outcome, 'flaky');
     assert.notEqual(run.tests[0]!.errorSignature, null); // the failure is kept, as for a retry
-    assert.deepEqual(run.totals, { passed: 0, failed: 0, flaky: 1, skipped: 0 });
+    assert.deepEqual(run.totals, { passed: 0, failed: 0, flaky: 1, skipped: 0, quarantined: 0 });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

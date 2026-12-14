@@ -1,4 +1,4 @@
-import type { FullConfig, FullResult, Reporter, Suite, TestCase, TestResult, TestStep } from '@playwright/test/reporter';
+import type { FullConfig, FullResult, Reporter, Suite, TestCase, TestError, TestResult, TestStep } from '@playwright/test/reporter';
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dirname, join, relative, resolve, sep } from 'node:path';
@@ -12,10 +12,12 @@ import { renderHtml } from './html.js';
 import { githubSummary, writeGithubSummary } from './githubSummary.js';
 import { attachmentRef, collectInline, inlinable, INLINE_MAX_BYTES, INLINE_TOTAL_BYTES } from './attachments.js';
 import { UnawaitedSteps } from './unawaited.js';
+import { parseQuarantine, quarantineReport, RELEASE_AFTER_RUNS, shouldPass, type QuarantineEntry } from './quarantine.js';
 import type { AttachmentRef, RunRecord, Status, TestRecord } from './types.js';
 
 export type { RunRecord, TestRecord, AttachmentRef, FlakeScore, FailureCluster } from './types.js';
 export type { UnawaitedAssertion } from './unawaited.js';
+export type { QuarantineEntry, QuarantineFile } from './quarantine.js';
 export { errorSignature, errorHead } from './signature.js';
 export { flakeScores, failureClusters, summary } from './analyze.js';
 export { HistoryStore } from './store.js';
@@ -42,6 +44,19 @@ export interface PlayniumReporterOptions {
    * `'off'` ignores them.
    */
   unawaited?: 'warn' | 'error' | 'off';
+  /**
+   * Known-flaky tests a human listed (M4-S02). They still run; a failure of one counts in
+   * `totals.quarantined`, not `totals.failed`. Edit the file with `playnium quarantine`.
+   */
+  quarantine?: {
+    /** Default `.playnium/quarantine.json` next to the Playwright config. */
+    file?: string;
+    /**
+     * Default `true`: a run whose only failures are quarantined tests passes (exit code 0).
+     * `false` keeps the exit code Playwright set; the totals are split either way.
+     */
+    gate?: boolean;
+  };
 }
 
 // A single-line error can be megabytes (a dumped response). Redaction runs on a bounded
@@ -122,7 +137,15 @@ export default class PlayniumReporter implements Reporter {
   // objects (a re-run shard job), replayed in blob-name order, not time order (M4-S01).
   private attemptStarts = new Map<string, number[]>();
   private cases = new Map<string, Map<TestCase, { start: number; outcome: TestRecord['outcome'] }>>();
-  private readonly opts: Required<Omit<PlayniumReporterOptions, 'redact'>>;
+  private readonly opts: Required<Omit<PlayniumReporterOptions, 'redact' | 'quarantine'>>;
+  private readonly quarantineGate: boolean;
+  private quarantineFile: string;
+  private quarantined = new Map<string, QuarantineEntry>();
+  private failOnFlakyTests = false;
+  // Errors outside any test (global setup, a worker crash, no tests found): the run failed for
+  // something quarantine cannot excuse.
+  private globalErrors = 0;
+  private suite: Suite | undefined;
   private readonly redact: (text: string) => string;
   private outDir = '';
   // Bodies of in-memory Playnium markdown attachments small enough to inline: the record keeps
@@ -134,16 +157,26 @@ export default class PlayniumReporter implements Reporter {
   constructor(options: PlayniumReporterOptions = {}) {
     this.opts = { historyFile: options.historyFile ?? '', outputDir: options.outputDir ?? 'playnium-report', window: options.window ?? 20, stdout: options.stdout ?? true, unawaited: options.unawaited ?? 'warn' };
     this.redact = createRedactor(options.redact);
+    this.quarantineGate = options.quarantine?.gate ?? true;
+    this.quarantineFile = options.quarantine?.file ?? '';
   }
 
   printsToStdio() { return false; }
 
-  onBegin(config: FullConfig, _suite: Suite) {
+  onBegin(config: FullConfig, suite: Suite) {
+    this.suite = suite;
     // `config.rootDir` is the test directory; outputs belong next to the config file.
     this.rootDir = config.configFile ? dirname(config.configFile) : config.rootDir;
     this.startedAt = new Date();
     if (!this.opts.historyFile) this.opts.historyFile = join(this.rootDir, '.playnium', 'history.jsonl');
     this.outDir = resolve(this.rootDir, this.opts.outputDir);
+    this.failOnFlakyTests = (config as { failOnFlakyTests?: boolean }).failOnFlakyTests === true;
+    this.quarantineFile = this.quarantineFile ? resolve(this.rootDir, this.quarantineFile) : join(this.rootDir, '.playnium', 'quarantine.json');
+    this.quarantined = readQuarantine(this.quarantineFile);
+  }
+
+  onError(_error: TestError) {
+    this.globalErrors++;
   }
 
   onStepBegin(_test: TestCase, result: TestResult, step: TestStep) {
@@ -242,9 +275,10 @@ export default class PlayniumReporter implements Reporter {
 
   async onEnd(result: FullResult): Promise<{ status?: FullResult['status'] } | undefined> {
     const tests = [...this.tests.values()];
-    const totals = { passed: 0, failed: 0, flaky: 0, skipped: 0 };
+    const totals = { passed: 0, failed: 0, flaky: 0, skipped: 0, quarantined: 0 };
     for (const t of tests) {
       if (t.outcome === 'expected') totals.passed++;
+      else if (t.outcome === 'unexpected' && this.quarantined.has(t.id)) totals.quarantined++;
       else if (t.outcome === 'unexpected') totals.failed++;
       else if (t.outcome === 'flaky') totals.flaky++;
       else totals.skipped++;
@@ -268,10 +302,15 @@ export default class PlayniumReporter implements Reporter {
     // Attachment references are for this run's report only: nothing reads them back from
     // history (security rule 8), and they would grow every line (P-8).
     const appended = store.append({ ...run, tests: tests.map(({ attachments: _, unawaited: __, ...t }) => t) }, { once: named });
-    const runs = store.read(this.opts.window);
+    // Ready-to-release needs the last RELEASE_AFTER_RUNS runs even when the window is shorter.
+    const read = store.read(Math.max(this.opts.window, RELEASE_AFTER_RUNS));
+    const runs = read.slice(-this.opts.window);
     const skippedNewer = store.skippedNewer;
     const scores = flakeScores(runs, this.opts.window);
-    const clusters = failureClusters(runs, this.opts.window);
+    // Quarantined failures are listed in their own section, not clustered with real ones.
+    const unquarantined = runs.length ? [...runs.slice(0, -1), { ...runs[runs.length - 1]!, tests: runs[runs.length - 1]!.tests.filter((t) => !this.quarantined.has(t.id)) }] : runs;
+    const clusters = failureClusters(unquarantined, this.opts.window);
+    const quarantine = quarantineReport(read, this.quarantined, scores);
     const { passRates } = summary(runs);
     const infra = infraFailures(run);
 
@@ -286,26 +325,58 @@ export default class PlayniumReporter implements Reporter {
       return text == null ? null : this.redact(text);
     });
     const reportDir = relative(this.rootDir, outDir).split(sep).join('/');
-    writeFileSync(join(outDir, 'index.html'), renderHtml({ latest: run, runs, scores, clusters, passRates, infra, inline, reportDir }), 'utf8');
+    writeFileSync(join(outDir, 'index.html'), renderHtml({ latest: run, runs, scores, clusters, passRates, infra, inline, reportDir, quarantine }), 'utf8');
     // GitHub Actions sets GITHUB_STEP_SUMMARY for every step: the block shows on the run page
     // (M4-S05). PLAYNIUM_REPORT_URL, if you set it, links the full report.
     const stepSummary = process.env.GITHUB_STEP_SUMMARY;
     if (stepSummary) writeGithubSummary(stepSummary, () => githubSummary({ latest: run, runs, scores, clusters, infra, window: this.opts.window, reportUrl: process.env.PLAYNIUM_REPORT_URL }));
-    writeFileSync(join(outDir, 'summary.json'), JSON.stringify({ run: run.runId, totals, flakyInHistory: scores.filter((s) => s.score > 0).length, infra: infra.length, clusters: clusters.map((c) => ({ head: c.head, count: c.count })), unawaited }, null, 2));
+    writeFileSync(join(outDir, 'summary.json'), JSON.stringify({ run: run.runId, totals, flakyInHistory: scores.filter((s) => s.score > 0).length, infra: infra.length, clusters: clusters.map((c) => ({ head: c.head, count: c.count })), unawaited, quarantine: { active: this.quarantined.size, failed: quarantine.failed, readyToRelease: quarantine.readyToRelease, suggested: quarantine.suggested.map((s) => s.id), unknown: quarantine.unknown } }, null, 2));
+    // Counted only when it can matter: one walk over the suite, once per run.
+    const didNotRun = this.quarantined.size && result.status === 'failed' ? (this.suite?.allTests() ?? []).filter(notRun).length : 0;
+    const quarantinePasses = shouldPass({ status: result.status, gate: this.quarantineGate, quarantined: this.quarantined, tests, failOnFlakyTests: this.failOnFlakyTests, globalErrors: this.globalErrors, didNotRun });
+    // A run quarantine passes counts as passed here: an unawaited assertion still fails it.
+    const unawaitedFails = this.opts.unawaited === 'error' && unawaited.length > 0 && (result.status === 'passed' || quarantinePasses);
 
     if (this.opts.stdout) {
       const flakyN = scores.filter((s) => s.score > 0).length;
-      console.log(`\n[playnium] ${totals.passed} passed, ${totals.failed} failed, ${totals.flaky} flaky, ${totals.skipped} skipped · ${flakyN} flaky in history · ${clusters.length} failure cluster${clusters.length === 1 ? '' : 's'}${infra.length ? ` · ${infra.length} infrastructure failure${infra.length === 1 ? '' : 's'}` : ''}`);
+      console.log(`\n[playnium] ${totals.passed} passed, ${totals.failed} failed, ${totals.flaky} flaky, ${totals.skipped} skipped${this.quarantined.size ? `, ${totals.quarantined} quarantined` : ''} · ${flakyN} flaky in history · ${clusters.length} failure cluster${clusters.length === 1 ? '' : 's'}${infra.length ? ` · ${infra.length} infrastructure failure${infra.length === 1 ? '' : 's'}` : ''}`);
       // Says how much history the scores rest on: in CI, 1 means the cache was not restored.
       if (!appended) console.log(`[playnium] run ${run.runId} is already in the history (PLAYNIUM_RUN_ID): not appended again`);
       console.log(`[playnium] ${runs.length === this.opts.window ? `${runs.length}+ runs in history (the last ${runs.length} analyzed)` : `${runs.length} run${runs.length === 1 ? '' : 's'} in history`}${skippedNewer ? ` · skipped ${skippedNewer} line${skippedNewer === 1 ? '' : 's'} written by a newer @playnium/reporter` : ''}`);
       if (unawaited.length) {
         console.log(`[playnium] ${unawaited.length} assertion${unawaited.length === 1 ? '' : 's'} nobody awaited${this.opts.unawaited === 'error' ? ' (unawaited: \'error\': the run fails)' : ''}: ${unawaited.slice(0, 5).map((u) => `${u.assertion} at ${u.location}`).join('; ')}${unawaited.length > 5 ? '; …' : ''}`);
       }
+      const q = [quarantine.readyToRelease.length ? `${quarantine.readyToRelease.length} ready to release` : '', quarantine.suggested.length ? `${quarantine.suggested.length} suggested` : '', quarantine.unknown.length ? `${quarantine.unknown.length} not in recent history` : ''].filter(Boolean);
+      if (q.length) console.log(`[playnium] quarantine: ${q.join(' · ')} (see the report)`);
       console.log(`[playnium] report: ${join(outDir, 'index.html')}`);
     }
+    // Said whatever `stdout` is: the exit code changes here.
+    if (quarantinePasses && !unawaitedFails) console.error(`[playnium] every failure is a quarantined test (${totals.quarantined}): the run passes (quarantine.gate)`);
     // Only a passed run: an interrupted one (Ctrl-C, exit 130) or a failed one keeps its status.
-    if (this.opts.unawaited === 'error' && unawaited.length && result.status === 'passed') return { status: 'failed' };
+    if (unawaitedFails) return { status: 'failed' };
+    if (quarantinePasses) return { status: 'passed' };
     return undefined;
   }
+}
+
+// Playwright's own rule (`didNotRun`, runner/lastRun.ts): skipped, not interrupted, and either
+// never given a result (a project whose dependency failed, max failures reached) or not
+// skipped on purpose (the rest of a serial group, tests after a failed beforeAll).
+function notRun(test: TestCase): boolean {
+  if (test.outcome() !== 'skipped') return false;
+  if (test.results.some((r) => r.status === 'interrupted')) return false;
+  return test.results.length === 0 || test.expectedStatus !== 'skipped';
+}
+
+// Read once per run. Missing: nothing quarantined. Unreadable or malformed: nothing quarantined
+// either (a broken file must not hide a real failure), said once on stderr.
+function readQuarantine(file: string): Map<string, QuarantineEntry> {
+  let text: string;
+  try { text = readFileSync(file, 'utf8'); } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') console.error(`[playnium] quarantine: cannot read ${file} (${(e as Error).message}); nothing is quarantined this run`);
+    return new Map();
+  }
+  const { entries, error } = parseQuarantine(text);
+  if (error) console.error(`[playnium] quarantine: ${file}: ${error}; nothing is quarantined this run`);
+  return entries;
 }

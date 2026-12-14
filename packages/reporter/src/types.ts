@@ -66,7 +66,8 @@ export interface RunRecord {
   /** `dirty`: tracked files had uncommitted changes. Absent when git could not tell. */
   git?: { branch?: string; sha?: string; dirty?: boolean };
   ci?: { provider?: string; buildId?: string };
-  totals: { passed: number; failed: number; flaky: number; skipped: number };
+  /** `failed` leaves out quarantined tests; `quarantined` counts those that failed (M4-S02; absent before). */
+  totals: { passed: number; failed: number; flaky: number; skipped: number; quarantined?: number };
   tests: TestRecord[];
 }
 

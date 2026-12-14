@@ -96,6 +96,84 @@ The ESLint preset's `missing-playwright-await` (`@playnium/eslint-config`) catch
 mistakes before the run; this catches the ones lint cannot see, such as a helper that
 returns an assertion's promise and a caller that drops it.
 
+## Quarantine
+
+A known-flaky test turns every run red until someone fixes it, so it gets a `.skip` that
+nobody removes. Quarantine is the reviewable version (M4-S02): `.playnium/quarantine.json`,
+next to your Playwright config, lists tests by the id the report shows
+(`project::file::title › path`). A quarantined test **still runs** and still goes into
+history; a failure of one counts in `totals.quarantined`, not `totals.failed`, is not
+clustered, and by default does not fail the run.
+
+1. **Suggest.** The report's Quarantine section (and `playnium quarantine list --suggested`)
+   lists tests with a flake score of at least 30% over at least 5 runs, each with the command
+   that quarantines it. Playnium never adds a test itself.
+2. **A human adds it**, with a reason, and commits the change for review:
+   ```bash
+   pnpm exec playnium quarantine add "chromium::checkout.spec.ts::checkout › applies coupon" --reason "coupon service flakes, PAY-9" --owner payments
+   ```
+   `add` refuses an id that is in no run of `.playnium/history.jsonl` (a typo) and lists the
+   nearest ids; `--force` adds it anyway (a test that has not run yet).
+3. **Release.** A quarantined test that passed its last 10 runs since it was quarantined
+   (every `--repeat-each` repetition, retries-to-pass not counted) is marked **ready to
+   release** in the report and in `list`. Fix the cause, then `pnpm exec playnium quarantine remove "<id>"`.
+
+The report shows each entry's since-date, reason, owner, its last 10 runs and this run's
+outcome, and ids no recent run has (a renamed or deleted test). A quarantined test that failed
+stays in the failed-tests list, tagged `quarantined`, with its attachments and trace.
+
+**Commit the file.** `.playnium/` is usually gitignored for the history. A `!` exception has
+no effect while the folder itself is ignored, so ignore its contents instead:
+
+```gitignore
+.playnium/*
+!.playnium/quarantine.json
+```
+
+`summary.json` carries
+`totals.quarantined` and `quarantine: { active, failed, readyToRelease, suggested, unknown }`.
+
+**The exit code.** When every reason a run failed is a quarantined test, the reporter turns
+the run's status into passed (exit 0) and says so on stderr, whatever `stdout` is. Not when:
+- an error happened outside any test (global setup or teardown, a worker that crashed
+  between tests, no tests found, `maxFailures` reached);
+- any test did not run, by Playwright's own rule: the rest of a serial group, the tests after
+  a failed `beforeAll`, a project whose setup dependency failed. A quarantined failure that
+  keeps other tests from running still fails the run;
+- the run was interrupted or hit the global timeout;
+- `failOnFlakyTests` is on and a flaky test is not quarantined;
+- `unawaited: 'error'` fails the run.
+
+A worker crash *inside* a quarantined test is that test's failure, and is excused with it.
+Quarantined failures still count toward `maxFailures`. `quarantine: { gate: false }` keeps Playwright's exit
+code and still splits the totals, for teams that gate on `summary.json` themselves.
+
+**The CLI** is the `playnium` bin of this package, so run it with your package manager:
+`pnpm exec playnium`, `yarn playnium` or `npx --no-install playnium`. A bare
+`npx playnium` in a project without `@playnium/reporter` would download whatever npm package
+is named `playnium` and run it.
+
+```
+playnium quarantine add <test id> --reason <text> [--owner <name>] [--force]
+playnium quarantine remove <test id>
+playnium quarantine list [--suggested]
+  --dir <path>      folder of playwright.config (default: current folder)
+  --file <path>     quarantine file, in a .playnium folder (default: <dir>/.playnium/quarantine.json)
+  --history <path>  run history (default: <dir>/.playnium/history.jsonl)
+  --window <n>      runs scored for suggestions, as the reporter's `window` (default: 20)
+```
+
+Exit codes: 0 done, 1 refused (typo guard, already quarantined, not quarantined, not a test
+id, a file outside a `.playnium` folder, a malformed file), 2 wrong usage. The typo guard
+reads your local history: an id only CI has run is not in it, so point `--history` at a copy
+of CI's history (restored from its cache) rather than reaching for `--force`. `add` prints
+an add command only for an id that is safe to paste in double quotes: letters, marks and
+digits of any script, currency signs other than `$`, spaces and `._:/@,+=#()[]{}<>|&;*?~^'›-`.
+Any other character (`$`, a backtick, `\`, `!`, `%`, straight or curly quotes, which
+PowerShell reads as double quotes) means you quote the id yourself. The file is written sorted, with a fixed field order, through a temp
+file and a rename; a file that is not valid is refused, never overwritten. The CLI reads and
+writes only those two files: no shell, no network.
+
 ## Options
 
 | option | default | meaning |
@@ -106,9 +184,12 @@ returns an assertion's promise and a caller that drops it.
 | `stdout` | `true` | one-line summary at the end |
 | `redact` | `{ builtins: true }` | scrub secrets and personal data from error text, see below |
 | `unawaited` | `'warn'` | assertions nobody awaited: `'warn'` lists them, `'error'` also fails the run, `'off'` ignores them |
+| `quarantine` | `{ file: '.playnium/quarantine.json', gate: true }` | known-flaky tests, see [Quarantine](#quarantine); `gate: false` keeps Playwright's exit code. Keep `file` in a `.playnium` folder: the CLI writes nowhere else |
 
-`summary.json` is for CI: `{ run, totals, flakyInHistory, infra, clusters, unawaited }`. `infra` is
-the number of infrastructure failures in this run; they are also counted in `totals.failed`.
+`summary.json` is for CI: `{ run, totals, flakyInHistory, infra, clusters, unawaited, quarantine }`.
+`totals.failed` leaves out quarantined tests; `totals.quarantined` counts those that failed. `infra` is
+the number of infrastructure failures in this run; they are also counted in `totals.failed`
+(`totals.quarantined` for a quarantined test).
 
 ## Redaction
 
@@ -391,6 +472,26 @@ No failures.
 
 ## Limits
 
+- **Quarantine does not skip execution, only gating.** A quarantined test runs, takes its
+  time, and can still break things it shares (data, a server); `test.skip` is the tool for
+  that. A renamed test no longer matches its entry: the report lists the old id as not in
+  recent history, and the new one fails the run until it is quarantined again. An entry
+  quarantines the test in one project only; a test flaky on two browsers needs two entries.
+  A malformed `quarantine.json` quarantines nothing (said once on stderr), so the run gates
+  as if there were no file.
+  - **List `@playnium/reporter` first** in `reporter: [...]`. Reporters before it have
+    already printed the failed status when quarantine changes it, and if one of them fails
+    the run for its own reason, Playnium cannot tell that from a test failure and passes it.
+    A reporter after it can still fail the run.
+  - **Sharded runs:** shards that run only the `blob` reporter exit with Playwright's code,
+    and `merge-reports` sets the merged status itself, so the gate does not apply there.
+    Add `@playnium/reporter` to each shard's reporters for the gate, or gate on the merged
+    `summary.json`.
+  - An `afterAll` failure is reported on the last test of its group: if that test is
+    quarantined, the hook's failure is excused with it.
+  - The CLI takes no lock: two edits at the same moment can lose one. The file is meant to
+    change through reviewed commits, one at a time.
+
 - **Assertions nobody awaited: only passed attempts, only ones still running at the end.**
   - An unawaited locator or page assertion (`toBeVisible`, `toHaveTitle`) is not listed:
     Playwright already fails that test when its page closes ("session closed"), at the right
@@ -407,8 +508,8 @@ No failures.
 - **History in CI needs your cache** ([recipes](#history-in-ci)). Two jobs that run at the
   same time on one branch both restore the same history, and the later save wins, so the
   other job's run is missing from the next restore.
-- Sharded CI runs produce one history line per shard; merging across shards is planned
-  (M4-S01, which will first try `playwright merge-reports --reporter=@playnium/reporter`).
+- Sharded CI runs produce one history line per shard unless you merge them with
+  `playwright merge-reports` ([Sharded runs](#sharded-runs)).
 - **Flips need git.** Without a known commit and a clean working tree on both runs, a flip
   never counts; only retries-to-pass do (the report says so for the run). That covers a
   laptop with uncommitted changes, a machine without `git`, and a CI container job where git

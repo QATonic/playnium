@@ -37,7 +37,7 @@ test('always passes', () => {});
     const summary = JSON.parse(readFileSync(join(dir, 'playnium-report', 'summary.json'), 'utf8')) as {
       totals: { passed: number; failed: number }; flakyInHistory: number; clusters: Array<{ count: number }>;
     };
-    assert.deepEqual(summary.totals, { passed: 3, failed: 1, flaky: 0, skipped: 0 });
+    assert.deepEqual(summary.totals, { passed: 3, failed: 1, flaky: 0, skipped: 0, quarantined: 0 });
     assert.equal(summary.clusters.length, 1);
     assert.equal(summary.clusters[0]!.count, 1);
     // A pass and a fail of one test in one run is a flaky event for it.

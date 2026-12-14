@@ -936,3 +936,102 @@ test('poll not awaited', async () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// M4-S02: quarantine. A test listed in .playnium/quarantine.json still runs (Playwright's own
+// JSON report says it failed), but its failure is counted apart (totals.quarantined) and, by
+// default, does not fail the run. Any other failure still does. Nested runs: the result under
+// test is the whole run's exit code.
+const QUARANTINE_SPEC = `
+import { test, expect } from '@playwright/test';
+test('known flaky: rounding', () => { expect(0.1 + 0.2).toBe(0.3); });
+test('healthy', () => {});
+`;
+const QUARANTINE_FILE = { '.playnium/quarantine.json': JSON.stringify({ '::nested.spec.ts::known flaky: rounding': { since: '2026-12-01T00:00:00.000Z', reason: 'float rounding, PAY-123', owner: 'payments' } }) };
+type QSummary = { totals: { passed: number; failed: number; quarantined: number }; quarantine: { active: number; failed: string[] } };
+const qSummary = (dir: string): QSummary => JSON.parse(readFileSync(join(dir, 'playnium-report', 'summary.json'), 'utf8'));
+
+test.describe('quarantine (M4-S02)', () => {
+  test('a run whose only failure is quarantined passes, and the test still ran', async ({ baseURL }, testInfo) => {
+    test.setTimeout(300_000);
+    const { code, output, dir } = await nestedRun(testInfo, baseURL, QUARANTINE_SPEC, {}, { playniumReport: true, files: QUARANTINE_FILE });
+    try {
+      expect(code, output).toBe(0);
+      expect(nestedStatuses(dir)).toEqual({ 'known flaky: rounding': 'failed', healthy: 'passed' });
+      const s = qSummary(dir);
+      expect(s.totals).toMatchObject({ passed: 1, failed: 0, quarantined: 1 });
+      expect(s.quarantine).toMatchObject({ active: 1, failed: ['::nested.spec.ts::known flaky: rounding'] });
+      const html = readFileSync(join(dir, 'playnium-report', 'index.html'), 'utf8');
+      expect(html).toContain('Quarantine');
+      expect(html).toContain('float rounding, PAY-123');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('a failure that is not quarantined still fails the run', async ({ baseURL }, testInfo) => {
+    test.setTimeout(300_000);
+    const spec = QUARANTINE_SPEC + `test('new regression', () => { expect(1).toBe(2); });
+`;
+    const { code, output, dir } = await nestedRun(testInfo, baseURL, spec, {}, { playniumReport: true, files: QUARANTINE_FILE });
+    try {
+      expect(code, output).toBe(1);
+      expect(qSummary(dir).totals).toMatchObject({ passed: 1, failed: 1, quarantined: 1 });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // Review BLOCK: a quarantined failure that stops other tests from running (a serial group, a
+  // failed beforeAll, a setup project a project depends on) must not pass the run: those tests
+  // never ran. Playwright's own didNotRun rule decides.
+  test('a quarantined failure that kept other tests from running still fails the run', async ({ baseURL }, testInfo) => {
+    test.setTimeout(300_000);
+    const spec = `
+import { test, expect } from '@playwright/test';
+test.describe.serial('checkout', () => {
+  test('known flaky: rounding', () => { expect(0.1 + 0.2).toBe(0.3); });
+  test('pays', () => {});
+});
+`;
+    const files = { '.playnium/quarantine.json': JSON.stringify({ '::nested.spec.ts::checkout › known flaky: rounding': { since: '2026-12-01T00:00:00.000Z', reason: 'r' } }) };
+    const { code, output, dir } = await nestedRun(testInfo, baseURL, spec, {}, { playniumReport: true, files });
+    try {
+      expect(code, output).toBe(1);
+      expect(qSummary(dir).totals).toMatchObject({ failed: 0, quarantined: 1, skipped: 1 });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('a quarantined test whose beforeAll failure skipped the rest of its group still fails the run', async ({ baseURL }, testInfo) => {
+    test.setTimeout(300_000);
+    const spec = `
+import { test, expect } from '@playwright/test';
+test.describe('cart', () => {
+  test.beforeAll(() => { expect(0.1 + 0.2).toBe(0.3); });
+  test('known flaky: totals', () => {});
+  test('checks out', () => {});
+});
+`;
+    // Playwright reports the beforeAll failure on the group's first test; the second never runs.
+    const files = { '.playnium/quarantine.json': JSON.stringify({ '::nested.spec.ts::cart › known flaky: totals': { since: '2026-12-01T00:00:00.000Z', reason: 'r' } }) };
+    const { code, output, dir } = await nestedRun(testInfo, baseURL, spec, {}, { playniumReport: true, files });
+    try {
+      expect(code, output).toBe(1);
+      expect(qSummary(dir).totals).toMatchObject({ failed: 0, quarantined: 1, skipped: 1 });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('quarantine: { gate: false } keeps Playwright\'s exit code and still splits the totals', async ({ baseURL }, testInfo) => {
+    test.setTimeout(300_000);
+    const { code, output, dir } = await nestedRun(testInfo, baseURL, QUARANTINE_SPEC, {}, { playniumReport: { quarantine: { gate: false } }, files: QUARANTINE_FILE });
+    try {
+      expect(code, output).toBe(1);
+      expect(qSummary(dir).totals).toMatchObject({ passed: 1, failed: 0, quarantined: 1 });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

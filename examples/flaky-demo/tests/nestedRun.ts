@@ -1,11 +1,11 @@
 // Shared by the naive and playnium specs. Not a spec file: no project's testMatch picks it up.
 import { execFile } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 // A one-off Playwright run in a fresh folder inside the demo (so imports resolve), against
 // this run's server. Returns its exit code and output; the caller removes `dir`.
-export async function nestedRun(testInfo: { config: { configFile?: string } }, baseURL: string | undefined, spec: string, env: NodeJS.ProcessEnv = {}, opts: { playniumReport?: boolean | Record<string, unknown> } = {}) {
+export async function nestedRun(testInfo: { config: { configFile?: string } }, baseURL: string | undefined, spec: string, env: NodeJS.ProcessEnv = {}, opts: { playniumReport?: boolean | Record<string, unknown>; files?: Record<string, string> } = {}) {
   const demo = dirname(testInfo.config.configFile!);
   const dir = mkdtempSync(join(demo, '.tmp-nested-'));
   try {
@@ -14,6 +14,11 @@ import { defineConfig } from '@playwright/test';
 export default defineConfig({ testDir: '.', outputDir: 'nested-results', workers: 1, timeout: 120000, reporter: [['line'], ['json', { outputFile: 'report.json' }]${opts.playniumReport ? `, ['@playnium/reporter', ${JSON.stringify({ stdout: false, ...(typeof opts.playniumReport === 'object' ? opts.playniumReport : {}) })}]` : ''}], use: { baseURL: ${JSON.stringify(baseURL)} } });
 `);
     writeFileSync(join(dir, 'nested.spec.ts'), spec);
+    // Extra files next to the nested config, e.g. `.playnium/quarantine.json` (M4-S02).
+    for (const [name, text] of Object.entries(opts.files ?? {})) {
+      mkdirSync(dirname(join(dir, name)), { recursive: true });
+      writeFileSync(join(dir, name), text);
+    }
   } catch (error) {
     rmSync(dir, { recursive: true, force: true });
     throw error;
