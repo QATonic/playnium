@@ -27,7 +27,8 @@ export default defineConfig({
 ```
 
 Open `playnium-report/index.html` after a run. History accumulates in
-`.playnium/history.jsonl` (append-only). In CI, cache it: see [History in CI](#history-in-ci).
+`.playnium/history.jsonl`, appended to and capped (see [History size](#history-size)). In CI,
+cache it: see [History in CI](#history-in-ci).
 
 ## What it computes
 
@@ -178,7 +179,8 @@ writes only those two files: no shell, no network.
 
 | option | default | meaning |
 |---|---|---|
-| `historyFile` | `.playnium/history.jsonl` | append-only run history |
+| `historyFile` | `.playnium/history.jsonl` | run history, one line per run |
+| `history` | `{ maxRuns: 200, maxBytes: 50_000_000 }` | caps on the history file, see [History size](#history-size); `0` means no cap |
 | `outputDir` | `playnium-report` | where `index.html` and `summary.json` go |
 | `window` | `20` | runs analyzed for scores and clusters |
 | `stdout` | `true` | one-line summary at the end |
@@ -245,6 +247,40 @@ share it. What it does not do:
   and any `key=value` text in a message is treated like a query parameter.
 - Only the first 4,000 characters of an error's first line, and of the locator line, are
   considered; a longer line ends in `[truncated]`.
+
+## History size
+
+History is only ever appended to, with one exception: past its caps, the reporter drops the
+oldest runs. By default that is more than 200 runs or more than 50 MB (about 100 runs of a
+5,000-test suite); set them with `history: { maxRuns, maxBytes }`, and `0` turns a cap off.
+
+- **When:** at the end of a run, after the run is written and before the report reads the
+  history, so the report already sees the capped file.
+- **How much:** the newest runs that fit in 90% of both caps, so the file is not rewritten
+  on every run once it is full: about once every 20 runs at `maxRuns: 200`.
+- **Never fewer than the report reads:** `window` runs (10 or more, for quarantine). If those
+  alone are over `maxBytes`, they are kept and the log says so. Never fewer than one run.
+- **Byte for byte:** the kept lines are copied as they are, lines from a newer reporter
+  included. Nothing is parsed or re-serialized.
+- **Atomic:** the kept lines go to `history.jsonl.<pid>.tmp` in the same folder, which is then
+  renamed over the history. A crash at any point leaves the old file or the new one, never a
+  mix; a crash before the rename can leave that `.tmp` file behind, which is safe to delete.
+- **Said once, on stderr,** whatever `stdout` is:
+
+  ```
+  [playnium] history pruned: 211 → 180 runs, 52.4 → 44.6 MB (history.maxRuns 200, history.maxBytes 50000000)
+  ```
+
+  If pruning fails (a locked file, a full disk), it says so and the history stays as it was;
+  the run's result does not change.
+
+Keep `maxRuns` well above `window`: with `maxRuns` at or below the runs the report reads,
+every run rewrites the file. A history that only one process writes at a time is assumed: a
+run appending while another prunes can lose that one line. Every CI recipe below has one
+writer per cache key.
+
+Reading is cheap at any size: the reporter reads the history from its end and stops at the
+runs it needs (`read(20)` on a 50 MB file: 20–57 ms).
 
 ## History in CI
 
