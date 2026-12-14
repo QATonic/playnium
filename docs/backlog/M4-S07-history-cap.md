@@ -3,7 +3,7 @@ id: M4-S07
 title: History pruning and size cap
 module: 4
 epic: report
-status: in-progress
+status: review
 size: S
 agent: reporter-dev
 blocked-by: []
@@ -27,7 +27,7 @@ from the end rather than reading the whole file.
 - [x] Bench: `read(20)` on a 50 MB file completes in ≤ 100 ms
 - [x] Prune keeps exactly the newest `floor(0.9 × maxRuns)` (decision 3 below; was "exactly `maxRuns` newest"), preserves order, and is atomic (test kills the process mid-write with a fault-injection flag and verifies the file is either old or new, never partial)
 - [x] README: the exception to append-only is documented
-- [ ] `pnpm gate` green
+- [x] `pnpm gate` green
 
 ## Notes
 
