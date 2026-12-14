@@ -17,7 +17,7 @@ every `≤ <n> <unit>` before a note in parentheses is a limit, and a row with n
 | P-5 | `errorSignature` | ≤ 50 µs per call | 10,000 calls, mixed corpus |
 | P-6 | `appIdle` resolution latency after last request | ≤ `quietMs` + 60 ms | `/busy-network` |
 | P-7 | `safeClick` overhead on a live click | ≤ 30 ms beyond `locator.click` | `/hydration` after hydration |
-| P-8 | history file growth | ≤ 10 KB per 100 tests per run | measured from `history.jsonl` |
+| P-8 | history file growth | ≤ 40 KB per 100 tests per run (raised from 10 KB by the human on 2026-12-14, X-S03: the record shape cannot reach 10 KB; measured 29.2 KB) | measured from `history.jsonl` |
 | P-9 | `gotoReady` on a page with no framework fingerprint | ≤ `quietMs` + 1,000 ms after `load` (met by M1-S13: median 295 ms, p90 321 ms over 20 loads of `/plain-app` with `#app`/`#root`; was 10,089 ms); asserted per eval run | `/plain-app` |
 | P-10 | browser launches for a test that uses only `request` | 0 (met by M1-S15: the `api-only` project runs with a browser path that does not exist; was 1 per worker plus a page per test) | API-only eval project |
 | P-11 | eval suite at `--workers=8` | 0 unexpected outcomes over `--repeat-each=10` (met by X-S04: 3 × 330/330 on 2026-11-30; was 3/15 red on `-g hydration`) | `pnpm eval:stress` |
@@ -59,10 +59,12 @@ Paste the table into the PR when a story touches `initScript.ts`, `safeClick.ts`
 First runs (X-S03, Windows 11, 2026-12-14): P-1 0.4–1.5 ms, P-2 0.004–0.007 ms (p95
 0.02–0.04 ms), P-3 372–387 ms and 1.07 MB (the whole `onEnd` at 5,000 tests, 20 runs, inline
 markdown and attachment links), P-4 20–29 ms, P-5 2.2–3.3 µs, P-6 288–298 ms (quietMs 250),
-P-7 8–11 ms, all within budget. P-1 and P-7 check that the init script is on the page and
-that every `safeClick` saw its click's mutation, so neither can pass by measuring nothing. **P-8 is over: 29.2 KB per 100 tests** with typical names
-(a passing test's record is 267 bytes, 93 of them JSON key names), against 10 KB. The
-budget or the record shape needs a decision; until then the nightly run is red on P-8.
+P-7 8–11 ms, P-8 29.2 KB per 100 tests, all within budget. P-1 and P-7 check that the init
+script is on the page and that every `safeClick` saw its click's mutation, so neither can
+pass by measuring nothing. P-8 was 10 KB until this first run: a passing test's record is
+267 bytes with typical names, 93 of them JSON key names, and the id repeats project, file
+and title, so 10 KB could not be met. The human raised it to 40 KB rather than change the
+record (M4-S07's 50 MB cap now bounds the file whatever a run weighs).
 
 ## Known costs we accept
 

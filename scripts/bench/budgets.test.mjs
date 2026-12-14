@@ -30,7 +30,7 @@ test('limits reads each budget shape the table uses, ignoring notes in parenthes
   assert.deepEqual(limits(by['P-5'], ctx), [{ metric: 'time', max: 50, unit: 'µs' }]);
   assert.deepEqual(limits(by['P-6'], ctx), [{ metric: 'time', max: 310, unit: 'ms' }], 'quietMs + 60 ms');
   assert.deepEqual(limits(by['P-7'], ctx), [{ metric: 'time', max: 30, unit: 'ms' }]);
-  assert.deepEqual(limits(by['P-8'], ctx), [{ metric: 'size', max: 10, unit: 'KB' }]);
+  assert.deepEqual(limits(by['P-8'], ctx), [{ metric: 'size', max: 40, unit: 'KB' }]);
   assert.throws(() => limits('≤ `quietMs` + 60 ms', {}), /quietMs/);
 });
 

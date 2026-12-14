@@ -50,13 +50,16 @@ with 5,000 synthetic `TestCase`/`TestResult` objects; (P-3) `renderHtml` at 5,00
   - P-7: median `safeClick` minus median `locator.click` on a hydrated page. All 22 clicks
     must land.
   - P-8: the history line of a 5,000-test run, per 100 tests.
-- **Finding: P-8 is over budget.** 29.2 KB per 100 tests with typical names, against 10 KB.
+- **Decided 2026-12-14: P-8 raised to 40 KB per 100 tests**, the record left as it is. The
+  measurement that led to it:
+- **Finding: P-8 was over budget.** 29.2 KB per 100 tests with typical names, against 10 KB.
   - A passing test's record is 267 bytes; 93 of those are key names, and `id` repeats
     project, file and title.
   - The budget cannot be met with this record shape. Whether to raise the budget or slim the
     record is a human decision; the record would need a schema change (M4-S09) and a story
     of its own. Not changed here.
-  - Until then, `--check` exits 1 on P-8 and the nightly run is red.
+  - With 40 KB, `--check` passes on every budget. The README's history-cap estimate now uses
+    the measured 1.5 MB per 5,000-test run (about 34 runs in 50 MB), not the old budget.
 - **Red first:** `scripts/bench/budgets.test.mjs` and `index.test.mjs` (12 tests, stub benches)
   were committed before the parser and the runner existed. They are not in the gate (the
   criterion says it stays unchanged); the nightly job runs them before the bench.
