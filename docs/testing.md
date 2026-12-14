@@ -59,10 +59,12 @@ clear job; nothing ships without the layer that applies.
 ## Layer 4 — Benchmarks
 
 - **What:** `performance.md` budgets, measured by `pnpm bench` (X-S03).
-- **Status:** not built yet; `pnpm bench` does not exist. Until X-S03 lands, a story that
-  touches a hot path pastes a manual measurement in the PR.
-- **Run:** nightly; `--check` fails on budget breach; results posted to the PR when a
-  story touches hot paths (`initScript.ts`, `onTestEnd`, `renderHtml`, `store.ts`).
+- **Status:** built (X-S03). `pnpm bench` runs `scripts/bench/index.mjs`, which reads the
+  budgets from `performance.md`'s table; P-9 to P-11 are left to the eval. Its parser and
+  runner have their own tests (`node --test scripts/bench`), run by the nightly job, not the gate.
+- **Run:** nightly (`.github/workflows/bench.yml`, also by hand from the Actions tab);
+  `--check` fails on budget breach; the table is pasted into the PR when a story touches hot
+  paths (`initScript.ts`, `onTestEnd`, `renderHtml`, `store.ts`).
 
 ## What we do not do
 

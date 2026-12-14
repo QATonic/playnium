@@ -1,9 +1,11 @@
 # Performance budgets
 
-**Last reviewed:** 2026-11-30 (CTO review) · **Enforced by:** nothing automated yet — `pnpm bench --check` and the nightly job are X-S03, which is not built. Until then these are targets checked by hand in PRs.
+**Last reviewed:** 2026-11-30 (CTO review) · **Enforced by:** `pnpm bench --check`, nightly in CI (`.github/workflows/bench.yml`, X-S03) for P-1 to P-8; the eval, on every gate run, for P-9 to P-11.
 
 Playnium must never be the reason a suite got slower. Budgets are numbers; each has a
-benchmark. `scripts/bench` (X-S03) will parse the table below, so this file is the source of truth.
+benchmark. `scripts/bench` (X-S03) parses the table below, so this file is the source of truth:
+every `≤ <n> <unit>` before a note in parentheses is a limit, and a row with no bench fails
+`--check` unless the eval enforces it (P-9 to P-11).
 
 <!-- bench:table -->
 | id | what | budget | measured on |
@@ -41,12 +43,24 @@ benchmark. `scripts/bench` (X-S03) will parse the table below, so this file is t
 ## How to bench a change
 
 ```bash
-pnpm bench            # prints a markdown table
-pnpm bench --check    # exits 1 on any budget breach
+pnpm bench                  # builds, runs every bench, prints a markdown table
+pnpm bench --check          # exits 1 on any budget breach (what the nightly job runs)
+pnpm bench --only P-2,P-4   # only the benches those budgets need
 ```
+
+The benches: `packages/reporter/bench/budgets.bench.ts` (P-2, P-3, P-4, P-5, P-8, from
+`src`) and `examples/flaky-demo/bench/browser.bench.ts` (P-1, P-6, P-7: the demo server on a
+free port, headless Chromium, `@playnium/fixtures` as built). Results also go to
+`bench-results.json` (with the machine they ran on) and, in CI, the job summary.
 
 Paste the table into the PR when a story touches `initScript.ts`, `safeClick.ts`,
 `appIdle.ts`, `reporter/src/index.ts`, `store.ts`, `html.ts`, or `signature.ts`.
+
+First run (X-S03, Windows 11, 2026-12-14): P-1 0.8–1.5 ms, P-2 0.007 ms (p95 0.04 ms),
+P-3 0.7–1.2 ms and 0.19 MB, P-4 19–29 ms, P-5 2.3–3.3 µs, P-6 288–292 ms (quietMs 250),
+P-7 8–11 ms, all within budget. **P-8 is over: 29.2 KB per 100 tests** with typical names
+(a passing test's record is 267 bytes, 93 of them JSON key names), against 10 KB. The
+budget or the record shape needs a decision; until then the nightly run is red on P-8.
 
 ## Known costs we accept
 
