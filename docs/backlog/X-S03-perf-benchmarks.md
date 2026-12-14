@@ -60,5 +60,27 @@ with 5,000 synthetic `TestCase`/`TestResult` objects; (P-3) `renderHtml` at 5,00
 - **Red first:** `scripts/bench/budgets.test.mjs` and `index.test.mjs` (12 tests, stub benches)
   were committed before the parser and the runner existed. They are not in the gate (the
   criterion says it stays unchanged); the nightly job runs them before the bench.
+- **Cold review (DO NOT MERGE: story not done, P-8 decision open; no code BLOCK):**
+  - FLAGs fixed:
+    - the workflow's test step uses a glob, `"scripts/bench/*.test.mjs"`, the same on Node 22;
+    - the benches get no `GITHUB_STEP_SUMMARY`, `PLAYNIUM_RUN_ID` or `PLAYNIUM_REPORT_URL`, so the
+      reporter bench cannot write a job summary for its synthetic run;
+    - P-1 checks that the init script is on the instrumented page and not the plain one;
+    - P-7 checks that the init script is there and that every `safeClick` reports `mutation`;
+    - P-3 measures the whole `onEnd` report: 20 runs, inline markdown, attachment links,
+      1.07 MB. It was `renderHtml` on stripped history, 0.19 MB;
+    - `performance.md` no longer says P-7 is breached: the bench owns that number now;
+    - the demo's `tsconfig` includes `bench`;
+    - `chromium.launch` is inside the `try`, so the server is always stopped;
+    - each bench has a 15-minute timeout;
+    - the runner's tests run on every PR in `ci.yml`, outside `pnpm gate`.
+  - NITs fixed:
+    - a non-finite value is `missing`, not 0;
+    - an unknown `--only` id is a usage error (exit 2);
+    - invalid bench JSON or a parser error exits 2, not 1.
+  - NITs left:
+    - bench stderr is printed when the bench ends, not live;
+    - `freePort` has a close-then-bind race (it fails loudly);
+    - P-5 uses the 32-entry corpus, not the 4,000-character worst case.
 - **The workflow cannot run before merge.** After merge, the first real check is a
   `workflow_dispatch` run from the Actions tab.

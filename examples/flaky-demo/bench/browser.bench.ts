@@ -33,13 +33,16 @@ await new Promise<void>((resolve, reject) => {
 });
 
 const out: Record<string, unknown> = {};
-const browser = await chromium.launch();
+// Whether the init script is really there: without it P-1 and P-7 would measure nothing.
+const instrumented = (page: Page) => page.evaluate(() => (window as unknown as { __playnium?: { __v?: number } }).__playnium?.__v === 1);
+let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
 try {
+  browser = await chromium.launch();
   // P-1: page-load overhead of the init script. The same two marker scripts bracket the place
   // the init script runs in both variants, so the markers cost both the same.
   log('P-1 init script, 20 + 20 interleaved loads of /busy-network');
   const variant = async (instrumented: boolean) => {
-    const context = await browser.newContext();
+    const context = await browser!.newContext();
     const page = await context.newPage();
     await context.addInitScript('window.__benchT0 = performance.now();');
     if (instrumented) await installPlaynium(page);
@@ -57,6 +60,7 @@ try {
     });
   };
   for (let i = 0; i < 3; i++) { await load(plain.page); await load(withScript.page); } // warm-up
+  if (await instrumented(plain.page) || !(await instrumented(withScript.page))) throw new Error('P-1: the init script must be on the instrumented page only');
   const a: number[] = [], b: number[] = [], script: number[] = [];
   for (let i = 0; i < 20; i++) {
     a.push((await load(plain.page)).load);
@@ -73,7 +77,7 @@ try {
   log('P-6 appIdle latency on /busy-network, 10 loads');
   const latencies: number[] = [];
   for (let i = 0; i < 10; i++) {
-    const context = await browser.newContext();
+    const context = await browser!.newContext();
     const page = await context.newPage();
     await installPlaynium(page);
     let dataDone = 0;
@@ -98,18 +102,22 @@ try {
   await page.waitForFunction(() => document.documentElement.getAttribute('data-hydrated') === 'true');
   const button = page.getByRole('button', { name: 'Add item' });
   const time = async (fn: () => Promise<unknown>) => { const t = performance.now(); await fn(); return performance.now() - t; };
-  await time(() => button.click()); await time(() => safeClick(button)); // warm-up
+  if (!(await instrumented(page))) throw new Error('P-7: the init script is not on the page');
+  // Each safeClick must do its full work (probe, click, see the reaction), or P-7 measures a
+  // shortcut: a page without Playnium returns at once.
+  const checked = async () => { const r = await safeClick(button); if (r.reaction !== 'mutation') throw new Error(`P-7: safeClick saw ${r.reaction}, not the list growing`); };
+  await time(() => button.click()); await time(checked); // warm-up
   const plainClicks: number[] = [], safeClicks: number[] = [];
   for (let i = 0; i < 10; i++) {
     plainClicks.push(await time(() => button.click()));
-    safeClicks.push(await time(() => safeClick(button)));
+    safeClicks.push(await time(checked));
   }
   const items = await page.locator('#items li').count();
   if (items !== 22) throw new Error(`expected 22 items after 22 clicks, found ${items}: a click did not land`);
   await context.close();
   out['P-7'] = { time: { value: Math.max(0, round(median(safeClicks) - median(plainClicks))), unit: 'ms' }, detail: `safeClick ${round(median(safeClicks))} vs click ${round(median(plainClicks))} ms` };
 } finally {
-  await browser.close();
+  await browser?.close();
   server.kill();
 }
 console.log(JSON.stringify(out));

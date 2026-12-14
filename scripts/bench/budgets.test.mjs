@@ -79,3 +79,8 @@ test('markdown: a header, one line per metric, the verdict in words', () => {
   assert.match(md, /\| P-9 \| gotoReady \| — \| ≤ `quietMs` \+ 1,000 ms \| enforced by the eval \|/);
   assert.match(md, /\| P-3 \| renderHtml \| — \| .* \| not run \(--only\) \|/);
 });
+
+test('a value that is not a finite number is missing, never a pass', () => {
+  const rows = check(budgets, { 'P-2': { time: { value: null, unit: 'ms' } }, 'P-5': { time: { value: Number.NaN, unit: 'µs' } } }, { only: ['P-2', 'P-5'] });
+  assert.deepEqual(rows.filter((r) => ['P-2', 'P-5'].includes(r.id)).map((r) => [r.id, r.status]), [['P-2', 'missing'], ['P-5', 'missing']]);
+});

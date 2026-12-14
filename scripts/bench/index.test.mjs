@@ -78,3 +78,9 @@ test('a bench that crashes fails the run, with its output', () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('--only with an id the table does not have is a usage error, not a silent pass', () => {
+  const { res } = run(0.4, ['--only', 'P2', '--check']);
+  assert.equal(res.status, 2);
+  assert.match(res.stderr, /--only: no budget P2/);
+});

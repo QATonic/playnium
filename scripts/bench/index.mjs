@@ -28,16 +28,28 @@ const { values } = parseArgs({
   },
 });
 
+// Exit codes: 1 a budget is breached (with --check), 2 the bench itself failed or was misused.
+const fail = (msg) => { console.error(`[bench] ${msg}`); process.exit(2); };
 const only = values.only?.split(',').map((s) => s.trim()).filter(Boolean);
-const budgets = parseBudgets(readFileSync(values.doc, 'utf8'));
-const benches = values.benches ? JSON.parse(readFileSync(values.benches, 'utf8')) : BENCHES;
+let budgets, benches;
+try {
+  budgets = parseBudgets(readFileSync(values.doc, 'utf8'));
+  benches = values.benches ? JSON.parse(readFileSync(values.benches, 'utf8')) : BENCHES;
+} catch (e) { fail(e.message); }
+const unknown = only?.filter((id) => !budgets.some((b) => b.id === id)) ?? [];
+if (unknown.length) fail(`--only: no budget ${unknown.join(', ')} in ${values.doc} (ids look like P-2)`);
+
+// A bench must not act on the CI it runs in: the reporter bench's onEnd would append a job
+// summary for its synthetic run, and a run id would name it.
+const childEnv = { ...process.env };
+for (const k of ['GITHUB_STEP_SUMMARY', 'PLAYNIUM_RUN_ID', 'PLAYNIUM_REPORT_URL']) delete childEnv[k];
 
 const results = {};
 for (const bench of benches) {
   if (only && !bench.ids.some((id) => only.includes(id))) continue;
   console.error(`[bench] ${bench.name}: ${bench.ids.join(', ')}`);
   // A fixed argv and no shell (security rule 5).
-  const res = spawnSync(process.execPath, bench.args, { cwd: bench.cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: process.env });
+  const res = spawnSync(process.execPath, bench.args, { cwd: bench.cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: childEnv, timeout: 15 * 60_000 });
   if (res.stderr) process.stderr.write(res.stderr);
   if (res.status !== 0) {
     console.error(`[bench] bench ${bench.name} failed (${res.error?.message ?? `exit ${res.status}`})\n${res.stdout}${res.stderr}`);
@@ -48,10 +60,11 @@ for (const bench of benches) {
     console.error(`[bench] bench ${bench.name} failed: printed no JSON result\n${res.stdout}`);
     process.exit(2);
   }
-  Object.assign(results, JSON.parse(line));
+  try { Object.assign(results, JSON.parse(line)); } catch (e) { fail(`bench ${bench.name} printed invalid JSON: ${e.message}`); }
 }
 
-const rows = check(budgets, results, { only });
+let rows;
+try { rows = check(budgets, results, { only }); } catch (e) { fail(e.message); }
 const table = markdown(rows);
 process.stdout.write(table);
 

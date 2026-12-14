@@ -22,6 +22,9 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # X-S03's budget parser and runner: deterministic and fast, so on every PR; not part of
+      # `pnpm gate`, and the benches themselves run nightly (bench.yml).
+      - run: node --test "scripts/bench/*.test.mjs"
       # Fails on a high or critical advisory in any dependency, dev deps included: they run in CI,
       # where secrets live (T-6).
       - run: pnpm audit --audit-level high

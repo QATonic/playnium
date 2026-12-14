@@ -3,12 +3,11 @@
 //   node --import tsx bench/budgets.bench.ts
 // Progress goes to stderr; the last stdout line is the JSON result the runner reads. Imports
 // from src: renderHtml is internal, and it is the same code dist ships.
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import PlayniumReporter, { HistoryStore, errorSignature, failureClusters, flakeScores, summary } from '../src/index.js';
-import { renderHtml } from '../src/html.js';
+import PlayniumReporter, { HistoryStore, errorSignature } from '../src/index.js';
 import type { RunRecord } from '../src/types.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -21,6 +20,8 @@ const ms = () => Number(process.hrtime.bigint()) / 1e6;
 // The error corpus (test/fixtures/errors.txt): real Playwright message shapes.
 const corpus = readFileSync(join(here, '..', 'test', 'fixtures', 'errors.txt'), 'utf8').replace(/\r\n/g, '\n')
   .split('\n== ').slice(1).map((e) => e.slice(e.indexOf('\n') + 1).trim()).filter(Boolean);
+
+const EXPLAINER = '# Strict mode violation\n\n' + Array.from({ length: 12 }, (_, k) => `- candidate ${k}: <button class="btn primary">Add to cart</button>, visible, in viewport\n`).join('') + '\nSuggested: getByRole(\'button\', { name: \'Add to cart\' }).first()\n';
 
 // 5,000 tests in 40 files of a realistic suite, with ids of a typical length
 // (chromium::tests/checkout-7.spec.ts::cart › applies coupon code 1234), 10% failing with a
@@ -40,6 +41,8 @@ function suite(dir: string) {
       attachments: [
         { name: 'screenshot', contentType: 'image/png', path: join(dir, 'test-results', `t${i}-retry${attempt}`, 'test-failed-1.png') },
         { name: 'trace', contentType: 'application/zip', path: join(dir, 'test-results', `t${i}-retry${attempt}`, 'trace.zip') },
+        // Playnium's own markdown, shown inline in the report (up to its 512 KB total).
+        { name: 'playnium-strict-mode.md', contentType: 'text/markdown', body: Buffer.from(EXPLAINER) },
       ],
     });
     const passed = (attempt: number) => ({ status: 'passed', startTime: new Date(Date.now() + attempt), duration: 120 + (i % 50), errors: [], attachments: [] });
@@ -50,7 +53,7 @@ function suite(dir: string) {
 
 /** Feeds one run through a fresh reporter; returns per-call times and the reporter. */
 function feed(dir: string) {
-  const reporter = new PlayniumReporter({ stdout: false, outputDir: join(dir, 'report'), historyFile: join(dir, 'history.jsonl'), history: { maxRuns: 0, maxBytes: 0 } });
+  const reporter = new PlayniumReporter({ stdout: false, outputDir: join(dir, 'report'), historyFile: join(dir, 'history.jsonl'), history: { maxRuns: 0, maxBytes: 0 }, window: 20 });
   reporter.onBegin({ configFile: join(dir, 'playwright.config.ts'), rootDir: dir } as never, { allTests: () => [] } as never);
   const times: number[] = [];
   for (const { test, results } of suite(dir)) {
@@ -78,21 +81,23 @@ try {
   const run = JSON.parse(line) as RunRecord;
   out['P-8'] = { size: { value: Buffer.byteLength(line) / (TESTS / 100), unit: 'B' }, detail: `typical names, 10% failing; ${(Buffer.byteLength(line) / 1e6).toFixed(2)} MB per run` };
 
-  // P-3: renderHtml at 5,000 tests, with 20 runs of history, as onEnd calls it.
-  log('P-3 renderHtml, 5,000 tests, 20 runs');
-  const runs: RunRecord[] = Array.from({ length: 20 }, (_, r) => ({ ...run, runId: `run-${r}`, tests: run.tests.map((t, i) => ((i + r) % 37 === 0 ? { ...t, outcome: 'unexpected' as const } : t)) }));
-  const scores = flakeScores(runs, 20);
-  const clusters = failureClusters(runs, 20);
-  const { passRates } = summary(runs);
-  const html: number[] = [];
+  // P-3: the report onEnd writes at 5,000 tests with 20 runs of history, inline bodies and
+  // attachment links: renderHtml as it runs in production, timed with the rest of onEnd
+  // (history, analysis, summary.json), so the time is an upper bound on renderHtml alone.
+  log('P-3 onEnd report, 5,000 tests, 20 runs, 5 samples');
+  const seed = Array.from({ length: 19 }, (_, r) => JSON.stringify({ ...run, runId: `seed-${r}`, tests: run.tests.map((t, i) => ((i + r) % 37 === 0 ? { ...t, outcome: 'unexpected' } : t)) })).join('\n') + '\n';
+  const ends: number[] = [];
   let bytes = 0;
   for (let k = 0; k < 5; k++) {
+    const d = mkdtempSync(join(dir, 'p3-'));
+    writeFileSync(join(d, 'history.jsonl'), seed);
+    const { reporter: r } = feed(d);
     const t = ms();
-    const page = renderHtml({ latest: runs[19]!, runs, scores, clusters, passRates });
-    html.push(ms() - t);
-    bytes = Buffer.byteLength(page);
+    await r.onEnd({ status: 'failed', startTime: new Date(), duration: 1000 } as never);
+    ends.push(ms() - t);
+    bytes = statSync(join(d, 'report', 'index.html')).size;
   }
-  out['P-3'] = { time: { value: median(html), unit: 'ms' }, size: { value: bytes, unit: 'B' }, detail: `median of 5, ${clusters.length} clusters` };
+  out['P-3'] = { time: { value: median(ends), unit: 'ms' }, size: { value: bytes, unit: 'B' }, detail: 'whole onEnd, median of 5; 20 runs, inline markdown, attachment links' };
 
   // P-4: read(20) on a 50 MB history of 200 runs × 1,300 tests.
   log('P-4 HistoryStore.read(20), 50 MB');

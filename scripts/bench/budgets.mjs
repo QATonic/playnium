@@ -32,7 +32,8 @@ export function parseBudgets(markdownText) {
 export const budgetText = (budget) => budget.split('(')[0].trim();
 
 /**
- * Every `≤ <number> <unit>` in the cell, before any note in parentheses. `quietMs` + n is
+ * Every `≤ <number> <unit>` in the cell, before any note in parentheses. The statistic the
+ * cell names (median, per call) is the bench's to honour: each bench reports that statistic. `quietMs` + n is
  * resolved from `ctx.quietMs`. Returns `[{ metric: 'time' | 'size', max, unit }]`.
  */
 export function limits(budget, ctx = {}) {
@@ -74,7 +75,8 @@ export function check(budgets, results, { only } = {}) {
     if (!result || !ls.length) { rows.push({ ...base, status: 'missing' }); continue; }
     for (const l of ls) {
       const got = result[l.metric];
-      if (!got) { rows.push({ ...base, metric: l.metric, max: l.max, unit: l.unit, status: 'missing' }); continue; }
+      // null is how NaN survives JSON: a value that is not a number was not measured.
+      if (!got || typeof got.value !== 'number' || !Number.isFinite(got.value)) { rows.push({ ...base, metric: l.metric, max: l.max, unit: l.unit, status: 'missing' }); continue; }
       const value = round(convert(got.value, got.unit, l.unit));
       rows.push({ ...base, metric: l.metric, value, unit: l.unit, max: l.max, pass: value <= l.max, status: value <= l.max ? 'pass' : 'fail', detail: result.detail });
     }

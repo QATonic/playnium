@@ -56,9 +56,11 @@ free port, headless Chromium, `@playnium/fixtures` as built). Results also go to
 Paste the table into the PR when a story touches `initScript.ts`, `safeClick.ts`,
 `appIdle.ts`, `reporter/src/index.ts`, `store.ts`, `html.ts`, or `signature.ts`.
 
-First run (X-S03, Windows 11, 2026-12-14): P-1 0.8–1.5 ms, P-2 0.007 ms (p95 0.04 ms),
-P-3 0.7–1.2 ms and 0.19 MB, P-4 19–29 ms, P-5 2.3–3.3 µs, P-6 288–292 ms (quietMs 250),
-P-7 8–11 ms, all within budget. **P-8 is over: 29.2 KB per 100 tests** with typical names
+First runs (X-S03, Windows 11, 2026-12-14): P-1 0.4–1.5 ms, P-2 0.004–0.007 ms (p95
+0.02–0.04 ms), P-3 372–387 ms and 1.07 MB (the whole `onEnd` at 5,000 tests, 20 runs, inline
+markdown and attachment links), P-4 20–29 ms, P-5 2.2–3.3 µs, P-6 288–298 ms (quietMs 250),
+P-7 8–11 ms, all within budget. P-1 and P-7 check that the init script is on the page and
+that every `safeClick` saw its click's mutation, so neither can pass by measuring nothing. **P-8 is over: 29.2 KB per 100 tests** with typical names
 (a passing test's record is 267 bytes, 93 of them JSON key names), against 10 KB. The
 budget or the record shape needs a decision; until then the nightly run is red on P-8.
 
@@ -148,3 +150,7 @@ budget or the record shape needs a decision; until then the nightly run is red o
   against a 30 ms budget. The cost is round trips (one probe, the click, the reaction wait);
   the new version does the handler check and the counter snapshot in one. X-S03's bench
   should own this number. **Accepted by the human on 2026-12-01 until X-S03** (M1-S11 review).
+  **X-S03's bench now owns it: 8–11 ms of overhead** (`safeClick` 40–53 ms vs a plain click
+  32–44 ms, ten interleaved pairs on one hydrated page, each `safeClick` checked to report
+  `mutation`). The ~50 ms above came from a manual setup that was not recorded; the bench's
+  number is the one `--check` holds to. P-7 is met.
