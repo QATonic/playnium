@@ -252,19 +252,24 @@ share it. What it does not do:
 
 History is only ever appended to, with one exception: past its caps, the reporter drops the
 oldest runs. By default that is more than 200 runs or more than 50 MB (about 100 runs of a
-5,000-test suite); set them with `history: { maxRuns, maxBytes }`, and `0` turns a cap off.
+5,000-test suite at P-8's budget of 100 bytes per test; records with long titles and ids are
+larger, so fewer runs); set them with `history: { maxRuns, maxBytes }`, and `0` turns a cap off.
 
 - **When:** at the end of a run, after the run is written and before the report reads the
   history, so the report already sees the capped file.
 - **How much:** the newest runs that fit in 90% of both caps, so the file is not rewritten
   on every run once it is full: about once every 20 runs at `maxRuns: 200`.
-- **Never fewer than the report reads:** `window` runs (10 or more, for quarantine). If those
-  alone are over `maxBytes`, they are kept and the log says so. Never fewer than one run.
+- **Never fewer than the report reads:** `window` runs (10 or more, for quarantine), counted
+  as lines. If those alone are over `maxBytes`, they are kept: the log says so when older
+  runs were dropped, and when there is nothing older the file stays over the cap, silently.
+  Never fewer than one run.
 - **Byte for byte:** the kept lines are copied as they are, lines from a newer reporter
   included. Nothing is parsed or re-serialized.
-- **Atomic:** the kept lines go to `history.jsonl.<pid>.tmp` in the same folder, which is then
-  renamed over the history. A crash at any point leaves the old file or the new one, never a
-  mix; a crash before the rename can leave that `.tmp` file behind, which is safe to delete.
+- **Atomic:** the kept lines go to `history.jsonl.<pid>.tmp` in the same folder, are flushed
+  to disk, and the temp file is then renamed over the history. A killed or crashed process
+  leaves the old file or the new one, never a mix; one killed before the rename can leave that
+  `.tmp` file behind, which is safe to delete. The rename makes a new file: if
+  `history.jsonl` was a symlink, it becomes a regular file, and it gets default permissions.
 - **Said once, on stderr,** whatever `stdout` is:
 
   ```
@@ -275,7 +280,7 @@ oldest runs. By default that is more than 200 runs or more than 50 MB (about 100
   the run's result does not change.
 
 Keep `maxRuns` well above `window`: with `maxRuns` at or below the runs the report reads,
-every run rewrites the file. A history that only one process writes at a time is assumed: a
+every run rewrites the file (the reporter warns at start). A history that only one process writes at a time is assumed: a
 run appending while another prunes can lose that one line. Every CI recipe below has one
 writer per cache key.
 

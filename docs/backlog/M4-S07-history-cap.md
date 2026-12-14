@@ -42,7 +42,8 @@ from the end rather than reading the whole file.
      instead of every run. Criterion 2 reworded to match.
   4. Base: stacked on `batch/M4-S02-M-D`, as PR #43 was still open when the plan was approved.
 - **New public surface:** option `history`; `HistoryStore.prune(options)` returning
-  `PruneResult | null` (`HistoryStore` is exported). `tail.ts` is internal, not exported.
+  `PruneResult | null` (`HistoryStore` is exported); types `PruneOptions`, `PruneResult`.
+  `tail.ts` is internal, not exported.
 - **Fault injection without a flag in `src`:** `test/prune.atomic.test.ts` runs `prune` in a
   child process whose test-only preload patches `fs.writeSync`/`fs.renameSync` (and
   `syncBuiltinESMExports`) to kill the process mid-write, before the rename and after it,
@@ -61,5 +62,15 @@ from the end rather than reading the whole file.
 - **Pruning works on lines:** they are copied byte for byte, so newer-schema and torn lines are
   kept, and nothing is parsed. When the size alone is over `maxBytes`, the run count is not
   scanned.
+- **Cold review (MERGE WITH NITS, no BLOCK):**
+  - FLAGs fixed: the prune types are re-exported; `fsync` before the rename (the test proves a
+    killed process, the fsync covers a power loss); the bench script and the PRD 04 rewording
+    go in the PR body.
+  - NITs fixed: a start-up warning when `maxRuns` is not above the runs read; `.tmp-prune-*`
+    in `.gitignore`; the footer names the caps; the README says a floor over `maxBytes` with
+    nothing older to drop stays silent; the floor counts lines; a symlinked history becomes a
+    file; the 100-runs estimate assumes P-8's 100 bytes per test.
+  - NITs left: the size is read twice (`statSync`, then `fstat`), harmless with one writer; a
+    `.tmp` left by a killed run is cleaned only by the same pid.
 - **Out of scope:** `has()` (the M4-S01 `once` path) still reads the whole file; it runs only for a
   named run.

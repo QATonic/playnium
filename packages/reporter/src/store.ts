@@ -1,4 +1,4 @@
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { lineStartsFromEnd, linesFromEnd, readFully } from './tail.js';
 import type { RunRecord } from './types.js';
@@ -151,6 +151,9 @@ export class HistoryStore {
             for (let w = 0; w < n; ) w += writeSync(dst, buf, w, n - w);
             pos += n;
           }
+          // On disk before the rename: without it a power loss can leave the new name on an
+          // empty or partial file on some filesystems. A killed process needs no fsync.
+          fsyncSync(dst);
         } finally {
           closeSync(dst);
         }

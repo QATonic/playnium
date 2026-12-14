@@ -21,6 +21,7 @@ export type { QuarantineEntry, QuarantineFile } from './quarantine.js';
 export { errorSignature, errorHead } from './signature.js';
 export { flakeScores, failureClusters, summary } from './analyze.js';
 export { HistoryStore } from './store.js';
+export type { PruneOptions, PruneResult } from './store.js';
 export type { RedactOptions } from './redact.js';
 
 export interface PlayniumReporterOptions {
@@ -177,6 +178,10 @@ export default class PlayniumReporter implements Reporter {
   constructor(options: PlayniumReporterOptions = {}) {
     this.opts = { historyFile: options.historyFile ?? '', outputDir: options.outputDir ?? 'playnium-report', window: options.window ?? 20, stdout: options.stdout ?? true, unawaited: options.unawaited ?? 'warn' };
     this.historyCaps = { maxRuns: historyCap(options.history?.maxRuns, 'maxRuns'), maxBytes: historyCap(options.history?.maxBytes, 'maxBytes') };
+    // Pruning never keeps fewer runs than the report reads: a cap at or below that rewrites
+    // the file on nearly every run.
+    const readRuns = Math.max(this.opts.window, RELEASE_AFTER_RUNS);
+    if (this.historyCaps.maxRuns > 0 && this.historyCaps.maxRuns <= readRuns) console.error(`[playnium] history.maxRuns ${this.historyCaps.maxRuns} is not above the ${readRuns} runs the report reads: the history will be rewritten on almost every run. Set it well above window.`);
     this.redact = createRedactor(options.redact);
     this.quarantineGate = options.quarantine?.gate ?? true;
     this.quarantineFile = options.quarantine?.file ?? '';

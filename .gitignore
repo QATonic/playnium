@@ -19,6 +19,7 @@ packages/reporter/test/.tmp-infra-*/
 packages/reporter/test/.tmp-repeat-*/
 packages/reporter/test/.tmp-attach-*/
 packages/reporter/test/.tmp-merge-*/
+packages/reporter/test/.tmp-prune-*/
 
 # temp Playwright projects of the nested-run eval cases (isolation teardown, strict-mode explainer)
 examples/flaky-demo/.tmp-nested-*/
