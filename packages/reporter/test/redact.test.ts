@@ -109,13 +109,15 @@ const WORST_CASE: Record<string, (n: number) => string> = {
 // median of SAMPLES pairs drops the pairs a burst of load or a core switch landed in.
 // The short line is 1,000 characters: below ~800 the bounded windows in the credentials
 // rule are not yet full and the current rules look superlinear.
-// Measured (X-S10 Notes, 48 processes, 4 at a time): current rules 0.88–1.66, the quadratic
-// rules from before 77dd65b 5.17–6.45.
+// Measured (X-S10 Notes; Node 26, 12 cores), median per measurement: current rules ~0.9–1.7,
+// the quadratic rules from before 77dd65b ~4.7–6.6, idle and under load.
 //
 // Blind spots: a quadratic rule is caught only once its cost at 1,000 characters is ≥ ~0.4×
-// the linear rules' cost, ((L + 8Q) / (L + Q) ≥ 3), and only on a shape that triggers it; a
-// rule with a window under ~1,000 characters looks linear here. Each new linear builtin
-// dilutes the ratio a little more; the proofs below go red if that ever hides the old rules.
+// the linear rules' cost, ((L + 8Q) / (L + Q) ≥ 3, for a shape whose baseline is 1; on
+// `x:// runs` it is already ~1.3), and only on a shape that triggers it; a rule with a window
+// under ~1,000 characters looks linear here. Each new linear builtin dilutes the ratio a
+// little more; the proofs below go red if that ever hides the old rules. Absolute cost is
+// not checked at all (see X-S03 Notes).
 const SHORT = 1000;
 const STEP = 8;
 const SAMPLES = 7;

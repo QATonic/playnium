@@ -30,7 +30,7 @@ been seen to fail yet, but nothing about it is load-proof.
 
 ## Acceptance criteria
 
-- [ ] No `performance.now()` limit left in `packages/*/test/*.test.ts`; the signature test uses the shared growth check
+- [ ] No absolute wall-clock limit left in `packages/*/test/*.test.ts` (a test asserting that elapsed time is under N ms); the signature test uses the shared growth check
 - [ ] The guard fails on a deliberately quadratic reader, asserted in the unit suite
 - [ ] The reporter unit suite stays green 10 runs in a row under 24 CPU-burning threads on a 12-core machine
 - [ ] `pnpm gate` green; `pnpm eval:stress` green
