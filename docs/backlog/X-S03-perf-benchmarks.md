@@ -3,7 +3,7 @@ id: X-S03
 title: Performance — benchmark harness that enforces performance.md budgets
 module: 4
 epic: performance
-status: in-progress
+status: review
 size: M
 agent: reporter-dev
 blocked-by: []
@@ -28,7 +28,7 @@ with 5,000 synthetic `TestCase`/`TestResult` objects; (P-3) `renderHtml` at 5,00
 - [x] Each P-n has a benchmark and a budget constant read from `performance.md`'s table (parsed, so the doc stays the source)
 - [x] CI runs `pnpm bench --check` on a nightly schedule (not on PR — too noisy on shared runners)
 - [x] Results table printed in markdown for pasting into PRs
-- [ ] `pnpm gate` unchanged (bench is not part of gate)
+- [x] `pnpm gate` unchanged (bench is not part of gate)
 
 ## Notes
 
