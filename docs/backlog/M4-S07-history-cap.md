@@ -3,7 +3,7 @@ id: M4-S07
 title: History pruning and size cap
 module: 4
 epic: report
-status: review
+status: done
 size: S
 agent: reporter-dev
 blocked-by: []
