@@ -99,19 +99,29 @@ const WORST_CASE: Record<string, (n: number) => string> = {
   'x:// runs': (n) => 'x://'.repeat(n / 4),
 };
 
-// Complexity, not speed: a wall-clock limit failed the gate on a busy machine (X-S10), and
-// absolute budgets are X-S03's (`pnpm bench`). One sample times a line STEP times longer
-// once; the other times the short line STEP times. Same characters, so linear rules make
-// that ratio about 1 and a quadratic one about STEP (4–7 measured, diluted by the linear
-// rules). Both samples span about the same wall time and alternate, the fastest of each is
-// kept, and load only ever adds time, so it mostly cancels out. The short line is 1,000
-// characters: below ~800 the bounded windows in the credentials rule are not yet full and
-// look superlinear. Measured (X-S10 Notes): current rules 0.6–2.1, quadratic ones 3.3–9.6.
+// Complexity, not speed: a wall-clock limit failed the gate on a busy machine (X-S10). Nothing
+// in the gate bounds redact's absolute cost; that is a benchmark's job (X-S03).
+//
+// One pair of samples times the short line STEP times, then a line STEP times longer once:
+// the same number of characters, so the pair's ratio is about 1 for linear rules and about
+// STEP for a quadratic one (5–6.5 measured: the linear builtins dilute it). The two halves
+// of a pair run back to back, so they share the machine's load and the core's speed; the
+// median of SAMPLES pairs drops the pairs a burst of load or a core switch landed in.
+// The short line is 1,000 characters: below ~800 the bounded windows in the credentials
+// rule are not yet full and the current rules look superlinear.
+// Measured (X-S10 Notes, 48 processes, 4 at a time): current rules 0.88–1.66, the quadratic
+// rules from before 77dd65b 5.17–6.45.
+//
+// Blind spots: a quadratic rule is caught only once its cost at 1,000 characters is ≥ ~0.4×
+// the linear rules' cost, ((L + 8Q) / (L + Q) ≥ 3), and only on a shape that triggers it; a
+// rule with a window under ~1,000 characters looks linear here. Each new linear builtin
+// dilutes the ratio a little more; the proofs below go red if that ever hides the old rules.
 const SHORT = 1000;
 const STEP = 8;
 const SAMPLES = 7;
 const MAX_GROWTH = 3;
-// A quadratic rule exceeds MAX_GROWTH on every measurement; noise rarely does it twice.
+// False failures are what made the old guard a P0, so a shape fails only if every
+// measurement exceeds MAX_GROWTH. A quadratic rule does that every time.
 const MEASUREMENTS = 3;
 
 function growth(fn: (text: string) => string, line: (n: number) => string): number {
@@ -119,17 +129,16 @@ function growth(fn: (text: string) => string, line: (n: number) => string): numb
   const long = line(SHORT * STEP);
   fn(short);
   fn(long); // warm up: compile the regexes and the replacer before timing anything
-  let bestShort = Infinity;
-  let bestLong = Infinity;
+  const ratios: number[] = [];
   for (let i = 0; i < SAMPLES; i++) {
     let started = performance.now();
     for (let j = 0; j < STEP; j++) fn(short);
-    bestShort = Math.min(bestShort, performance.now() - started);
+    const shortTime = performance.now() - started;
     started = performance.now();
     fn(long);
-    bestLong = Math.min(bestLong, performance.now() - started);
+    ratios.push((performance.now() - started) / shortTime);
   }
-  return bestLong / bestShort;
+  return ratios.sort((a, b) => a - b)[SAMPLES >> 1]!;
 }
 
 /** Throws unless `fn` scales about linearly on every worst-case shape. */

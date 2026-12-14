@@ -72,7 +72,8 @@ Priority = milestone, then this order. Blocked stories are skipped.
 21. M1-S09 Svelte/Angular fingerprints
 21b. X-S09 real Angular SSR eval with a lazy route (blocked by M1-S09)
 22. M1-S06, M1-S07 hygiene
-22b. X-S10 redact timing guard flaked the gate on a busy machine — P0 (testing.md: our own suite must not flake)
+22b. X-S10 redact timing guard flaked the gate — P0 (our own suite must not flake)
+22c. X-S11 signature timing guard: same wall-clock limit (found in X-S10 review)
 23. M4-S02, M4-S07, X-S03
 
 ### Done
