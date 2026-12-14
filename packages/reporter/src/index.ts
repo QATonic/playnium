@@ -57,7 +57,26 @@ export interface PlayniumReporterOptions {
      */
     gate?: boolean;
   };
+  /**
+   * Caps on the history file (M4-S07). Once it has more than `maxRuns` runs or more than
+   * `maxBytes` bytes, the oldest runs are dropped down to 90% of the cap, never below the
+   * runs the report analyzes. The one time history is rewritten: atomically, and said on
+   * stderr. Default `{ maxRuns: 200, maxBytes: 50_000_000 }`; 0 means no cap.
+   */
+  history?: { maxRuns?: number; maxBytes?: number };
 }
+
+const HISTORY_DEFAULTS = { maxRuns: 200, maxBytes: 50_000_000 };
+
+/** A cap from the options, or its default when it is not a whole number of at least 0. */
+function historyCap(value: unknown, name: 'maxRuns' | 'maxBytes'): number {
+  if (value === undefined) return HISTORY_DEFAULTS[name];
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) return value;
+  console.error(`[playnium] history.${name} must be a whole number, 0 or more (0: no cap); using ${HISTORY_DEFAULTS[name]}`);
+  return HISTORY_DEFAULTS[name];
+}
+
+const mb = (bytes: number) => (bytes / 1e6).toFixed(1);
 
 // A single-line error can be megabytes (a dumped response). Redaction runs on a bounded
 // prefix; the cut can split a token, so the trailing partial word is dropped with it.
@@ -137,7 +156,8 @@ export default class PlayniumReporter implements Reporter {
   // objects (a re-run shard job), replayed in blob-name order, not time order (M4-S01).
   private attemptStarts = new Map<string, number[]>();
   private cases = new Map<string, Map<TestCase, { start: number; outcome: TestRecord['outcome'] }>>();
-  private readonly opts: Required<Omit<PlayniumReporterOptions, 'redact' | 'quarantine'>>;
+  private readonly opts: Required<Omit<PlayniumReporterOptions, 'redact' | 'quarantine' | 'history'>>;
+  private readonly historyCaps: { maxRuns: number; maxBytes: number };
   private readonly quarantineGate: boolean;
   private quarantineFile: string;
   private quarantined = new Map<string, QuarantineEntry>();
@@ -156,6 +176,7 @@ export default class PlayniumReporter implements Reporter {
 
   constructor(options: PlayniumReporterOptions = {}) {
     this.opts = { historyFile: options.historyFile ?? '', outputDir: options.outputDir ?? 'playnium-report', window: options.window ?? 20, stdout: options.stdout ?? true, unawaited: options.unawaited ?? 'warn' };
+    this.historyCaps = { maxRuns: historyCap(options.history?.maxRuns, 'maxRuns'), maxBytes: historyCap(options.history?.maxBytes, 'maxBytes') };
     this.redact = createRedactor(options.redact);
     this.quarantineGate = options.quarantine?.gate ?? true;
     this.quarantineFile = options.quarantine?.file ?? '';
@@ -273,6 +294,23 @@ export default class PlayniumReporter implements Reporter {
     this.tests.set(key, rec);
   }
 
+  /**
+   * M4-S07: cap the history after this run is in it, so the analysis reads the capped file.
+   * Never below the runs read for the report. A failure leaves the file as it was.
+   */
+  private prune(store: HistoryStore, minRuns: number): void {
+    const { maxRuns, maxBytes } = this.historyCaps;
+    try {
+      const r = store.prune({ maxRuns, maxBytes, minRuns });
+      if (!r) return;
+      const caps = [maxRuns && `history.maxRuns ${maxRuns}`, maxBytes && `history.maxBytes ${maxBytes}`].filter(Boolean).join(', ');
+      const floor = r.overFloor ? `; kept ${r.runsAfter} runs, the runs the report reads, above the cap` : '';
+      console.error(`[playnium] history pruned: ${r.runsBefore} → ${r.runsAfter} runs, ${mb(r.bytesBefore)} → ${mb(r.bytesAfter)} MB (${caps})${floor}`);
+    } catch (e) {
+      console.error(`[playnium] could not prune the history, left as it was: ${(e as Error).message}`);
+    }
+  }
+
   async onEnd(result: FullResult): Promise<{ status?: FullResult['status'] } | undefined> {
     const tests = [...this.tests.values()];
     const totals = { passed: 0, failed: 0, flaky: 0, skipped: 0, quarantined: 0 };
@@ -303,7 +341,9 @@ export default class PlayniumReporter implements Reporter {
     // history (security rule 8), and they would grow every line (P-8).
     const appended = store.append({ ...run, tests: tests.map(({ attachments: _, unawaited: __, ...t }) => t) }, { once: named });
     // Ready-to-release needs the last RELEASE_AFTER_RUNS runs even when the window is shorter.
-    const read = store.read(Math.max(this.opts.window, RELEASE_AFTER_RUNS));
+    const readRuns = Math.max(this.opts.window, RELEASE_AFTER_RUNS);
+    this.prune(store, readRuns);
+    const read = store.read(readRuns);
     const runs = read.slice(-this.opts.window);
     const skippedNewer = store.skippedNewer;
     const scores = flakeScores(runs, this.opts.window);

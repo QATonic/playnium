@@ -13,8 +13,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const store = pathToFileURL(join(here, '..', 'src', 'store.ts')).href;
 
-const run = (id: string) => JSON.stringify({ schema: 1, runId: id, startedAt: '2026-12-14T00:00:00.000Z', durationMs: 1, totals: {}, tests: [], pad: 'x'.repeat(4000) });
-const OLD = Array.from({ length: 400 }, (_, i) => run(`r${i + 1}`)).join('\n') + '\n'; // ~1.6 MB: several copy chunks
+const run = (id: string) => JSON.stringify({ schema: 1, runId: id, startedAt: '2026-12-14T00:00:00.000Z', durationMs: 1, totals: {}, tests: [], pad: 'x'.repeat(8000) });
+const OLD = Array.from({ length: 400 }, (_, i) => run(`r${i + 1}`)).join('\n') + '\n'; // ~3.2 MB; the newest 180 runs (~1.4 MB) take two 1 MB copy chunks
 const NEW = OLD.split('\n').slice(400 - 180).join('\n'); // maxRuns 200 → the newest 180
 
 // Armed only around prune(), so tsx and the test runner's own writes are untouched.
@@ -57,7 +57,7 @@ const prune = (fault: string) => {
     writeFileSync(file, OLD);
     writeFileSync(join(dir, 'preload.mjs'), PRELOAD);
     writeFileSync(join(dir, 'child.ts'), CHILD(file));
-    const env = { ...process.env, FAULT: fault };
+    const env: NodeJS.ProcessEnv = { ...process.env, FAULT: fault };
     delete env.NODE_TEST_CONTEXT;
     const res = spawnSync(process.execPath, ['--import', 'tsx', '--import', pathToFileURL(join(dir, 'preload.mjs')).href, join(dir, 'child.ts')], { cwd: join(here, '..'), env, encoding: 'utf8', timeout: 60_000 });
     return { res, content: readFileSync(file, 'utf8'), others: readdirSync(dir).filter((f) => !['history.jsonl', 'preload.mjs', 'child.ts'].includes(f)) };

@@ -25,7 +25,7 @@ import { defineConfig } from '@playwright/test';
 export default defineConfig({ testDir: 'tests', reporter: [[${JSON.stringify(reporter)}, ${options}]] });
 `);
   writeFileSync(join(dir, 'tests', 'a.spec.ts'), `import { test } from '@playwright/test';\ntest('passes', () => {});\n`);
-  const env = { ...process.env, PLAYNIUM_RUN_ID: 'this-run' };
+  const env: NodeJS.ProcessEnv = { ...process.env, PLAYNIUM_RUN_ID: 'this-run' };
   delete env.NODE_TEST_CONTEXT;
   delete env.GITHUB_STEP_SUMMARY;
   const res = spawnSync(process.execPath, [cli, 'test', '--config', join(dir, 'playwright.config.ts'), '--workers=1'], { cwd: dir, env, encoding: 'utf8', timeout: 120_000 });

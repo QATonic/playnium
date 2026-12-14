@@ -1,6 +1,27 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { lineStartsFromEnd, linesFromEnd, readFully } from './tail.js';
 import type { RunRecord } from './types.js';
+
+/** Caps on the history file (M4-S07). 0 means no cap. */
+export interface PruneOptions {
+  maxRuns: number;
+  maxBytes: number;
+  /** Never keep fewer lines than this: the runs the reporter analyzes. */
+  minRuns: number;
+}
+export interface PruneResult {
+  runsBefore: number;
+  runsAfter: number;
+  bytesBefore: number;
+  bytesAfter: number;
+  /** The kept runs exceed a cap because `minRuns` asked for more. */
+  overFloor: boolean;
+}
+
+/** A cap that is crossed is cut to this share of itself, so a full rewrite is rare. */
+const HEADROOM = 0.9;
+const COPY_CHUNK = 1024 * 1024;
 
 /**
  * The shape of a history line, written into every line as `schema` (M4-S09). Raise it on any
@@ -10,8 +31,9 @@ import type { RunRecord } from './types.js';
 export const HISTORY_SCHEMA = 1;
 
 /**
- * Append-only JSONL history. One line per run. Never rewritten.
- * Default location: `.playnium/history.jsonl` relative to the config root.
+ * JSONL history, one line per run. Only appended to, with one exception: `prune` (M4-S07)
+ * rewrites it, atomically, once it grows past its caps. Default location:
+ * `.playnium/history.jsonl` relative to the config root.
  */
 export class HistoryStore {
   /**
@@ -56,17 +78,88 @@ export class HistoryStore {
   read(limit = 30): RunRecord[] {
     const max = limit > 0 ? limit : Infinity;
     this.skippedNewer = 0;
-    if (!existsSync(this.file)) return [];
-    const lines = readFileSync(this.file, 'utf8').split('\n').filter(Boolean);
     const out: RunRecord[] = [];
-    // Newest first, so skipped lines do not use up the limit.
-    for (let i = lines.length - 1; i >= 0 && out.length < max; i--) {
+    // Newest first, from the end of the file (M4-S07), so skipped lines do not use up the
+    // limit and a long history is not read past what is needed.
+    for (const line of linesFromEnd(this.file)) {
+      if (out.length >= max) break;
       let run: RunRecord | null;
-      try { run = JSON.parse(lines[i]!) as RunRecord | null; } catch { continue; }
+      try { run = JSON.parse(line.toString('utf8')) as RunRecord | null; } catch { continue; }
       if (!run || typeof run !== 'object') continue; // valid JSON, but not a run
       if ((run.schema ?? 0) > HISTORY_SCHEMA) { this.skippedNewer++; continue; }
       out.push(run);
     }
     return out.reverse();
+  }
+
+  /**
+   * M4-S07: once the file has more than `maxRuns` lines or more than `maxBytes` bytes, keep
+   * the newest lines that fit in 90% of both caps (never fewer than `minRuns`, never none)
+   * and drop the rest. Lines are kept byte for byte, newer-schema and torn ones included.
+   * The kept bytes are copied to a temp file in the same folder, which is then renamed over
+   * the history: a crash at any point leaves the old file or the new one. Returns null when
+   * nothing was dropped.
+   */
+  prune({ maxRuns, maxBytes, minRuns }: PruneOptions): PruneResult | null {
+    if (maxRuns <= 0 && maxBytes <= 0) return null;
+    let size: number;
+    try { size = statSync(this.file).size; } catch { return null; }
+    if (size === 0) return null;
+    const starts: number[] = []; // line start offsets, newest first
+    const it = lineStartsFromEnd(this.file);
+    try {
+      const more = () => { const r = it.next(); if (r.done) return false; starts.push(r.value); return true; };
+      // Is a cap crossed? The size is known; counting runs means scanning back maxRuns + 1
+      // newlines, which under the cap is the whole file, so it is skipped when the size decides.
+      const overBytes = maxBytes > 0 && size > maxBytes;
+      if (maxRuns > 0 && !overBytes) while (starts.length <= maxRuns && more());
+      const overRuns = maxRuns > 0 && starts.length > maxRuns;
+      if (!overRuns && !overBytes) return null;
+
+      const runCap = maxRuns > 0 ? Math.floor(maxRuns * HEADROOM) : Infinity;
+      const byteCap = maxBytes > 0 ? Math.floor(maxBytes * HEADROOM) : Infinity;
+      let fit = 0; // the newest `fit` lines are within both caps
+      while ((fit < starts.length || more()) && fit + 1 <= runCap && size - starts[fit]! <= byteCap) fit++;
+      let keep = Math.max(fit, minRuns, 1);
+      while (starts.length < keep && more());
+      keep = Math.min(keep, starts.length);
+      // All lines fit: nothing to drop (only possible when the floor or one huge line keeps them).
+      if (starts.length === keep && !more()) return null;
+      while (more()); // count the rest, for the log
+      const cut = starts[keep - 1]!;
+      this.rewrite(cut, size);
+      return { runsBefore: starts.length, runsAfter: keep, bytesBefore: size, bytesAfter: size - cut, overFloor: keep > fit };
+    } finally {
+      it.return(undefined);
+    }
+  }
+
+  /** Replaces the file with its bytes from `from` to `to`, through a temp file and a rename. */
+  private rewrite(from: number, to: number): void {
+    const tmp = `${this.file}.${process.pid}.tmp`;
+    try {
+      rmSync(tmp, { force: true });
+      const src = openSync(this.file, 'r');
+      try {
+        // 'wx': never write through something already at that path (a planted link).
+        const dst = openSync(tmp, 'wx');
+        try {
+          const buf = Buffer.allocUnsafe(Math.min(COPY_CHUNK, to - from));
+          for (let pos = from; pos < to; ) {
+            const n = Math.min(buf.length, to - pos);
+            readFully(src, buf, n, pos);
+            for (let w = 0; w < n; ) w += writeSync(dst, buf, w, n - w);
+            pos += n;
+          }
+        } finally {
+          closeSync(dst);
+        }
+      } finally {
+        closeSync(src);
+      }
+      renameSync(tmp, this.file);
+    } finally {
+      rmSync(tmp, { force: true });
+    }
   }
 }
