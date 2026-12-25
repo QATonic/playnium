@@ -48,21 +48,36 @@ harness, X-S03.
   - median of 7 back-to-back pairs;
   - limit 3×, failing only if 3 measurements in a row exceed it.
   The notes specific to redact (its short-line floor, its blind spots) stay in `redact.test.ts`.
-- **The signature guard:** the four long-space messages of the old test, at n characters.
-  - Measured (Node 26, 12 cores, idle): 0.23–0.29 on the `Locator:` and Call log shapes,
-    0.43–0.70 on the other two.
-  - Below 1 because `errorTarget` cuts lines to 4,000 characters, so the 8,000-character
-    line costs less than its length.
-- **No-op proof:** the two target regexes from before 3dbc26d (a lazy capture, then `\s*$`)
-  read the same lines, without the cut, before `errorSignature`.
-  - The guard must throw on each. Measured 5.5–7.4, so the margin is about 2× above the
-    limit and 4× below it for the real reader.
-  - The proofs take 3–6 s each, which makes the reporter suite about 9 s longer.
+- **The signature guard:** the four long-space messages of the old test, plus a long first line.
+  - `errorTarget` cuts each line to 4,000 characters before its regexes run, so the target
+    shapes scale to 0.45 n: the long line is 3,600 characters, under the cut. The first line
+    is not cut inside `errorSignature`, so it scales to n.
+  - Measured (Node 26, 12 cores, idle): 0.22–0.32 on the `Locator:` and Call log shapes,
+    0.41–0.73 on the other three.
+- **No-op proofs:** each one models a regression where it would sit. They run before
+  `errorSignature`, on the same lines:
+  - the two target regexes from before 3dbc26d (a lazy capture, then `\s*$`), on each line
+    after the same 4,000-character cut;
+  - a trailing-space trim by regex (`/\s+$/`) on the first line, as a new `LINE_RULES` entry
+    could be.
+  - The guard must throw on each. Measured 6.1–7.9: about 2× above the limit, and the real
+    reader is about 4× below it. The proofs take 1–4 s each.
+- **Cold review (MERGE WITH NITS, no BLOCK):**
+  - FLAG fixed: the first version's 8,000-character target lines went past the cut. A
+    quadratic pattern inside `errorTarget` then read 0.00, and only the uncut proofs failed.
+    No shape stretched the first line either. Fixed as above.
+  - FLAG fixed: the docs' wording. `performance.md` and the test's comment now say what the
+    guard holds.
+  - FLAG accepted: the proofs carry the flake risk (one median under 3 passes the guard). The
+    margin widened from 1.8× to 2×.
+  - NITs: the move from `redact.test.ts` is faithful; `growth.ts` is typechecked and linted,
+    and `test/*.test.ts` does not pick it up; criterion 1 confirmed.
 - **Criterion 1:** `grep` over `packages/*/test/*.test.ts` finds no elapsed-time limit left.
   `merge.e2e` and `cli.e2e` check that recorded timestamps fall inside the window the test
   observed. Load can only widen that window, so neither is a wall-clock limit.
-- **Criterion 3:** 24 CPU-burning worker threads on 12 cores. The reporter suite ran 201
-  tests, 0 failures, 10 runs out of 10, at 97–116 s per run (about 30 s idle).
+- **Criterion 3:** 24 CPU-burning worker threads on 12 cores, on the version before the review
+  fix: the reporter suite ran 201 tests, 0 failures, 10 runs out of 10, at 97–116 s per run
+  (about 30 s idle). Rerun after the fix: see below.
   - My first two attempts were broken and never ran the suite: a backgrounded `&&` chain
     lost the scratch path. The final run requires at least 200 tests per run to count it.
 - **Not checked:** Node 22 and Node 20. CI could not run this month: GitHub refused the jobs

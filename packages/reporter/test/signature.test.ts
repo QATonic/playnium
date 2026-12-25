@@ -152,32 +152,39 @@ test('a custom expect message line starting with "at" does not hide the Locator:
 });
 
 // Complexity, not speed (X-S11): the long runs of spaces that made the target reader
-// quadratic, at n characters. The growth check is shared with redact.test.ts (X-S10); see
-// growth.ts for what it measures and what it cannot see. Lines past 4,000 characters are cut
-// before the target regexes run, so on the target shapes the long line costs less than its
-// length: that reads as linear, which it is. Absolute cost is X-S03's (P-5).
+// quadratic. The growth check is shared with redact.test.ts (X-S10); see growth.ts for what it
+// measures. errorTarget cuts each line to 4,000 characters before its regexes run, so the
+// target shapes scale to 0.45 n: the long line (3,600 at n = 8,000) stays under the cut and a
+// quadratic pattern inside the reader is caught where it would run. The first line is not cut
+// in errorSignature (the reporter cuts it to ~4,000 before), so it scales to n, for the rules
+// that normalize it. Absolute cost is X-S03's (P-5).
+const spaces = (n: number) => ' '.repeat(Math.floor(n * 0.45));
 const LONG_SPACES: Record<string, (n: number) => string> = {
-  'Locator: line': (n) => `Error: expect(locator).toBeVisible() failed\n\nLocator: getByText('a${' '.repeat(n)}b')\n`,
-  'Call log entry': (n) => `TimeoutError: locator.click: Timeout 300ms exceeded.\nCall log:\n  - waiting for getByText('a${' '.repeat(n)}b')\n`,
-  'spaces before text': (n) => `Error: x\n${' '.repeat(n)}x\n`,
-  'spaces around Locator:': (n) => `Error: x\n${' '.repeat(n / 2)}Locator: y${' '.repeat(n / 2)}\n`,
+  'Locator: line': (n) => `Error: expect(locator).toBeVisible() failed\n\nLocator: getByText('a${spaces(n)}b')\n`,
+  'Call log entry': (n) => `TimeoutError: locator.click: Timeout 300ms exceeded.\nCall log:\n  - waiting for getByText('a${spaces(n)}b')\n`,
+  'spaces before text': (n) => `Error: x\n${spaces(n)}x\n`,
+  'spaces around Locator:': (n) => `Error: x\n${spaces(n / 2)}Locator: y${spaces(n / 2)}\n`,
+  'long first line': (n) => `Error: a${' '.repeat(n)}b\n`,
 };
 
 test('reading the target grows linearly with the length of a line of spaces', () => {
   assertLinear(errorSignature, LONG_SPACES);
 });
 
-// No-op proof for the guard above: the target regexes as they were before 3dbc26d, which
-// backtrack over every space of a run (a lazy capture, then `\s*$`), read the same lines
-// first. Lines are not cut here, as they were not then.
-const QUADRATIC_READERS: Array<[reader: string, pattern: RegExp, shape: string]> = [
-  ['Locator: line', /^\s*Locator:\s*(\S.*?)\s*$/, 'Locator: line'],
-  ['Call log entry', /^\s*-\s+waiting for ((?:locator|getBy[A-Za-z]+|frameLocator)\(.*?)(?:\s+to be (?:visible|hidden|attached|detached))?\s*$/, 'Call log entry'],
+// No-op proofs for the guard above, each a regression modelled where it would sit:
+// - the target regexes as they were before 3dbc26d (a lazy capture, then `\s*$`, backtracking
+//   over every space of a run), run on each line after the same 4,000-character cut;
+// - a trailing-space trim by regex on the first line, as a new LINE_RULES entry could be.
+const MAX_LINE = 4000;
+const QUADRATIC_READERS: Array<[reader: string, read: (message: string) => unknown, shape: string]> = [
+  ['Locator: line reader from before 3dbc26d', (m) => m.split('\n').map((l) => /^\s*Locator:\s*(\S.*?)\s*$/.exec(l.slice(0, MAX_LINE))), 'Locator: line'],
+  ['Call log entry reader from before 3dbc26d', (m) => m.split('\n').map((l) => /^\s*-\s+waiting for ((?:locator|getBy[A-Za-z]+|frameLocator)\(.*?)(?:\s+to be (?:visible|hidden|attached|detached))?\s*$/.exec(l.slice(0, MAX_LINE))), 'Call log entry'],
+  ['first-line trailing-space rule', (m) => m.split('\n')[0]!.replace(/\s+$/, ''), 'long first line'],
 ];
-for (const [reader, pattern, shape] of QUADRATIC_READERS) {
-  test(`the growth guard fails on the quadratic ${reader} reader from before 3dbc26d`, () => {
+for (const [reader, read, shape] of QUADRATIC_READERS) {
+  test(`the growth guard fails on a quadratic ${reader}`, () => {
     const slow = (message: string) => {
-      for (const line of message.split('\n')) pattern.exec(line);
+      read(message);
       return errorSignature(message);
     };
     assert.throws(() => assertLinear(slow, { [shape]: LONG_SPACES[shape]! }), /superlinear/);
