@@ -3,7 +3,7 @@ id: X-S11
 title: Signature timing guard — replace the 200 ms wall-clock limit with a growth check
 module: X
 epic: quality
-status: todo
+status: in-progress
 size: S
 agent: reporter-dev
 blocked-by: [X-S10]
