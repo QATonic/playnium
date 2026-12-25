@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { errorSignature, signatureTarget } from '../src/signature.js';
+import { assertLinear } from './growth.js';
 
 test('strips element counts so strict-mode errors cluster', () => {
   const a = errorSignature("Error: strict mode violation: getByRole('button') resolved to 2 elements:\n 1) <button>…");
@@ -150,19 +151,38 @@ test('a custom expect message line starting with "at" does not hide the Locator:
   assert.match(errorSignature(msg), /locator: getByRole\('button', \{ name: 'Pay' \}\)$/);
 });
 
-test('reading the target is linear: a line of 100,000 spaces costs milliseconds, not seconds', () => {
-  const spaces = ' '.repeat(100_000);
-  for (const msg of [
-    `Error: expect(locator).toBeVisible() failed\n\nLocator: getByText('a${spaces}b')\n`,
-    `TimeoutError: locator.click: Timeout 300ms exceeded.\nCall log:\n  - waiting for getByText('a${spaces}b')\n`,
-    `Error: x\n${spaces}x\n`,
-    `Error: x\n${spaces}Locator: y${spaces}\n`,
-  ]) {
-    const t = performance.now();
-    errorSignature(msg);
-    assert.ok(performance.now() - t < 200, `took ${Math.round(performance.now() - t)} ms`);
-  }
+// Complexity, not speed (X-S11): the long runs of spaces that made the target reader
+// quadratic, at n characters. The growth check is shared with redact.test.ts (X-S10); see
+// growth.ts for what it measures and what it cannot see. Lines past 4,000 characters are cut
+// before the target regexes run, so on the target shapes the long line costs less than its
+// length: that reads as linear, which it is. Absolute cost is X-S03's (P-5).
+const LONG_SPACES: Record<string, (n: number) => string> = {
+  'Locator: line': (n) => `Error: expect(locator).toBeVisible() failed\n\nLocator: getByText('a${' '.repeat(n)}b')\n`,
+  'Call log entry': (n) => `TimeoutError: locator.click: Timeout 300ms exceeded.\nCall log:\n  - waiting for getByText('a${' '.repeat(n)}b')\n`,
+  'spaces before text': (n) => `Error: x\n${' '.repeat(n)}x\n`,
+  'spaces around Locator:': (n) => `Error: x\n${' '.repeat(n / 2)}Locator: y${' '.repeat(n / 2)}\n`,
+};
+
+test('reading the target grows linearly with the length of a line of spaces', () => {
+  assertLinear(errorSignature, LONG_SPACES);
 });
+
+// No-op proof for the guard above: the target regexes as they were before 3dbc26d, which
+// backtrack over every space of a run (a lazy capture, then `\s*$`), read the same lines
+// first. Lines are not cut here, as they were not then.
+const QUADRATIC_READERS: Array<[reader: string, pattern: RegExp, shape: string]> = [
+  ['Locator: line', /^\s*Locator:\s*(\S.*?)\s*$/, 'Locator: line'],
+  ['Call log entry', /^\s*-\s+waiting for ((?:locator|getBy[A-Za-z]+|frameLocator)\(.*?)(?:\s+to be (?:visible|hidden|attached|detached))?\s*$/, 'Call log entry'],
+];
+for (const [reader, pattern, shape] of QUADRATIC_READERS) {
+  test(`the growth guard fails on the quadratic ${reader} reader from before 3dbc26d`, () => {
+    const slow = (message: string) => {
+      for (const line of message.split('\n')) pattern.exec(line);
+      return errorSignature(message);
+    };
+    assert.throws(() => assertLinear(slow, { [shape]: LONG_SPACES[shape]! }), /superlinear/);
+  });
+}
 
 test('a bare "Error:" prefix is dropped; an error class name like TimeoutError is kept whole', () => {
   assert.equal(errorSignature('Error: Order not found'), errorSignature('Order not found'));
