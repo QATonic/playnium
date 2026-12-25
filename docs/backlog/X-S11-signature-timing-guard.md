@@ -3,7 +3,7 @@ id: X-S11
 title: Signature timing guard — replace the 200 ms wall-clock limit with a growth check
 module: X
 epic: quality
-status: in-progress
+status: review
 size: S
 agent: reporter-dev
 blocked-by: [X-S10]
@@ -33,7 +33,7 @@ been seen to fail yet, but nothing about it is load-proof.
 - [x] No absolute wall-clock limit left in `packages/*/test/*.test.ts` (a test asserting that elapsed time is under N ms); the signature test uses the shared growth check
 - [x] The guard fails on a deliberately quadratic reader, asserted in the unit suite
 - [x] The reporter unit suite stays green 10 runs in a row under 24 CPU-burning threads on a 12-core machine
-- [ ] `pnpm gate` green; `pnpm eval:stress` green
+- [x] `pnpm gate` green; `pnpm eval:stress` green
 
 ## Out of scope
 
@@ -77,7 +77,8 @@ harness, X-S03.
   observed. Load can only widen that window, so neither is a wall-clock limit.
 - **Criterion 3:** 24 CPU-burning worker threads on 12 cores, on the version before the review
   fix: the reporter suite ran 201 tests, 0 failures, 10 runs out of 10, at 97–116 s per run
-  (about 30 s idle). Rerun after the fix: see below.
+  (about 30 s idle). Rerun after the fix, same load: 202 tests, 0 failures, 10 out of 10, at
+  103–130 s per run.
   - My first two attempts were broken and never ran the suite: a backgrounded `&&` chain
     lost the scratch path. The final run requires at least 200 tests per run to count it.
 - **Not checked:** Node 22 and Node 20. CI could not run this month: GitHub refused the jobs
