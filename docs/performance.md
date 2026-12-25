@@ -120,7 +120,9 @@ record (M4-S07's 50 MB cap now bounds the file whatever a run weighs).
   a 4,000-char `Locator:` line 26–34 µs (4, as `main` never read it). Each rule is skipped
   when the line lacks a substring it needs, a long locator is cut to its two ends before it
   is normalized, and `errorTarget` cuts each line to 4,000 chars and uses only linear-time
-  patterns (a line of 100,000 spaces took 3 s in the first draft; a unit test holds it).
+  patterns (a line of 100,000 spaces took 3 s in the first draft). A unit test holds the
+  patterns by growth, not time (X-S11): under the cut, and on a long first line, an input 8×
+  longer must not cost more than 3× per character.
 - `gitInfo()` runs `git` once per run, in `onEnd`: `rev-parse` for branch and sha when CI env
   vars are absent, and always `status --porcelain --untracked-files=no` for the dirty flag
   (M4-S08; no shell, no optional locks, 10 s timeout). Measured on this repository, Windows 11,

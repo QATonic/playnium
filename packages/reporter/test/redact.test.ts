@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRedactor } from '../src/redact.js';
+import { assertLinear } from './growth.js';
 import { FAKE_JWT } from './fakes.js';
 
 const redact = createRedactor();
@@ -100,15 +101,10 @@ const WORST_CASE: Record<string, (n: number) => string> = {
 };
 
 // Complexity, not speed: a wall-clock limit failed the gate on a busy machine (X-S10). Nothing
-// in the gate bounds redact's absolute cost; that is a benchmark's job (X-S03).
-//
-// One pair of samples times the short line STEP times, then a line STEP times longer once:
-// the same number of characters, so the pair's ratio is about 1 for linear rules and about
-// STEP for a quadratic one (5–6.5 measured: the linear builtins dilute it). The two halves
-// of a pair run back to back, so they share the machine's load and the core's speed; the
-// median of SAMPLES pairs drops the pairs a burst of load or a core switch landed in.
-// The short line is 1,000 characters: below ~800 the bounded windows in the credentials
-// rule are not yet full and the current rules look superlinear.
+// in the gate bounds redact's absolute cost; that is a benchmark's job (X-S03). The check
+// itself is growth.ts, shared with signature.test.ts (X-S11).
+// The short line is growth.ts's 1,000 characters: below ~800 the bounded windows in the
+// credentials rule are not yet full and the current rules look superlinear.
 // Measured (X-S10 Notes; Node 26, 12 cores), median per measurement: current rules ~0.9–1.7,
 // the quadratic rules from before 77dd65b ~4.7–6.6, idle and under load.
 //
@@ -116,48 +112,9 @@ const WORST_CASE: Record<string, (n: number) => string> = {
 // the linear rules' cost, ((L + 8Q) / (L + Q) ≥ 3, for a shape whose baseline is 1; on
 // `x:// runs` it is already ~1.3), and only on a shape that triggers it; a rule with a window
 // under ~1,000 characters looks linear here. Each new linear builtin dilutes the ratio a
-// little more; the proofs below go red if that ever hides the old rules. Absolute cost is
-// not checked at all (see X-S03 Notes).
-const SHORT = 1000;
-const STEP = 8;
-const SAMPLES = 7;
-const MAX_GROWTH = 3;
-// False failures are what made the old guard a P0, so a shape fails only if every
-// measurement exceeds MAX_GROWTH. A quadratic rule does that every time.
-const MEASUREMENTS = 3;
-
-function growth(fn: (text: string) => string, line: (n: number) => string): number {
-  const short = line(SHORT);
-  const long = line(SHORT * STEP);
-  fn(short);
-  fn(long); // warm up: compile the regexes and the replacer before timing anything
-  const ratios: number[] = [];
-  for (let i = 0; i < SAMPLES; i++) {
-    let started = performance.now();
-    for (let j = 0; j < STEP; j++) fn(short);
-    const shortTime = performance.now() - started;
-    started = performance.now();
-    fn(long);
-    ratios.push((performance.now() - started) / shortTime);
-  }
-  return ratios.sort((a, b) => a - b)[SAMPLES >> 1]!;
-}
-
-/** Throws unless `fn` scales about linearly on every worst-case shape. */
-function assertLinear(fn: (text: string) => string, shapes: Record<string, (n: number) => string> = WORST_CASE): void {
-  for (const [shape, line] of Object.entries(shapes)) {
-    const seen: number[] = [];
-    for (let m = 0; m < MEASUREMENTS; m++) {
-      seen.push(growth(fn, line));
-      if (seen.at(-1)! < MAX_GROWTH) break;
-    }
-    const ratios = seen.map((r) => r.toFixed(1)).join(', ');
-    assert.ok(seen.at(-1)! < MAX_GROWTH, `${shape}: ${STEP}x longer line costs ${ratios}x the time per character (limit ${MAX_GROWTH}x): superlinear`);
-  }
-}
-
+// little more; the proofs below go red if that ever hides the old rules.
 test('redact time grows linearly with line length on worst-case lines', () => {
-  assertLinear(redact);
+  assertLinear(redact, WORST_CASE);
 });
 
 // No-op proof for the guard above: the rules as they were before 77dd65b, which were
