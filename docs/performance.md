@@ -1,9 +1,11 @@
 # Performance budgets
 
-**Last reviewed:** 2026-11-30 (CTO review) · **Enforced by:** nothing automated yet — `pnpm bench --check` and the nightly job are X-S03, which is not built. Until then these are targets checked by hand in PRs.
+**Last reviewed:** 2026-11-30 (CTO review) · **Enforced by:** `pnpm bench --check`, nightly in CI (`.github/workflows/bench.yml`, X-S03) for P-1 to P-8; the eval, on every gate run, for P-9 to P-11.
 
 Playnium must never be the reason a suite got slower. Budgets are numbers; each has a
-benchmark. `scripts/bench` (X-S03) will parse the table below, so this file is the source of truth.
+benchmark. `scripts/bench` (X-S03) parses the table below, so this file is the source of truth:
+every `≤ <n> <unit>` before a note in parentheses is a limit, and a row with no bench fails
+`--check` unless the eval enforces it (P-9 to P-11).
 
 <!-- bench:table -->
 | id | what | budget | measured on |
@@ -15,7 +17,7 @@ benchmark. `scripts/bench` (X-S03) will parse the table below, so this file is t
 | P-5 | `errorSignature` | ≤ 50 µs per call | 10,000 calls, mixed corpus |
 | P-6 | `appIdle` resolution latency after last request | ≤ `quietMs` + 60 ms | `/busy-network` |
 | P-7 | `safeClick` overhead on a live click | ≤ 30 ms beyond `locator.click` | `/hydration` after hydration |
-| P-8 | history file growth | ≤ 10 KB per 100 tests per run | measured from `history.jsonl` |
+| P-8 | history file growth | ≤ 40 KB per 100 tests per run (raised from 10 KB by the human on 2026-12-14, X-S03: the record shape cannot reach 10 KB; measured 29.2 KB) | measured from `history.jsonl` |
 | P-9 | `gotoReady` on a page with no framework fingerprint | ≤ `quietMs` + 1,000 ms after `load` (met by M1-S13: median 295 ms, p90 321 ms over 20 loads of `/plain-app` with `#app`/`#root`; was 10,089 ms); asserted per eval run | `/plain-app` |
 | P-10 | browser launches for a test that uses only `request` | 0 (met by M1-S15: the `api-only` project runs with a browser path that does not exist; was 1 per worker plus a page per test) | API-only eval project |
 | P-11 | eval suite at `--workers=8` | 0 unexpected outcomes over `--repeat-each=10` (met by X-S04: 3 × 330/330 on 2026-11-30; was 3/15 red on `-g hydration`) | `pnpm eval:stress` |
@@ -41,12 +43,28 @@ benchmark. `scripts/bench` (X-S03) will parse the table below, so this file is t
 ## How to bench a change
 
 ```bash
-pnpm bench            # prints a markdown table
-pnpm bench --check    # exits 1 on any budget breach
+pnpm bench                  # builds, runs every bench, prints a markdown table
+pnpm bench --check          # exits 1 on any budget breach (what the nightly job runs)
+pnpm bench --only P-2,P-4   # only the benches those budgets need
 ```
+
+The benches: `packages/reporter/bench/budgets.bench.ts` (P-2, P-3, P-4, P-5, P-8, from
+`src`) and `examples/flaky-demo/bench/browser.bench.ts` (P-1, P-6, P-7: the demo server on a
+free port, headless Chromium, `@playnium/fixtures` as built). Results also go to
+`bench-results.json` (with the machine they ran on) and, in CI, the job summary.
 
 Paste the table into the PR when a story touches `initScript.ts`, `safeClick.ts`,
 `appIdle.ts`, `reporter/src/index.ts`, `store.ts`, `html.ts`, or `signature.ts`.
+
+First runs (X-S03, Windows 11, 2026-12-14): P-1 0.4–1.5 ms, P-2 0.004–0.007 ms (p95
+0.02–0.04 ms), P-3 372–387 ms and 1.07 MB (the whole `onEnd` at 5,000 tests, 20 runs, inline
+markdown and attachment links), P-4 20–29 ms, P-5 2.2–3.3 µs, P-6 288–298 ms (quietMs 250),
+P-7 8–11 ms, P-8 29.2 KB per 100 tests, all within budget. P-1 and P-7 check that the init
+script is on the page and that every `safeClick` saw its click's mutation, so neither can
+pass by measuring nothing. P-8 was 10 KB until this first run: a passing test's record is
+267 bytes with typical names, 93 of them JSON key names, and the id repeats project, file
+and title, so 10 KB could not be met. The human raised it to 40 KB rather than change the
+record (M4-S07's 50 MB cap now bounds the file whatever a run weighs).
 
 ## Known costs we accept
 
@@ -134,3 +152,7 @@ Paste the table into the PR when a story touches `initScript.ts`, `safeClick.ts`
   against a 30 ms budget. The cost is round trips (one probe, the click, the reaction wait);
   the new version does the handler check and the counter snapshot in one. X-S03's bench
   should own this number. **Accepted by the human on 2026-12-01 until X-S03** (M1-S11 review).
+  **X-S03's bench now owns it: 8–11 ms of overhead** (`safeClick` 40–53 ms vs a plain click
+  32–44 ms, ten interleaved pairs on one hydrated page, each `safeClick` checked to report
+  `mutation`). The ~50 ms above came from a manual setup that was not recorded; the bench's
+  number is the one `--check` holds to. P-7 is met.

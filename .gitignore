@@ -9,6 +9,7 @@ blob-report/
 *.log
 .DS_Store
 .turbo/
+bench-results.json
 .env
 .env.*
 !.env.example
