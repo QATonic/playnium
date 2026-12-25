@@ -3,7 +3,7 @@ id: X-S10
 title: Redact timing guard — catch quadratic rules by growth, not by a wall-clock limit
 module: X
 epic: quality
-status: review
+status: done
 size: S
 agent: reporter-dev
 blocked-by: []
