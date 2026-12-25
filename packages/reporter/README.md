@@ -251,9 +251,9 @@ share it. What it does not do:
 ## History size
 
 History is only ever appended to, with one exception: past its caps, the reporter drops the
-oldest runs. By default that is more than 200 runs or more than 50 MB (about 100 runs of a
-5,000-test suite at P-8's budget of 100 bytes per test; records with long titles and ids are
-larger, so fewer runs); set them with `history: { maxRuns, maxBytes }`, and `0` turns a cap off.
+oldest runs. By default that is more than 200 runs or more than 50 MB (about 34 runs of a
+5,000-test suite with typical test names, 1.5 MB per run as measured by `pnpm bench`; long
+titles and ids make runs larger, so fewer fit); set them with `history: { maxRuns, maxBytes }`, and `0` turns a cap off.
 
 - **When:** at the end of a run, after the run is written and before the report reads the
   history, so the report already sees the capped file.

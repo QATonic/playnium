@@ -41,9 +41,11 @@ pnpm eval:stress       # the same suite at --repeat-each=3 --workers=8; CI runs 
 pnpm lint              # build @playnium/eslint-config, then lint the repo with it
 pnpm check-internals   # forbid Playwright internals / prototype patches / eval in packages/*/src
 pnpm backlog validate  # also: next | list | set <id> <status>
+pnpm bench             # build, then measure performance.md's budgets; --check, --only P-2,P-4
 ```
 
 `gate` = typecheck → build → fixtures, reporter and eslint-config unit tests → lint → check-internals → backlog validate → eval.
+`pnpm bench` is not in the gate: CI runs `pnpm bench --check` nightly (`.github/workflows/bench.yml`).
 
 Single tests:
 
