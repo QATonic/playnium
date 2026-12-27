@@ -13,7 +13,7 @@
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
-    "playnium": "./dist/cli.js"
+    "playnium": "dist/cli.js"
   },
   "exports": {
     ".": {
