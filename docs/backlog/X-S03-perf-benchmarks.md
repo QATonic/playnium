@@ -87,3 +87,8 @@ with 5,000 synthetic `TestCase`/`TestResult` objects; (P-3) `renderHtml` at 5,00
     - P-5 uses the 32-entry corpus, not the 4,000-character worst case.
 - **The workflow cannot run before merge.** After merge, the first real check is a
   `workflow_dispatch` run from the Actions tab.
+- **From X-S10 (2026-12-14), proposed, not yet in Scope:** add worst-case `redact()` lines as a
+  bench input (the four shapes in `packages/reporter/test/redact.test.ts`, `WORST_CASE`, at
+  4,000 characters, the `MAX_ERROR_LINE` cut). Since X-S10 the unit suite checks only that
+  `redact` scales linearly; nothing bounds its absolute cost, so a linear rule 100x slower
+  passes the gate. The old wall-clock limit was 20 ms per call. Budget is a human decision.

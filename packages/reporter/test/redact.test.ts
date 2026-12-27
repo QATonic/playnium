@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRedactor } from '../src/redact.js';
+import { assertLinear } from './growth.js';
 import { FAKE_JWT } from './fakes.js';
 
 const redact = createRedactor();
@@ -90,14 +91,44 @@ for (const [why, input] of KEPT) {
   test(`keeps: ${why}`, () => assert.equal(redact(input), input));
 }
 
-test('worst-case 4,000-character lines stay far inside the 1 ms onTestEnd budget order of magnitude', () => {
-  // Dotted and hyphenated runs made the first email and credentials rules quadratic (24–47 ms).
-  for (const line of ['a.'.repeat(2000), 'a-'.repeat(2000), 'a.'.repeat(1000) + '@' + 'a.'.repeat(999) + '1', 'x://'.repeat(1000)]) {
-    const started = performance.now();
-    redact(line);
-    assert.ok(performance.now() - started < 20, `${line.slice(0, 12)}… took too long`);
-  }
+// Worst-case line shapes, each `n` characters long. Dotted and hyphenated runs made the
+// first email and credentials rules quadratic (24–47 ms on 4,000 characters).
+const WORST_CASE: Record<string, (n: number) => string> = {
+  dotted: (n) => 'a.'.repeat(n / 2),
+  hyphenated: (n) => 'a-'.repeat(n / 2),
+  'email-like': (n) => 'a.'.repeat(n / 4) + '@' + 'a.'.repeat(n / 4 - 1) + '1',
+  'x:// runs': (n) => 'x://'.repeat(n / 4),
+};
+
+// Complexity, not speed: a wall-clock limit failed the gate on a busy machine (X-S10). Nothing
+// in the gate bounds redact's absolute cost; that is a benchmark's job (X-S03). The check
+// itself is growth.ts, shared with signature.test.ts (X-S11).
+// The short line is growth.ts's 1,000 characters: below ~800 the bounded windows in the
+// credentials rule are not yet full and the current rules look superlinear.
+// Measured (X-S10 Notes; Node 26, 12 cores), median per measurement: current rules ~0.9–1.7,
+// the quadratic rules from before 77dd65b ~4.7–6.6, idle and under load.
+//
+// Blind spots: a quadratic rule is caught only once its cost at 1,000 characters is ≥ ~0.4×
+// the linear rules' cost, ((L + 8Q) / (L + Q) ≥ 3, for a shape whose baseline is 1; on
+// `x:// runs` it is already ~1.3), and only on a shape that triggers it; a rule with a window
+// under ~1,000 characters looks linear here. Each new linear builtin dilutes the ratio a
+// little more; the proofs below go red if that ever hides the old rules.
+test('redact time grows linearly with line length on worst-case lines', () => {
+  assertLinear(redact, WORST_CASE);
 });
+
+// No-op proof for the guard above: the rules as they were before 77dd65b, which were
+// quadratic on these shapes, must fail it. Each runs as a custom pattern after the builtins.
+const QUADRATIC: Array<[rule: string, pattern: RegExp, shape: string]> = [
+  ['email', /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b/, 'dotted'],
+  ['credentials', /\b([a-z][a-z0-9+.-]*:\/\/)[^\/\s:@]+:[^\/\s@]+@/i, 'hyphenated'],
+];
+for (const [rule, pattern, shape] of QUADRATIC) {
+  test(`the growth guard fails on the quadratic ${rule} rule from before 77dd65b`, () => {
+    const slow = createRedactor({ patterns: [pattern] });
+    assert.throws(() => assertLinear(slow, { [shape]: WORST_CASE[shape]! }), /superlinear/);
+  });
+}
 
 test('every occurrence on a line is redacted, not just the first', () => {
   assert.equal(redact('a@example.com invited b@example.com'), '[redacted:email] invited [redacted:email]');
