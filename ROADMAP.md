@@ -9,7 +9,8 @@ Status: ✅ merged to `main` · 🔨 in progress · ⏳ has a backlog story, not
 ## Packages at a glance
 
 Listed in delivery order (`docs/prd/00-product.md`). Module numbers are the PRD numbers.
-Only the first two exist as code; the rest are names from their PRDs.
+Only the first two exist as code, plus `@playnium/eslint-config` (part of module 1); the rest
+are names from their PRDs.
 
 | order | module | package | status |
 |---|---|---|---|
@@ -28,8 +29,8 @@ Only the first two exist as code; the rest are names from their PRDs.
 | pain point | fixture | status |
 |---|---|---|
 | auto-wait handles DOM readiness, not app state | `appIdle` (ignore patterns cover requests already in flight) | ✅ |
-| SSR hydration dead-clicks | `gotoReady` (framework fingerprints, no wait on plain pages), `safeClick` (waits for a handler, clicks once) | ✅ (no real-framework eval yet, X-S06) |
-| `networkidle` never settles (SSE, polling, beacons) | `appIdle` | ✅; EventSource/WebSocket diagnostics ⏳ M1-S08 |
+| SSR hydration dead-clicks | `gotoReady` (framework fingerprints, no wait on plain pages), `safeClick` (waits for a handler, clicks once) | ✅ (checked on real React, Vue and Angular SSR) |
+| `networkidle` never settles (SSE, polling, beacons) | `appIdle` | ✅ (timeouts name open EventSource/WebSocket streams) |
 | strict-mode violations on duplicate/hidden elements | strict-mode explainer | ✅ |
 | parallel workers corrupt shared backend state | per-worker isolation fixture | ✅ |
 | every test launches a browser, API-only ones too | lazy instrumentation | ✅ |

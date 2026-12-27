@@ -556,8 +556,7 @@ No failures.
   laptop with uncommitted changes, a machine without `git`, and a CI container job where git
   refuses the workspace as "dubious ownership" (add it with
   `git config --global --add safe.directory "$GITHUB_WORKSPACE"`). `git` runs in the
-  directory of your Playwright config. History written before this version has no `dirty`
-  field, so its flips no longer count either.
+  directory of your Playwright config.
 - **A flip compares a test with the previous run it took part in** (skipped and infra runs
   aside). If that run built another commit, the flip is not counted, even if an older run
   built the same commit.
@@ -574,12 +573,8 @@ No failures.
   count in `totals.failed` and in the pass-rate chart.
 - **A retry-to-pass caused by infrastructure still counts as flaky.** Only an unexpected
   final outcome is set aside as infra.
-- **Signatures changed in this version** (the locator was added). A cluster's "seen in N
-  runs" counts only runs recorded with the new signatures, so it starts again from 1 after
-  the upgrade.
 - `summary.json` lists each cluster by `head` and `count` only, so two clusters that differ
   only in their locator look the same there; the HTML report shows the locator.
-- `read()` loads the whole file (M4-S07).
 - **Attachment links point into `test-results/`,** which Playwright empties at the start of
   the next run: an old report's links break after that. Copy both folders to keep them. A file
   on another drive than the report (Windows) is listed without a link, and an in-memory

@@ -87,7 +87,7 @@ disclosure address.
 **Status 2026-12-07 (X-S07):** `ci.yml` runs `pnpm audit --audit-level high`; every `uses:`
 in `.github/workflows/` is pinned to a commit SHA, kept current by Dependabot. `release.yml`
 is the only publish path. It refuses a tag whose commit is not on `main` or whose version
-differs from either package. A `build` job (read-only, no secrets, no dependency cache)
+differs from any of the three packages. A `build` job (read-only, no secrets, no dependency cache)
 audits, runs the full gate and packs; a separate `publish` job in the `npm-publish`
 environment holds `id-token: write` and the token, installs nothing, and runs
 `npm publish <tarball> --provenance`. The first publish uses a short-lived token stored in
@@ -95,9 +95,9 @@ that environment, because npm sets up trusted publishing per package, after it e
 trusted publishing then replaces it and the packages disallow tokens. The registry rejects
 `--provenance` from a private repository, so `build` stops first if the repo is private.
 Who may push a `v*` tag is not enforced by the workflow: that is a tag ruleset plus the
-environment's required reviewer (human). Still open (human): the npm org with 2FA, the
-public repo, the tag ruleset and environment, the first publish, and a monitored disclosure
-address in `SECURITY.md`.
+environment's required reviewer (human). The repository is public since
+2026-12-27. Still open (human): the npm org with 2FA, the tag ruleset and environment, the
+first publish, and private vulnerability reporting turned on and monitored.
 
 **T-7 Reporter runs shell commands.** `gitInfo()` executes `git rev-parse`.
 → Response: fixed argv, no user input, `stdio` ignored on error, wrapped in try/catch. Env
@@ -152,5 +152,6 @@ adds, removes of listeners never added, and mismatched capture flags.
 
 ## Disclosure
 
-`SECURITY.md` at the repo root: report to the address there; we acknowledge within 2
+`SECURITY.md` at the repo root: report through GitHub private vulnerability
+reporting; we acknowledge within 2
 business days and fix critical issues before any other work.
