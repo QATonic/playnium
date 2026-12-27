@@ -54,7 +54,7 @@ neither exists. Actions are pinned by tag, not commit SHA. Milestone M-A ("packa
 - Both `package.json`: `repository` (with `directory`), which npm requires to match for
   provenance; the root `LICENSE` copied into each package and listed in `files`. That file
   is the Apache-2.0 boilerplate notice with a link, not the full license text; replacing it
-  with the full text (Apache-2.0 §4(a) asks for a copy) is a human call.
+  with the full text (Apache-2.0 §4(a) asks for a copy) is a human call. (Done 2026-12-27, below.)
 - Deviation: the first publish cannot use trusted publishing, because npm configures it per
   package and the packages do not exist yet. It uses a short-lived granular token in the
   `npm-publish` environment, from CI only, so "no npm token on laptops" still holds.
@@ -76,3 +76,16 @@ neither exists. Actions are pinned by tag, not commit SHA. Milestone M-A ("packa
    authentication and disallow tokens". Delete the npm token and the secret; a follow-up
    commit drops `NODE_AUTH_TOKEN` from `release.yml`.
 8. `npm view @playnium/fixtures` and the provenance badge on npmjs.com tick box 3.
+
+**Release prep (2026-12-27, branch `chore/release-v0.1.0`).**
+- `LICENSE` (root and all three packages) is now the full Apache-2.0 text.
+- `SECURITY.md` points to GitHub private vulnerability reporting instead of the placeholder
+  address. The repo is public since 2026-12-27, but the feature is still off. Human: turn it
+  on under Settings → Advanced Security before merging this, and watch the repo for security alerts; that is what box 4 now asks you to confirm.
+- `v0.1.0` already exists on the remote, at 591af13 (2026-12-08). Its release run stopped at the
+  private-repo check, so nothing was published from it. In step 6, delete it first:
+  `git push origin :refs/tags/v0.1.0`, then `git tag -f v0.1.0 origin/main` and push it.
+- The `npm-publish` environment does not exist yet, and `NPM_TOKEN` is a repository secret,
+  which any workflow can read. **Do step 5 before pushing the tag:** the repo is public, so the
+  private-repo check no longer stops a release, and GitHub creates a missing environment with
+  no reviewer. The secret is from 2026-12-08; with a 7-day expiry it needs a new token.

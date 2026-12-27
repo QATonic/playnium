@@ -27,13 +27,6 @@ test('product details', async ({ page, gotoReady, safeClick, appIdle }) => {
 
 Already have your own `test.extend()`? Compose with `mergeTests` from `@playwright/test`.
 
-## Known issues (CTO review, 2026-11-30)
-
-Found and reproduced on `main`; each has a story in `docs/backlog/` and a workaround until it
-lands. This section shrinks as they ship.
-
-None open. (X-S08, React's selective hydration, shipped: see the React detector below.)
-
 ## Fixtures
 
 ### `appIdle(options?)`

@@ -36,16 +36,14 @@ reporter: [['list'], ['html'], ['@playnium/reporter']],
 |---|---|
 | [`@playnium/fixtures`](packages/fixtures) | hydration dead-clicks · `networkidle` that never settles · app-level pending work · strict-mode violations explained |
 | [`@playnium/reporter`](packages/reporter) | run history · flake scoring across runs · failure clustering · phone-readable HTML |
+| [`@playnium/eslint-config`](packages/eslint-config) | missing `await`s · `waitForTimeout` · imports of Playwright internals |
 
 Every fixture ships with a reproducible red-to-green eval in [`examples/flaky-demo`](examples/flaky-demo):
-plain Playwright fails, Playnium passes, and CI enforces it. Two gaps remain: the
-strict-mode explainer's output is not yet checked by its eval (X-S05), and React's detector
-is not yet tested during selective hydration (X-S08). Real React and Vue pages are in
-[`examples/frameworks`](examples/frameworks) (X-S06).
+plain Playwright fails, Playnium passes, and CI enforces it. Real React, Vue and Angular
+pages are in [`examples/frameworks`](examples/frameworks).
 
-**Status (2026-11-30):** not yet on npm. A CTO review found issues to fix before the first
-publish (the `safeClick` double-click is fixed in M1-S11; others remain). See each
-package's **Known issues** / **Limits** section and [`docs/plan.md`](docs/plan.md).
+**Status:** 0.1.0 is the first release. Read each package's README for its
+limits, the [changelog](CHANGELOG.md) and [`docs/plan.md`](docs/plan.md).
 
 ## Why
 
