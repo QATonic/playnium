@@ -1,7 +1,8 @@
 # Security policy
 
-Report vulnerabilities to **security@playnium.dev** (placeholder until the domain is live;
-until then, open a private GitHub security advisory on the repository).
+Report vulnerabilities privately on GitHub:
+**[Report a vulnerability](https://github.com/QATonic/playnium/security/advisories/new)**
+(the repository's Security tab). Please do not open a public issue.
 
 We acknowledge reports within 2 business days and fix critical issues before any other
 work. Please include the package and version, a reproduction, and the impact you believe

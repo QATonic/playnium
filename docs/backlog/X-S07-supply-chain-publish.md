@@ -76,3 +76,14 @@ neither exists. Actions are pinned by tag, not commit SHA. Milestone M-A ("packa
    authentication and disallow tokens". Delete the npm token and the secret; a follow-up
    commit drops `NODE_AUTH_TOKEN` from `release.yml`.
 8. `npm view @playnium/fixtures` and the provenance badge on npmjs.com tick box 3.
+
+**Release prep (2026-12-27, branch `chore/release-v0.1.0`).**
+- `LICENSE` (root and all three packages) is now the full Apache-2.0 text.
+- `SECURITY.md` points to GitHub private vulnerability reporting instead of the placeholder
+  address. Human, once the repo is public: turn it on under Settings → Advanced Security, and
+  watch the repo for security alerts; that is what box 4 now asks you to confirm.
+- `v0.1.0` already exists on the remote, at 591af13 (2026-12-08). Its release run stopped at the
+  private-repo check, so nothing was published from it. In step 6, delete it first:
+  `git push origin :refs/tags/v0.1.0`, then `git tag -f v0.1.0 origin/main` and push it.
+- The `npm-publish` environment does not exist yet, and `NPM_TOKEN` is a repository secret,
+  which any workflow can read: move it into the environment (step 5).

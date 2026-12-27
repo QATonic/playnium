@@ -4,7 +4,7 @@ Nine modules, shipped one at a time. Every item below is a **verified** pain poi
 (primary source: Playwright docs, a GitHub issue, or a practitioner report with data).
 Hypotheses were removed before this list was written.
 
-Status: ✅ merged to `main` (not yet on npm) · 🔨 in progress · ⏳ has a backlog story, not started · ⬜ later, no story yet · ⚠️ merged with a known issue (story in `docs/plan.md`)
+Status: ✅ merged to `main` · 🔨 in progress · ⏳ has a backlog story, not started · ⬜ later, no story yet · ⚠️ merged with a known issue (story in `docs/plan.md`)
 
 ## Packages at a glance
 

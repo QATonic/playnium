@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.1.0 (2026-12-27)
+
+The first release on npm.
+
 ### @playnium/eslint-config 0.1.0 (new)
 - An ESLint flat config: `eslint-plugin-playwright`'s `flat/recommended`, with `missing-playwright-await`, `no-wait-for-timeout`, `no-networkidle` and `prefer-web-first-assertions` as errors and `no-nth-methods` as a warning, plus `playnium/no-playwright-internals`, which bans imports from `playwright-core/lib`, `playwright/lib` and `@playwright/test/lib` (M1-S06).
 
@@ -38,5 +42,5 @@
 - Redaction: emails, JWTs, bearer/basic tokens, AWS key ids, secret-looking query parameters and URL credentials in error text are replaced with `[redacted:<kind>]` before anything is stored; `redact.patterns` adds custom rules. Best-effort.
 - Append-only run history, cross-run flake scoring, failure clustering by normalized signature, single-file HTML report, `summary.json` for CI.
 
-### Both packages
-- Published from CI only, with npm provenance (`release.yml`); each tarball ships the repository's Apache-2.0 license notice (`LICENSE`) and a `repository` field (X-S07).
+### All packages
+- Published from CI only, with npm provenance (`release.yml`); each tarball ships the full Apache-2.0 license text (`LICENSE`) and a `repository` field (X-S07).
