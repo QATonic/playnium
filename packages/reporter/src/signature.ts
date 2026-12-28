@@ -119,8 +119,8 @@ export function clusterId(signature: string): string {
 export const ANSI = /\u001b\[[0-9;]*[A-Za-z]/g;
 /**
  * Ends a line that was cut at its length limit. The cut can leave the first half of a token
- * or an email, which no redaction rule matches: drop the run of token characters there (walked
- * by hand: a `[...]+$` regex is quadratic). The marker keeps a line that was one unbroken
+ * or an email, which no redaction rule matches: drop everything back to a space or a quote
+ * (walked by hand: a `[...]+$` regex is quadratic). The marker keeps a line that was one unbroken
  * blob, and so its signature, from being empty.
  */
 export function endAtToken(cut: string): string {
@@ -128,7 +128,7 @@ export function endAtToken(cut: string): string {
   while (end > 0 && TOKEN_CHAR.test(cut[end - 1]!)) end--;
   return cut.slice(0, end) + '[truncated]';
 }
-const TOKEN_CHAR = /[A-Za-z0-9._~+\/=%@:-]/;
+const TOKEN_CHAR = /[^\s'"`]/;
 
 // The target is near the top: a header of a few lines, then the Call log's first entries.
 const SCAN_LINES = 40;

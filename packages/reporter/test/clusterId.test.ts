@@ -91,7 +91,7 @@ test('a secret in a locator is in neither field, and does not change the id', as
 });
 
 test('a secret across the cut of an oversized locator is dropped, not shown in half', async () => {
-  for (const [secret, start] of [[FAKE_JWT, FAKE_JWT.slice(0, 12)], ['jane.roe@example.com', 'jane']] as const) {
+  for (const [secret, start] of [[FAKE_JWT, FAKE_JWT.slice(0, 12)], ['jane.roe@example.com', 'jane'], ['jan\u00e9.roe@example.com', 'jan\u00e9'], ['postgres://admin:hun!ter2@db', 'hun!'], ['jane.roe@ex\u001b[31mample.com', 'jane']] as const) {
     // The Locator: line is read up to 4,000 characters; end the secret just beyond that.
     for (const over of [1, 10, secret.length - 6]) {
       const before = "getByText('";

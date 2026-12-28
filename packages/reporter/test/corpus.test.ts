@@ -65,11 +65,11 @@ const EXAMPLES = [
   target("getByTestId('11111111-1111-4111-8111-111111111111')"), target("getByText('2026-01-02 03:04')"), target("locator('li').nth(7)"), target("locator('#row-48214')"),
   target("locator('[data-commit=deadbeef01]')"), target("getByText('two  spaces')"), target(`locator('main')${".locator('div.wrapper')".repeat(20)}.getByText('Save')`),
   target(`getByText('${'word '.repeat(1000)}')`), "Error: locator.click: Timeout 300ms exceeded.\nCall log:\n  - waiting for getByRole('button') to be visible\n",
-  `Error: ${FAKE_JWT}`, 'Error: Bearer abc123DEF456ghi789', 'Error: Basic dXNlcjpwYXNzMTIz', 'Error: AKIAIOSFODNN7EXAMPLE', 'Error: got ?access_token=abc', 'Error: postgres://admin:hunter2@db/app', 'Error: jane@example.com',
+  `Error: ${FAKE_JWT}`, 'Error: Bearer abc123DEF456ghi789', 'Error: Basic dXNlcjpwYXNzMTIz', 'Error: AKIAIOSFODNN7EXAMPLE', 'Error: got ?access_token=abc', target("getByText('postgres://admin:hunter2@db/app')"), target("getByText('https://tok123@db/app')"), 'Error: jane@example.com',
 ];
 test('a change that moves a signature comes with a new SIGNATURE_VERSION', () => {
   const redact = createRedactor();
   const signatures = EXAMPLES.map((message) => errorSignature(redact(message)));
-  assert.equal(clusterId(signatures.join('\n')), 'v1-a906ff6515db',
+  assert.equal(clusterId(signatures.join('\n')), 'v1-1ae4d95e0817',
     `signatures moved: bump SIGNATURE_VERSION in src/signature.ts, then pin the new value here and name the change in the CHANGELOG\n${signatures.join('\n')}`);
 });
