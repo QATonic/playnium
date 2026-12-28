@@ -201,6 +201,19 @@ writes only those two files: no shell, no network.
 
 `summary.json` is for CI: `{ run, decision, totals, flakyInHistory, infra, clusters, unawaited, quarantine }`.
 
+`clusters: [{ clusterId, head, locator, count }]` lists this run's failure clusters, largest
+first. `head` is the first line of one of the errors, `count` the failures. `locator` is the element
+the error is about, normalized and clipped as the HTML report shows it, or `null` when the error
+names none. `clusterId` (`v1-` and 12 hex digits) tells apart clusters with the same `head`, and is
+the same in every run whose error and locator are the same once normalized, whatever the test
+order: compare ids to see which failures are new. Ids change:
+
+- when the grouping rules or the built-in redaction rules do, in a release that also raises the
+  prefix (`v2-…`). Do not compare ids with different prefixes;
+- with a value the rules keep, such as a number under three digits (`7 items left`);
+- for an error whose text or locator changes, with your code or a Playwright upgrade, and for
+  one that a changed `redact` option treats differently.
+
 `decision: { inputStatus, effectiveStatus, reasons }` is what the run came to. The HTML report and
 the job summary show the same decision in words, above the counts; stdout does when the run did
 not simply pass. `inputStatus` is Playwright's status (`passed`, `failed`, `timedout`,
@@ -238,10 +251,9 @@ the number of infrastructure failures in this run; they are also counted in `tot
 ## Redaction
 
 Error messages can carry tokens, emails and URLs with keys. The first line of each error
-is written to `history.jsonl`, `summary.json` and the HTML report; the locator the error
-names (see Failure clusters) is written to `history.jsonl` and the HTML report, not to
-`summary.json`. Before storing either, the reporter replaces anything matching the rules
-below with `[redacted:<kind>]`. A locator is test code, so it can carry text a pattern does
+and the locator it names (see Failure clusters) are written to `history.jsonl`,
+`summary.json` and the HTML report. Before storing either, the reporter replaces anything
+matching the rules below with `[redacted:<kind>]`. A locator is test code, so it can carry text a pattern does
 not catch, such as a person's name in `getByText('Jane Doe')`: add a pattern for it.
 Failures that differ only in a redacted value still fall into one cluster.
 
@@ -636,8 +648,6 @@ No failures.
   error: `reasons` contains `global_error`.
 - **A retry-to-pass caused by infrastructure still counts as flaky.** Only an unexpected
   final outcome is set aside as infra.
-- `summary.json` lists each cluster by `head` and `count` only, so two clusters that differ
-  only in their locator look the same there; the HTML report shows the locator.
 - **Attachment links point into `test-results/`,** which Playwright empties at the start of
   the next run: an old report's links break after that. Copy both folders to keep them. A file
   on another drive than the report (Windows) is listed without a link, and an in-memory
@@ -645,5 +655,7 @@ No failures.
   markdown within the limits; otherwise it is listed by name, without a link.
 - Attachments are listed for failed tests only, not for flaky ones or infrastructure failures.
 - Scores need at least two runs of history before anything is flagged flaky.
+- Two long locators that differ only in the middle are one cluster, with one `clusterId`: past 160
+  characters, only the first 60 and the last 99 of the normalized locator count.
 - Error normalization is heuristic. If two different failures cluster together, add
   a rule in `src/signature.ts` with a unit test.

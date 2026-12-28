@@ -60,13 +60,13 @@ async function run(runId: string, results: Results, options: object = {}) {
     console.error = original;
     console.log = log;
   }
-  const summary = JSON.parse(readFileSync(join(dir, 'playnium-report', 'summary.json'), 'utf8')) as { run: string; clusters: Array<{ head: string; count: number }>; totals: Record<string, number>; quarantine: { failed: string[]; unknown: string[] } };
+  const summary = JSON.parse(readFileSync(join(dir, 'playnium-report', 'summary.json'), 'utf8')) as { run: string; clusters: Array<{ head: string; locator: string | null; count: number }>; totals: Record<string, number>; quarantine: { failed: string[]; unknown: string[] } };
   return { summary, html: readFileSync(join(dir, 'playnium-report', 'index.html'), 'utf8'), job: readFileSync(job, 'utf8'), said: said.join('\n'), printed: printed.join('\n') };
 }
 const REPLAY = /already in the history/;
 const onlyA = (r: Awaited<ReturnType<typeof run>>) => {
   assert.equal(r.summary.run, 'A');
-  assert.deepEqual(r.summary.clusters, [{ head: 'Error: expect(locator).toBeVisible() failed', count: 1 }]);
+  assert.deepEqual(r.summary.clusters.map(({ head, locator, count }) => ({ head, locator, count })), [{ head: 'Error: expect(locator).toBeVisible() failed', locator: "getByTestId('pay-a')", count: 1 }]);
   assert.equal(r.summary.totals.failed, 1);
   for (const text of [r.html, r.job]) {
     assert.match(text, /pay-a/);

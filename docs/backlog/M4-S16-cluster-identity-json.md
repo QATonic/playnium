@@ -3,7 +3,7 @@ id: M4-S16
 title: Cluster identity in summary.json
 module: 4
 epic: clustering
-status: todo
+status: done
 size: S
 agent: reporter-dev
 blocked-by: [M4-S15]
@@ -31,14 +31,31 @@ CI consumer, while the HTML tells them apart. The README lists it as a limit.
 
 ## Acceptance criteria
 
-- [ ] Two failures with the same headline on different locators have different IDs and the right counts. Red on 0.1.0: indistinguishable
-- [ ] IDs do not depend on test order, and are equal across runs that differ only in a normalized value (a UUID)
-- [ ] An error with no locator gives `locator: null`
-- [ ] A secret in a locator, builtin or by custom `redact` pattern, is in neither field
-- [ ] A very long locator is clipped in the output without changing the ID
-- [ ] The README documents the fields, when IDs change, and drops the limit
-- [ ] `pnpm gate` green
+- [x] Two failures with the same headline on different locators have different IDs and the right counts. Red on 0.1.0: indistinguishable
+- [x] IDs do not depend on test order, and are equal across runs that differ only in a normalized value (a UUID)
+- [x] An error with no locator gives `locator: null`
+- [x] A secret in a locator, builtin or by custom `redact` pattern, is in neither field
+- [x] A very long locator is clipped in the output without changing the ID
+- [x] The README documents the fields, when IDs change, and drops the limit
+- [x] `pnpm gate` green; `pnpm eval:stress` green
 
 ## Out of scope
 
 - Changing how failures are clustered.
+
+## Notes
+
+**Decision (human, 2026-12-28): A.** `clusterId` and `locator`.
+
+**As built.**
+- `clusterId(signature)` in `src/signature.ts`: `v1-` and the first 12 hex digits of a SHA-256.
+  Internal, not exported from the package.
+- `locator` is `signatureTarget` of the signature, the text the HTML report shows.
+- `test/corpus.test.ts` pins one id over an example of each rule, clip and builtin redaction, and
+  fails when a change moves any of them without a new `SIGNATURE_VERSION`. A new rule, or a
+  change no example shows, is not caught: the comment on the constant says so.
+- Two long locators that differ only between the first 60 and the last 99 characters are one
+  cluster and have one id (older than this story; now in the README).
+- Cold review found two bugs, fixed here with tests. A locator line cut at 4,000 characters could
+  show half of a secret, which no rule matches: older than this story, but this story would have
+  put it in `summary.json`. And two clusters differing only in a halved emoji had one id.

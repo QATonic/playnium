@@ -174,7 +174,7 @@ test('reporter: a failed shared hook is a reason for a test that is not quaranti
   const hook = withSteps({ after: [step('hook', 'afterAll hook', 'boom')] });
   const r = await run([{ title: 't', outcome: 'unexpected', attempts: [hook] }], { ids: [] });
   assert.deepEqual(r.summary.decision, { inputStatus: 'failed', effectiveStatus: 'failed', reasons: ['unexpected_failure', 'hook_failure'] });
-  assert.deepEqual((r.summary.clusters as object[]).map((c) => Object.keys(c)), [['head', 'count']]);
+  assert.deepEqual((r.summary.clusters as object[]).map((c) => Object.keys(c)), [['clusterId', 'head', 'locator', 'count']]);
 });
 
 test('reporter: an excused flaky test is counted the same on stderr and in the decision (M4-S13)', async () => {
