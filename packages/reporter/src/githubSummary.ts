@@ -1,14 +1,14 @@
 import { appendFileSync } from 'node:fs';
 import { signatureTarget } from './signature.js';
 import { decisionText, noClustersText, type Decision } from './decision.js';
-import type { FailureCluster, FlakeScore, RunRecord, TestRecord } from './types.js';
+import type { FailureCluster, FlakeScore, RunErrors, RunRecord, TestRecord } from './types.js';
 
 /**
  * The markdown block the reporter appends to `$GITHUB_STEP_SUMMARY` (M4-S05): the run's
  * totals, the top clusters and the top flaky tests, and a link to the full report when
  * `PLAYNIUM_REPORT_URL` is an http(s) URL. Every text comes from error messages and test
- * titles, so it is clipped and escaped, and rows are dropped until the block fits in
- * `SUMMARY_MAX_BYTES`.
+ * titles, so it is clipped and escaped; rows are dropped, then texts shortened, until the
+ * block fits in `SUMMARY_MAX_BYTES`.
  */
 const TOP = 5;
 export const SUMMARY_MAX_BYTES = 2048;
@@ -56,6 +56,8 @@ export interface GithubSummaryArgs {
   scores: FlakeScore[];
   clusters: FailureCluster[];
   infra: TestRecord[];
+  /** Errors outside any test (M4-S14). */
+  runErrors?: RunErrors;
   /** The reporter's `window`: a full window means older runs exist that were not read. */
   window?: number;
   reportUrl?: string;
@@ -66,15 +68,19 @@ export function githubSummary(args: GithubSummaryArgs): string {
   // Drop rows, flaky first, until the block fits: a run with long titles still gets a summary.
   let clusterRows = Math.min(TOP, args.clusters.length);
   let flakyRows = Math.min(TOP, flaky.length);
+  // The clip lengths count characters: 100 emoji are 400 bytes.
+  let width = 1;
   for (;;) {
-    const md = render(args, flaky, clusterRows, flakyRows);
-    if (Buffer.byteLength(md) <= SUMMARY_MAX_BYTES || (clusterRows <= 1 && flakyRows <= 1)) return md;
-    if (flakyRows >= clusterRows) flakyRows--;
+    const md = render(args, flaky, clusterRows, flakyRows, width);
+    if (Buffer.byteLength(md) <= SUMMARY_MAX_BYTES || width < 0.3) return md;
+    if (clusterRows <= 1 && flakyRows <= 1) width -= 0.25;
+    else if (flakyRows >= clusterRows) flakyRows--;
     else clusterRows--;
   }
 }
 
-function render(args: GithubSummaryArgs, flaky: FlakeScore[], clusterRows: number, flakyRows: number): string {
+function render(args: GithubSummaryArgs, flaky: FlakeScore[], clusterRows: number, flakyRows: number, width: number): string {
+  const w = (n: number) => Math.round(n * width);
   const { latest, runs, clusters, infra } = args;
   const t = latest.totals;
   // Fixed words and counts, no user text: safe as markdown.
@@ -82,7 +88,7 @@ function render(args: GithubSummaryArgs, flaky: FlakeScore[], clusterRows: numbe
 
   lines.push(`**${t.passed} passed · ${t.failed} failed · ${t.flaky} flaky · ${t.skipped} skipped${t.quarantined ? ` · ${t.quarantined} quarantined` : ''}** · ${flaky.length} flaky in history`, '');
   const where = [
-    latest.git?.branch ? code(clip(latest.git.branch, 40)) : '',
+    latest.git?.branch ? code(clip(latest.git.branch, w(40))) : '',
     latest.git?.sha ? `${latest.git?.branch ? '@ ' : ''}${code(latest.git.sha.slice(0, 8))}` : '',
   ].filter(Boolean).join(' ');
   // Same wording as the stdout line: a full window means there are older runs it did not read.
@@ -90,6 +96,7 @@ function render(args: GithubSummaryArgs, flaky: FlakeScore[], clusterRows: numbe
     ? `${runs.length}+ runs in history (the last ${runs.length} analyzed)`
     : `${plural(runs.length, 'run')} in history`;
   lines.push(`${where ? `${where} · ` : ''}${history}`);
+  if (args.runErrors?.count) lines.push('', `${plural(args.runErrors.count, 'error')} outside any test.${args.runErrors.first ? ` The first: ${code(clip(args.runErrors.first, w(100)))}` : ''}`);
   if (infra.length) lines.push('', `${plural(infra.length, 'infrastructure failure')}, left out of scores and clusters.`);
   const unawaited = latest.tests.reduce((n, x) => n + (x.unawaited?.length ?? 0), 0);
   if (unawaited) lines.push('', `${plural(unawaited, 'assertion')} nobody awaited: listed in the report.`);
@@ -100,7 +107,7 @@ function render(args: GithubSummaryArgs, flaky: FlakeScore[], clusterRows: numbe
     lines.push(heading('Failure clusters', clusterRows, clusters.length), '', '| failures | error | locator |', '|---:|---|---|');
     for (const c of clusters.slice(0, clusterRows)) {
       const target = signatureTarget(c.signature);
-      lines.push(`| ${c.count} | ${code(clip(c.head, 100))} | ${target === null ? '' : code(clip(target, 60))} |`);
+      lines.push(`| ${c.count} | ${code(clip(c.head, w(100)))} | ${target === null ? '' : code(clip(target, w(60)))} |`);
     }
   }
 
@@ -109,7 +116,7 @@ function render(args: GithubSummaryArgs, flaky: FlakeScore[], clusterRows: numbe
   else {
     lines.push(heading(`Flaky tests, last ${plural(runs.length, 'run')}`, flakyRows, flaky.length), '', '| score | test | trend |', '|---:|---|---|');
     for (const s of flaky.slice(0, flakyRows)) {
-      lines.push(`| ${Math.round(s.score * 100)}% | ${text(s.title, 60)} <sub>${text(s.file, 40)} · ${text(s.project, 20)}</sub> | ${code(clipEnd(s.trend, 20))} |`);
+      lines.push(`| ${Math.round(s.score * 100)}% | ${text(s.title, w(60))} <sub>${text(s.file, w(40))} · ${text(s.project, w(20))}</sub> | ${code(clipEnd(s.trend, 20))} |`);
     }
   }
 

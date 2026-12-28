@@ -287,6 +287,8 @@ share it. What it does not do:
   Add a custom pattern for the ones your app uses.
 - It can over-redact: `logo@2x.example.png` looks like an email, `?monkey=1` ends in `key`,
   and any `key=value` text in a message is treated like a query parameter.
+- An error outside any test (web server, global setup) goes through the same rules, and its first
+  line is written to the HTML report and the job summary, not to history or `summary.json`.
 - Only the first 4,000 characters of an error's first line, and of the locator line, are
   considered; a longer line ends in `[truncated]`.
 
@@ -508,7 +510,8 @@ re-runs, `hashFiles`) is not run in this repository's CI.
 ## GitHub Actions job summary
 
 On GitHub Actions the reporter also writes a short summary to the run page (the file in
-`$GITHUB_STEP_SUMMARY`, which Actions sets for every step): whether the run passed and why not, its totals, the five
+`$GITHUB_STEP_SUMMARY`, which Actions sets for every step): whether the run passed and why not, its totals, the
+first error outside any test (web server, global setup), the five
 largest failure clusters with their locator, the five flakiest tests with their trend, and
 a link to the full report when you set `PLAYNIUM_REPORT_URL`. Nothing to switch on. A
 summary that cannot be written is one warning; the run's result does not change. To leave
@@ -525,8 +528,8 @@ The report itself is a file, so link to where your workflow keeps it. With
 ```
 
 Error text and test titles are escaped and clipped, and the block stays within 2 KB: rows
-are left out (flaky tests first) until it fits, and each heading says how many were. The
-error text is the redacted headline, as in `summary.json`; titles cannot become links or
+are left out (flaky tests first), then texts are shortened, until it fits, and each heading
+says how many rows were left out. The error text is the redacted headline; titles cannot become links or
 @mentions. Only `http://` and
 `https://` URLs become a link. Each Playwright run in a step adds its own block, so a step
 that runs Playwright twice shows two.
@@ -619,8 +622,14 @@ No failures.
   attempt was. A test that crashes its own worker (`process.exit`, out of memory) reads as
   infra every time and drops out of scores and clusters.
 - **A `webServer` that never starts** means Playwright runs no tests: that run has no test
-  records, `infra` is 0 and its pass rate shows as 100%. Infra failures that do reach a test
+  records and `infra` is 0. The report and the job summary say that no test ran and show the
+  error, and the run has no pass rate (below). Infra failures that do reach a test
   count in `totals.failed` and in the pass-rate chart.
+- **A run with no test result has no pass rate:** "n/a" and a gap in the chart, and `null` in the
+  `passRates` that `summary()` returns. That is also a run whose every test was skipped, which
+  Playwright still passes, one stopped while its first test was running, and runs already in
+  your history. `summary.json` has no field for the
+  error: `reasons` contains `global_error`.
 - **A retry-to-pass caused by infrastructure still counts as flaky.** Only an unexpected
   final outcome is set aside as infra.
 - `summary.json` lists each cluster by `head` and `count` only, so two clusters that differ

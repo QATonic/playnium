@@ -42,7 +42,7 @@ const runs: RunRecord[] = [0, 1, 2].map((i) =>
   ]),
 ); // oldest first, as HistoryStore.read returns them
 const latest = runs.at(-1)!;
-const FAILED: Decision = { inputStatus: 'failed', effectiveStatus: 'failed', reasons: ['unexpected_failure'], counts: { unexpected_failure: 4 }, flaky: 0, override: undefined };
+const FAILED: Decision = { inputStatus: 'failed', effectiveStatus: 'failed', reasons: ['unexpected_failure'], counts: { unexpected_failure: 4 }, flaky: 0, noTestRan: false, override: undefined };
 const args = { decision: FAILED, latest, runs, scores: flakeScores(runs), clusters: failureClusters(runs), infra: infraFailures(latest), reportUrl: 'https://github.com/acme/shop/actions/runs/42' };
 
 test('the summary of the fixture run matches the reviewed snapshot', () => {
@@ -70,6 +70,22 @@ test('the decision comes first, and with every reason at once the block still fi
   const md = githubSummary({ ...args, decision: all, clusters: long });
   assert.ok(Buffer.byteLength(md) <= SUMMARY_MAX_BYTES, `${Buffer.byteLength(md)} bytes`);
   assert.match(md, /123456 assertions nobody awaited/);
+});
+
+test('errors outside any test: how many and the first one, escaped, and the block still fits (M4-S14)', () => {
+  const md = githubSummary({ ...args, runErrors: { count: 2, first: 'Error: a | b `x` <img src=x>' } });
+  assert.match(md, /2 errors outside any test\. The first: ``Error: a \\\| b `x` <img src=x>``/);
+  assert.ok(!githubSummary(args).includes('outside any test'));
+  const wide = '🧪'.repeat(300);
+  const reasons = ['unexpected_failure', 'flaky_policy', 'infrastructure_failure', 'hook_failure', 'global_error', 'incomplete_run', 'unawaited_assertion'] as const;
+  const decision: Decision = { ...FAILED, reasons: [...reasons], counts: Object.fromEntries(reasons.map((r) => [r, 12])) };
+  const scores = Array.from({ length: 8 }, (_, i) => ({ id: `${i}`, title: wide, file: wide, project: wide, score: 0.5, trend: '✗'.repeat(20), runsSeen: 20 }));
+  const wideRun = { ...latest, git: { branch: wide, sha: 'abcdef1234', dirty: false } };
+  const long = Array.from({ length: 8 }, (_, i) => ({ signature: `${wide}${i}`, head: wide, count: 1, tests: [], runs: ['r'] }));
+  const big = githubSummary({ ...args, decision, latest: wideRun, scores, infra: latest.tests, window: 3, clusters: long, runErrors: { count: 3, first: wide } });
+  assert.match(big, /3 errors outside any test\. The first: `🧪+…`/u);
+  assert.match(big, /top 1 of 8/);
+  assert.ok(Buffer.byteLength(big) <= SUMMARY_MAX_BYTES, `${Buffer.byteLength(big)} bytes`);
 });
 
 test('top 5 of each, with the number left out', () => {
