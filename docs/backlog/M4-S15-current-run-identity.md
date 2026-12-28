@@ -3,7 +3,7 @@ id: M4-S15
 title: The report's current run is the one that just ran, not the last history line
 module: 4
 epic: history
-status: in-progress
+status: review
 size: S
 agent: reporter-dev
 blocked-by: []
@@ -32,14 +32,14 @@ been reproduced.
 
 ## Acceptance criteria
 
-- [ ] A → B → A: clusters, failed list, counts and locator all belong to A in the HTML, the job summary and `summary.json`. Red on 0.1.0: B's cluster
-- [ ] A → B → A leaves one line for A in history and does not change any flake score
-- [ ] A → A; a passing A after a failing B (no clusters); and a B whose failure is quarantined are covered
-- [ ] The replayed run being older than the window, or pruned, never shows another run's failure
-- [ ] A line appended by another run between this run's append and read does not become the current run (unit test that injects the line)
-- [ ] The same ID with different results is reported on stderr and the stored line is unchanged
-- [ ] README's `PLAYNIUM_RUN_ID` section says what a replay shows
-- [ ] `pnpm gate` green; `pnpm eval:stress` green
+- [x] A → B → A: clusters, failed list, counts and locator all belong to A in the HTML, the job summary and `summary.json`. Red on 0.1.0: B's cluster
+- [x] A → B → A leaves one line for A in history and does not change any flake score
+- [x] A → A; a passing A after a failing B (no clusters); and a B whose failure is quarantined are covered
+- [x] The replayed run being older than the window, or pruned, never shows another run's failure
+- [x] A line appended by another run between this run's append and read does not become the current run (unit test that injects the line)
+- [x] The same ID with different results is reported on stderr and the stored line is unchanged
+- [x] README's `PLAYNIUM_RUN_ID` section says what a replay shows
+- [x] `pnpm gate` green; `pnpm eval:stress` green
 
 ## Out of scope
 
@@ -60,4 +60,9 @@ been reproduced.
   mutants got past.
 - Found, not fixed: a line whose `tests` is not a list, among the runs the report reads, makes
   `onEnd` throw. Older than this story.
+- **Gate (2026-12-28, Windows, steps one by one):** 174 + 271 + 6 unit tests; eval 105 expected,
+  0 unexpected; stress 315 expected, 0 unexpected; frameworks 16 and 48.
+- **Bench:** P-3 alternating with `main`, three runs each on a busy machine: median 2,190 ms here,
+  2,160 ms on `main`. No difference beyond noise, but both above the 2,000 ms budget at that
+  moment; the same machine measured 964 ms earlier that day.
 - No eval in `flaky-demo`: this is reporter-only, and the tests drive the real reporter and files.
