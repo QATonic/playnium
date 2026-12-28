@@ -76,7 +76,7 @@ Priority = milestone, then this order. Blocked stories are skipped.
 22c. X-S11 signature timing guard: same wall-clock limit (found in X-S10 review)
 23. M4-S02, M4-S07, X-S03
 
-**M-D′ Fixes from the review of 0.1.0** (M4-S11 to M4-S16 ship in `0.2.0`, M1-S18 to M1-S20 after it; findings in [Review 2026-12-28](#review-2026-12-28))
+**M-D′ Fixes from the review of 0.1.0** (24 to 29 shipped in `0.2.0`; findings in [Review 2026-12-28](#review-2026-12-28))
 
 24. M4-S11 quarantine never excuses an infrastructure failure — P0, false green (CI behavior decision)
 25. M4-S12 quarantine never excuses a failed shared hook — P0, false green (blocked by M4-S11)
