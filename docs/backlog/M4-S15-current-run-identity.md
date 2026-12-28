@@ -3,7 +3,7 @@ id: M4-S15
 title: The report's current run is the one that just ran, not the last history line
 module: 4
 epic: history
-status: todo
+status: in-progress
 size: S
 agent: reporter-dev
 blocked-by: []
