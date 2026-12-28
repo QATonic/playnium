@@ -152,6 +152,8 @@ through pure functions:
   `index.ts` redacts it first); the result is the clustering key. Every rule needs a pair
   unit test (see `docs/testing.md`); `test/fixtures/errors.txt` is a frozen corpus whose
   signatures are snapshotted (`UPDATE_SNAPSHOT=1` rewrites it, then a human reviews).
+  `clusterId` hashes the signature for `summary.json` (M4-S16): a rule change that moves
+  signatures bumps `SIGNATURE_VERSION`.
 - `analyze.ts` — flake score = (retried-to-pass, or flipped vs. the test's previous run of
   the same commit with both runs clean) / runs seen; `category: 'infra'` records (`infra.ts`,
   matched by message) are skipped everywhere; always-failing is *broken*, not flaky. Clusters group the latest run's unexpected

@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { differingTests, findRun, HISTORY_SCHEMA, HistoryStore } from './store.js';
-import { ANSI, errorHead, errorSignature, errorTarget } from './signature.js';
+import { ANSI, clusterId, errorHead, errorSignature, errorTarget, signatureTarget } from './signature.js';
 import { createRedactor, type RedactOptions } from './redact.js';
 import { failureClusters, flakeScores, infraFailures, summary } from './analyze.js';
 import { isInfraFailure } from './infra.js';
@@ -399,7 +399,7 @@ export default class PlayniumReporter implements Reporter {
     // (M4-S05). PLAYNIUM_REPORT_URL, if you set it, links the full report.
     const stepSummary = process.env.GITHUB_STEP_SUMMARY;
     if (stepSummary) writeGithubSummary(stepSummary, () => githubSummary({ decision, latest: run, runs, scores, clusters, runErrors, replay: !!stored, infra, window: this.opts.window, reportUrl: process.env.PLAYNIUM_REPORT_URL }));
-    writeFileSync(join(outDir, 'summary.json'), JSON.stringify({ run: run.runId, decision: { inputStatus: decision.inputStatus, effectiveStatus: decision.effectiveStatus, reasons: decision.reasons }, totals, flakyInHistory: scores.filter((s) => s.score > 0).length, infra: infra.length, clusters: clusters.map((c) => ({ head: c.head, count: c.count })), unawaited, quarantine: { active: this.quarantined.size, failed: quarantine.failed, readyToRelease: quarantine.readyToRelease, suggested: quarantine.suggested.map((s) => s.id), unknown: quarantine.unknown } }, null, 2));
+    writeFileSync(join(outDir, 'summary.json'), JSON.stringify({ run: run.runId, decision: { inputStatus: decision.inputStatus, effectiveStatus: decision.effectiveStatus, reasons: decision.reasons }, totals, flakyInHistory: scores.filter((s) => s.score > 0).length, infra: infra.length, clusters: clusters.map((c) => ({ clusterId: clusterId(c.signature), head: c.head, locator: signatureTarget(c.signature), count: c.count })), unawaited, quarantine: { active: this.quarantined.size, failed: quarantine.failed, readyToRelease: quarantine.readyToRelease, suggested: quarantine.suggested.map((s) => s.id), unknown: quarantine.unknown } }, null, 2));
     // Only the vetoes keep this run red: worth saying, since every failing test is quarantined.
     const vetoes = !shouldPass(gateArgs) && shouldPass({ ...gateArgs, vetoed: new Map() }) ? [...this.vetoed].filter(([t]) => t.outcome === 'unexpected' || (this.failOnFlakyTests && t.outcome === 'flaky')) : [];
 

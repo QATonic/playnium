@@ -31,14 +31,28 @@ CI consumer, while the HTML tells them apart. The README lists it as a limit.
 
 ## Acceptance criteria
 
-- [ ] Two failures with the same headline on different locators have different IDs and the right counts. Red on 0.1.0: indistinguishable
-- [ ] IDs do not depend on test order, and are equal across runs that differ only in a normalized value (a UUID)
-- [ ] An error with no locator gives `locator: null`
-- [ ] A secret in a locator, builtin or by custom `redact` pattern, is in neither field
-- [ ] A very long locator is clipped in the output without changing the ID
-- [ ] The README documents the fields, when IDs change, and drops the limit
+- [x] Two failures with the same headline on different locators have different IDs and the right counts. Red on 0.1.0: indistinguishable
+- [x] IDs do not depend on test order, and are equal across runs that differ only in a normalized value (a UUID)
+- [x] An error with no locator gives `locator: null`
+- [x] A secret in a locator, builtin or by custom `redact` pattern, is in neither field
+- [x] A very long locator is clipped in the output without changing the ID
+- [x] The README documents the fields, when IDs change, and drops the limit
 - [ ] `pnpm gate` green
 
 ## Out of scope
 
 - Changing how failures are clustered.
+
+## Notes
+
+**Decision (human, 2026-12-28): A.** `clusterId` and `locator`.
+
+**As built.**
+- `clusterId(signature)` in `src/signature.ts`: `v1-` and the first 12 hex digits of a SHA-256.
+  Internal, not exported from the package.
+- `locator` is `signatureTarget` of the signature, the text the HTML report shows.
+- `SIGNATURE_VERSION` cannot be forgotten: `test/corpus.test.ts` pins one id over the first 32
+  corpus signatures and fails when a rule change moves any of them. A change that moves no corpus
+  signature is not caught.
+- An error line is read up to 4,000 characters (older than this story), so two locators that
+  differ only beyond that are one cluster and have one id.

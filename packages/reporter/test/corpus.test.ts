@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { errorSignature } from '../src/signature.js';
+import { clusterId, errorSignature } from '../src/signature.js';
 
 // M4-S03: a corpus of real Playwright error shapes (test/fixtures/errors.txt). Entries of
 // one kind are the same failure; different kinds are different failures. The resulting
@@ -50,4 +50,13 @@ test('the signatures match the reviewed snapshot', () => {
     return;
   }
   assert.equal(actual, readFileSync(snapshotFile, 'utf8').replace(/\r\n/g, '\n'));
+});
+
+// M4-S16: `clusterId` in summary.json is compared between runs, so its version must change when
+// signatures do. Only the first 32 errors count here: adding one to the corpus is no change.
+test('a rule change that moves a signature comes with a new SIGNATURE_VERSION', () => {
+  const signatures = corpus().slice(0, 32).map(({ message }) => errorSignature(message));
+  assert.equal(signatures.length, 32);
+  assert.equal(clusterId(signatures.join('\n')), 'v1-7d4a6c8fa1b1',
+    'signatures moved: bump SIGNATURE_VERSION in src/signature.ts, then pin the new value here and name the change in the CHANGELOG');
 });

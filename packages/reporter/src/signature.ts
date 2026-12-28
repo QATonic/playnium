@@ -11,6 +11,7 @@
  * the locator further down, so a first-line signature put every `toBeVisible()` failure of a
  * suite in one cluster. Expected and received values never enter the signature.
  */
+import { createHash } from 'node:crypto';
 
 type Rule = [pattern: RegExp, replacement: string, needs?: string];
 
@@ -93,6 +94,18 @@ export function errorHead(message: string): string {
 export function signatureTarget(signature: string): string | null {
   const at = signature.indexOf(TARGET);
   return at < 0 ? null : signature.slice(at + TARGET.length);
+}
+
+/**
+ * Bump when a change to the rules, the clipping or the format above gives an error that is
+ * already out there another signature: a consumer comparing ids between runs then sees a new
+ * scheme, not every failure fixed and as many new ones. `corpus.test.ts` fails until it is.
+ */
+const SIGNATURE_VERSION = 1;
+
+/** A cluster's id in `summary.json` (M4-S16): the signature is an internal format, and long. */
+export function clusterId(signature: string): string {
+  return `v${SIGNATURE_VERSION}-${createHash('sha256').update(signature).digest('hex').slice(0, 12)}`;
 }
 
 // Playwright colours matcher output; colour codes sit between `Locator:` and the locator.

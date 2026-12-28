@@ -91,7 +91,7 @@ test('a secret in a locator is in neither field, and does not change the id', as
 });
 
 test('a very long locator is clipped to both ends; the id is that of its cluster', async () => {
-  const long = (leaf: string) => `locator('main')${".locator('div.wrapper')".repeat(200)}.getByText('${leaf}')`;
+  const long = (leaf: string) => `locator('main')${".locator('div.wrapper')".repeat(100)}.getByText('${leaf}')`;
   const { clusters } = await run([visible(long('Save')), visible(long('Cancel')), visible(long('Save'))]);
   assert.deepEqual(clusters.map((c) => c.count), [2, 1]);
   assert.notEqual(clusters[0]!.clusterId, clusters[1]!.clusterId);
