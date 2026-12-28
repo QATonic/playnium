@@ -2,7 +2,25 @@
 
 ## Unreleased
 
-### @playnium/reporter
+## 0.2.0 (2026-12-28)
+
+Fixes the reporter findings of an external review of 0.1.0. **If you gate CI with quarantine, upgrade:** 0.1.0 can pass a run whose browser never launched or whose `afterAll` failed. On 0.1.0, set `quarantine: { gate: false }`; ordinary quarantined failures then fail the run too.
+
+### Upgrading from 0.1.0
+- A CI run that 0.1.0 passed can now fail: quarantine no longer excuses infrastructure or shared-hook failures. If one does, stderr names the test and the cause.
+- Code that reads `summary()`: `passRates` can contain `null`.
+- `summary.json` now contains locators, redacted on a best-effort basis: check it again if you share it.
+- The history format is unchanged; 0.1.0 and 0.2.0 read each other's.
+
+### Known issues, not fixed in 0.2.0
+- `@playnium/eslint-config` does not report a missing `await` on actions such as `page.goto` or `locator.click`, only on web-first assertions (M1-S18). The 0.1.0 README said it did.
+- `safeClick` counts a click listener on `document`, such as analytics, as a handler, so a click before hydration can be lost and still read `handled` (M1-S19).
+- `gotoReady` falls back to `appIdle` on a page with no framework fingerprint yet, so it can return before a late hydration. Use `readySignal` or `data-playnium-ready` there (M1-S20).
+
+### @playnium/fixtures 0.2.0, @playnium/eslint-config 0.2.0
+- No code changes; released together with the reporter. The ESLint README now says which missing `await`s are caught.
+
+### @playnium/reporter 0.2.0
 - Each cluster in `summary.json` gains `clusterId`, equal in every run whose error and locator normalize to the same text, and `locator` (`null` when the error names none), so two clusters with one headline can be told apart. `head` and `count` are unchanged. **`summary.json` now contains locators,** redacted like the rest: check it again if you share it (M4-S16).
 - An error line or locator over 4,000 characters is cut back to the last space or quote and ends in `[truncated]`. Before, a locator was cut anywhere and an error line at some punctuation, so half of a secret at the cut could reach `history.jsonl`, the HTML report and the job summary unredacted (M4-S16).
 - A run repeated with its `PLAYNIUM_RUN_ID` no longer shows the failure clusters or quarantined failures of whichever run was recorded last, and neither does a run whose history file another run writes to at the same moment. The report says when a run was already in the history, and stderr says when its results differ from the stored ones (M4-S15).

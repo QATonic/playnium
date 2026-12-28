@@ -1,6 +1,6 @@
 {
   "name": "@playnium/reporter",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Playwright reporter with run history, flake scoring, and failure clustering. Improves Playwright's reporting; never replaces it.",
   "license": "Apache-2.0",
   "repository": {

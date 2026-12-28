@@ -60,7 +60,7 @@ These differ from it, or are added:
 
 | Rule | Level | Plugin default (2.12) | Why |
 |---|---|---|---|
-| `playwright/missing-playwright-await` | error | error | A missing `await` on an action or a web-first assertion lets the test finish before it runs. Kept as an error explicitly, so a later change to the plugin's defaults does not lower it. |
+| `playwright/missing-playwright-await` | error | error | A missing `await` on a web-first assertion lets the test finish before it runs. Not caught yet: a missing `await` on an action such as `page.goto` or `locator.click`. Kept as an error explicitly, so a later change to the plugin's defaults does not lower it. |
 | `playwright/no-wait-for-timeout` | error | warn | A fixed sleep is too short on a slow CI machine and wasted time on a fast one. Wait for the condition instead (`expect(...).toBeVisible()`, or Playnium's `appIdle`). |
 | `playwright/no-networkidle` | error | error | Pages with polling, analytics or streams never reach `networkidle`; Playwright's docs discourage it. Kept explicit, like the await rule. |
 | `playwright/no-nth-methods` | warn | off | `nth()`, `first()` and `last()` pick by position, which shifts when the page changes. A warning, because a list of equal rows sometimes has no better handle. |

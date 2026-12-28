@@ -1,6 +1,6 @@
 {
   "name": "@playnium/eslint-config",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "ESLint flat config for Playwright suites: eslint-plugin-playwright's recommended rules, the race-prone ones as errors, and a rule that bans Playwright internals.",
   "license": "Apache-2.0",
   "repository": {

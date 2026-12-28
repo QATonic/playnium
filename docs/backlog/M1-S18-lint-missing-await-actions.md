@@ -31,7 +31,7 @@ awaited, returned and `Promise.all` calls are not reported.
 
 - **A. Turn the option on (recommended).** No parser or TypeScript project needed. The option
   is in plugin 2.10.0 and not in 2.9.0, whose rule schema should reject it, so the peer range
-  rises from `>=2` to `>=2.10`. Suites that pass today can get new errors: a 0.2.0 change.
+  rises from `>=2` to `>=2.10`. Suites that pass today can get new errors: a minor-version change.
 - **B. A separate type-aware preset** (`@typescript-eslint/no-floating-promises`). Catches any
   promise, including Page Object methods and Playnium's helpers, but needs a TypeScript
   project and one more optional peer.

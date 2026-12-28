@@ -22,7 +22,7 @@ Dates below are re-baselined. The old ones stay in git history. Slips move dates
 | **M-A′ Trustworthy core** | 2026-12-09 | eval 0 unexpected at `--repeat-each=10 --workers=8`; both P0s fixed; 0.1.x on npm with provenance | X-S04, M1-S11, M1-S12, M1-S15, M1-S16, X-S07 |
 | **M-B′ First partner install** | 2026-12-18 | 1 partner has a baseline report **with CI history persisted across runs** | M1-S13, M1-S14, X-S05, M4-S08, M4-S09, M4-S03, M4-S10, M4-S04, M4-S05 |
 | **M-C′ Auth complete, first signal** | 2027-01-15 | partner 10-worst-tests flake ↓ ≥50% (same-commit flips, M4-S08 formula) | M1-S02, M1-S03, M1-S04, M1-S08, M4-S01 |
-| **M-D′ Module 1+4 done** | 2027-02-05 | 3 partners installed; `0.2.0` | X-S06, M1-S09, M1-S06, M1-S07, M4-S02, M4-S07, X-S03, and the 0.1.0 review fixes (M4-S11 to M4-S16, M1-S18 to M1-S20) |
+| **M-D′ Module 1+4 done** | 2027-02-05 | 3 partners installed; `0.2.0` (released early, without M1-S18 to M1-S20) | X-S06, M1-S09, M1-S06, M1-S07, M4-S02, M4-S07, X-S03, and the 0.1.0 review fixes (M4-S11 to M4-S16, M1-S18 to M1-S20) |
 | **M-E MCP proxy alpha** | 2027-03-05, and not before M-C′'s gate is met | E8.1–E8.3 with reachability eval ≥95% | Module 8 stories (to be written at M-D′) |
 | **M-F Agent guardrails alpha** | 2027-04-05 | heal-diff classifier ≥95% recall on labeled set | Module 9 stories (to be written at M-E) |
 
@@ -76,7 +76,7 @@ Priority = milestone, then this order. Blocked stories are skipped.
 22c. X-S11 signature timing guard: same wall-clock limit (found in X-S10 review)
 23. M4-S02, M4-S07, X-S03
 
-**M-D′ Fixes from the review of 0.1.0** (for `0.2.0`; findings in [Review 2026-12-28](#review-2026-12-28))
+**M-D′ Fixes from the review of 0.1.0** (M4-S11 to M4-S16 ship in `0.2.0`, M1-S18 to M1-S20 after it; findings in [Review 2026-12-28](#review-2026-12-28))
 
 24. M4-S11 quarantine never excuses an infrastructure failure — P0, false green (CI behavior decision)
 25. M4-S12 quarantine never excuses a failed shared hook — P0, false green (blocked by M4-S11)
@@ -138,7 +138,7 @@ rerun here with the npm packages on Windows, Playwright 1.63.
 | F01 | P1 | A `document` listener makes a lost click read as `handled` | not rerun; documented limit | M1-S19 |
 | F02 | P1 | `gotoReady` falls back before a late hydration | not rerun; documented limit | M1-S20 |
 
-Until M4-S11 and M4-S12 are released (0.2.0), suites that gate CI should set `quarantine: { gate: false }`.
+M4-S11 and M4-S12 are fixed in 0.2.0. Suites still on 0.1.0 that gate CI should set `quarantine: { gate: false }`.
 
 ## Agent ownership
 
