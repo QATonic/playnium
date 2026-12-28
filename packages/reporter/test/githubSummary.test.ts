@@ -72,6 +72,16 @@ test('the decision comes first, and with every reason at once the block still fi
   assert.match(md, /123456 assertions nobody awaited/);
 });
 
+test('errors outside any test: how many and the first one, escaped, and the block still fits (M4-S14)', () => {
+  const md = githubSummary({ ...args, runErrors: { count: 2, first: 'Error: a | b `x` <img src=x>' } });
+  assert.match(md, /2 errors outside any test\. The first: ``Error: a \\\| b `x` <img src=x>``/);
+  assert.ok(!githubSummary(args).includes('outside any test'));
+  const wide = '界'.repeat(400);
+  const long = Array.from({ length: 8 }, (_, i) => ({ signature: `${wide}${i}`, head: wide, count: 1, tests: [], runs: ['r'] }));
+  const big = githubSummary({ ...args, clusters: long, runErrors: { count: 3, first: wide } });
+  assert.ok(Buffer.byteLength(big) <= SUMMARY_MAX_BYTES, `${Buffer.byteLength(big)} bytes`);
+});
+
 test('top 5 of each, with the number left out', () => {
   const many = Array.from({ length: 8 }, (_, i) => ({ signature: `s${i}`, head: `Error: ${i}`, count: 1, tests: [], runs: ['r'] }));
   const md = githubSummary({ ...args, clusters: many });

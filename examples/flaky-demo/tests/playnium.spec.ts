@@ -1136,10 +1136,10 @@ test.describe('b', () => { test.afterEach(() => { throw new Error('cart busy'); 
   });
 
   // M4-S13: one decision, the same in summary.json, the HTML report and the job summary.
-  const outputs = async (testInfo: Parameters<typeof nestedRun>[0], baseURL: string | undefined, spec: string, playniumReport: Record<string, unknown>, files: Record<string, string> = {}) => {
+  const outputs = async (testInfo: Parameters<typeof nestedRun>[0], baseURL: string | undefined, spec: string, playniumReport: Record<string, unknown>, files: Record<string, string> = {}, more: { config?: string; args?: string[] } = {}) => {
     const jobDir = mkdtempSync(join(tmpdir(), 'playnium-job-'));
     try {
-      const { code, output, dir } = await nestedRun(testInfo, baseURL, spec, { GITHUB_STEP_SUMMARY: join(jobDir, 'job.md') }, { playniumReport, files });
+      const { code, output, dir } = await nestedRun(testInfo, baseURL, spec, { GITHUB_STEP_SUMMARY: join(jobDir, 'job.md') }, { playniumReport, files, ...more });
       try {
         return {
           code, output,
@@ -1195,6 +1195,44 @@ test('opens the shop', async ({ page }) => { await page.goto('about:blank'); });
     for (const text of [infra.html, infra.job]) expect(text).toMatch(/Run failed[^\n]*1 infrastructure failure/);
     for (const text of [quarantined.html, quarantined.job]) expect(text).toMatch(/Run passed[^\n]*every failure is a quarantined test/);
     for (const text of [infra.html, infra.job, quarantined.html, quarantined.job]) expect(text).not.toContain('No failures.');
+  });
+
+  test('a web server that never starts: no pass rate, and both reports show the error (M4-S14)', async ({ baseURL }, testInfo) => {
+    test.setTimeout(300_000);
+    const run = await outputs(testInfo, baseURL, QUARANTINE_SPEC, {}, { 'server.cjs': 'process.exit(7);' }, { config: `webServer: { command: 'node server.cjs', url: 'http://localhost:4399' },` });
+    expect(run.code, run.output).toBe(1);
+    expect(run.decision).toEqual({ inputStatus: 'failed', effectiveStatus: 'failed', reasons: ['global_error'] });
+    for (const text of [run.html, run.job]) {
+      expect(text).toContain('Run failed and no test ran: 1 error outside any test');
+      expect(text).toMatch(/config\.webServer.*7/);
+      expect(text).not.toContain('No failures.');
+      expect(text).not.toContain('100%');
+    }
+    expect(run.html).toContain('<div class="meta">n/a</div>');
+  });
+
+  test('no matching tests, --pass-with-no-tests and a failing global setup keep the exit code and say no test ran (M4-S14)', async ({ baseURL }, testInfo) => {
+    test.setTimeout(300_000);
+    const token = 'abcdefghijklmnop0123456789';
+    const [none, allowed, setup] = await Promise.all([
+      outputs(testInfo, baseURL, QUARANTINE_SPEC, {}, {}, { args: ['-g', 'nothing has this title'] }),
+      outputs(testInfo, baseURL, QUARANTINE_SPEC, {}, {}, { args: ['-g', 'nothing has this title', '--pass-with-no-tests'] }),
+      outputs(testInfo, baseURL, QUARANTINE_SPEC, {}, { 'setup.ts': `export default () => { throw new Error('seed failed: Bearer ${token}'); };` }, { config: "globalSetup: './setup.ts'," }),
+    ]);
+    for (const [run, code, text, error] of [
+      [none, 1, 'Run failed and no test ran: 1 error outside any test', /No tests found/],
+      [allowed, 0, 'Run passed and no test ran', null],
+      [setup, 1, 'Run failed and no test ran: 1 error outside any test', /seed failed/],
+    ] as const) {
+      expect(run.code, run.output).toBe(code);
+      for (const out of [run.html, run.job]) {
+        expect(out).toContain(text);
+        if (error) expect(out).toMatch(error);
+        else expect(out).not.toContain('outside any test');
+        expect(out).not.toContain(token);
+      }
+      expect(run.html).toContain('<div class="meta">n/a</div>');
+    }
   });
 
   test('quarantine: { gate: false } keeps Playwright\'s exit code and still splits the totals', async ({ baseURL }, testInfo) => {
