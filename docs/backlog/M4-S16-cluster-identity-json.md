@@ -3,7 +3,7 @@ id: M4-S16
 title: Cluster identity in summary.json
 module: 4
 epic: clustering
-status: review
+status: done
 size: S
 agent: reporter-dev
 blocked-by: [M4-S15]
