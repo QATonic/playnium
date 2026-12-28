@@ -205,11 +205,12 @@ writes only those two files: no shell, no network.
 first. `head` is the first line of one of the errors, `count` the failures. `locator` is the element
 the error is about, normalized and clipped as the HTML report shows it, or `null` when the error
 names none. `clusterId` (`v1-` and 12 hex digits) tells apart clusters with the same `head`, and is
-the same in every run with the same failure, whatever the test order: compare ids to see which
-failures are new. Ids change:
+the same in every run whose error and locator are the same once normalized, whatever the test
+order: compare ids to see which failures are new. Ids change:
 
-- when the grouping rules do, in a release that also raises the prefix (`v2-…`). Do not compare
-  ids with different prefixes;
+- when the grouping rules or the built-in redaction rules do, in a release that also raises the
+  prefix (`v2-…`). Do not compare ids with different prefixes;
+- with a value the rules keep, such as a number under three digits (`7 items left`);
 - for an error whose text or locator changes, with your code or a Playwright upgrade, and for
   one that a changed `redact` option treats differently.
 
@@ -654,5 +655,7 @@ No failures.
   markdown within the limits; otherwise it is listed by name, without a link.
 - Attachments are listed for failed tests only, not for flaky ones or infrastructure failures.
 - Scores need at least two runs of history before anything is flagged flaky.
+- Two long locators that differ only in the middle are one cluster, with one `clusterId`: past 160
+  characters, only the first 60 and the last 99 of the normalized locator count.
 - Error normalization is heuristic. If two different failures cluster together, add
   a rule in `src/signature.ts` with a unit test.

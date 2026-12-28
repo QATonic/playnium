@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { differingTests, findRun, HISTORY_SCHEMA, HistoryStore } from './store.js';
-import { ANSI, clusterId, errorHead, errorSignature, errorTarget, signatureTarget } from './signature.js';
+import { ANSI, clusterId, endAtToken, errorHead, errorSignature, errorTarget, signatureOf, signatureTarget } from './signature.js';
 import { createRedactor, type RedactOptions } from './redact.js';
 import { failureClusters, flakeScores, infraFailures, summary } from './analyze.js';
 import { isInfraFailure } from './infra.js';
@@ -86,15 +86,8 @@ const mb = (bytes: number) => (bytes / 1e6).toFixed(1);
 const MAX_ERROR_LINE = 4000;
 function firstLine(message: string): string {
   const line = (message.trim().split(/\r?\n/)[0] ?? '').replace(ANSI, '');
-  if (line.length <= MAX_ERROR_LINE) return line;
-  // Drop the run of token characters at the cut (walked by hand: a `[...]+$` regex is
-  // quadratic here). The marker keeps the line, and so the signature, from being empty
-  // when the whole message was one unbroken blob.
-  let end = MAX_ERROR_LINE;
-  while (end > 0 && TOKEN_CHAR.test(line[end - 1]!)) end--;
-  return line.slice(0, end) + '[truncated]';
+  return line.length <= MAX_ERROR_LINE ? line : endAtToken(line.slice(0, MAX_ERROR_LINE));
 }
-const TOKEN_CHAR = /[A-Za-z0-9._~+\/=%@:-]/;
 // ANSI (from signature.ts): Playwright colours matcher output. Colour codes are noise in a
 // stored headline and sit directly against the values they wrap, which hides those values
 // from the redaction rules.
@@ -277,12 +270,11 @@ export default class PlayniumReporter implements Reporter {
       // The locator the failure is about goes into the signature too (M4-S03), through the
       // same redaction first: `getByText('jane@…')` is as personal as the first line.
       const target = errorTarget(msg);
-      const forSignature = target === null ? line : `${line}\nLocator: ${this.redact(firstLine(target))}`;
       const infra = isInfraFailure(line);
       // Infra only when every failing attempt was: an app failure on attempt 1 followed by a
       // crashed worker on attempt 2 keeps the app failure, its signature and its cluster.
       if (!(infra && this.appFailed.has(key))) {
-        rec.errorSignature = errorSignature(forSignature);
+        rec.errorSignature = signatureOf(line, target === null ? null : this.redact(target));
         rec.errorHead = errorHead(line);
         if (infra) rec.category = 'infra';
         else { delete rec.category; this.appFailed.add(key); }

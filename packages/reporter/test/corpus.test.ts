@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRedactor } from '../src/redact.js';
 import { clusterId, errorSignature } from '../src/signature.js';
+import { FAKE_JWT } from './fakes.js';
 
 // M4-S03: a corpus of real Playwright error shapes (test/fixtures/errors.txt). Entries of
 // one kind are the same failure; different kinds are different failures. The resulting
@@ -53,10 +55,21 @@ test('the signatures match the reviewed snapshot', () => {
 });
 
 // M4-S16: `clusterId` in summary.json is compared between runs, so its version must change when
-// signatures do. Only the first 32 errors count here: adding one to the corpus is no change.
-test('a rule change that moves a signature comes with a new SIGNATURE_VERSION', () => {
-  const signatures = corpus().slice(0, 32).map(({ message }) => errorSignature(message));
-  assert.equal(signatures.length, 32);
-  assert.equal(clusterId(signatures.join('\n')), 'v1-7d4a6c8fa1b1',
-    'signatures moved: bump SIGNATURE_VERSION in src/signature.ts, then pin the new value here and name the change in the CHANGELOG');
+// signatures do. One example per rule, clip and builtin redaction; append examples for new ones.
+const target = (locator: string) => `Error: expect(locator).toBeVisible() failed\n\nLocator: ${locator}\n`;
+const EXAMPLES = [
+  'Error: first line only\nsecond line', 'TimeoutError: Timeout 300ms exceeded, box 12.5px', 'Error: at https://app.test/orders?id=1',
+  'Error: order 11111111-1111-4111-8111-111111111111', 'Error: at 2026-01-02T03:04:05.678Z', 'Error: connect 127.0.0.1:4310', 'Error: item nth(7) and nth=7',
+  'Error: element #item_48214', 'Error: pointer 0xBEEF', 'Error: commit deadbeef01', 'Error: 48214 rows', 'Error: in /home/ci/app/a.spec.ts', 'Error: in C:\\ci\\a.spec.ts',
+  'Error: resolved to 2 elements', 'Error: attempt #3', 'Error: two  spaces', `Error: ${'long headline '.repeat(30)}`, `Error: ${'word '.repeat(1000)}`,
+  target("getByTestId('11111111-1111-4111-8111-111111111111')"), target("getByText('2026-01-02 03:04')"), target("locator('li').nth(7)"), target("locator('#row-48214')"),
+  target("locator('[data-commit=deadbeef01]')"), target("getByText('two  spaces')"), target(`locator('main')${".locator('div.wrapper')".repeat(20)}.getByText('Save')`),
+  target(`getByText('${'word '.repeat(1000)}')`), "Error: locator.click: Timeout 300ms exceeded.\nCall log:\n  - waiting for getByRole('button') to be visible\n",
+  `Error: ${FAKE_JWT}`, 'Error: Bearer abc123DEF456ghi789', 'Error: Basic dXNlcjpwYXNzMTIz', 'Error: AKIAIOSFODNN7EXAMPLE', 'Error: got ?access_token=abc', 'Error: postgres://admin:hunter2@db/app', 'Error: jane@example.com',
+];
+test('a change that moves a signature comes with a new SIGNATURE_VERSION', () => {
+  const redact = createRedactor();
+  const signatures = EXAMPLES.map((message) => errorSignature(redact(message)));
+  assert.equal(clusterId(signatures.join('\n')), 'v1-a906ff6515db',
+    `signatures moved: bump SIGNATURE_VERSION in src/signature.ts, then pin the new value here and name the change in the CHANGELOG\n${signatures.join('\n')}`);
 });

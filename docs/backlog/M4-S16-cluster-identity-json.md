@@ -51,8 +51,11 @@ CI consumer, while the HTML tells them apart. The README lists it as a limit.
 - `clusterId(signature)` in `src/signature.ts`: `v1-` and the first 12 hex digits of a SHA-256.
   Internal, not exported from the package.
 - `locator` is `signatureTarget` of the signature, the text the HTML report shows.
-- `SIGNATURE_VERSION` cannot be forgotten: `test/corpus.test.ts` pins one id over the first 32
-  corpus signatures and fails when a rule change moves any of them. A change that moves no corpus
-  signature is not caught.
-- An error line is read up to 4,000 characters (older than this story), so two locators that
-  differ only beyond that are one cluster and have one id.
+- `test/corpus.test.ts` pins one id over an example of each rule, clip and builtin redaction, and
+  fails when a change moves any of them without a new `SIGNATURE_VERSION`. A new rule, or a
+  change no example shows, is not caught: the comment on the constant says so.
+- Two long locators that differ only between the first 60 and the last 99 characters are one
+  cluster and have one id (older than this story; now in the README).
+- Cold review found two bugs, fixed here with tests. A locator line cut at 4,000 characters could
+  show half of a secret, which no rule matches: older than this story, but this story would have
+  put it in `summary.json`. And two clusters differing only in a halved emoji had one id.

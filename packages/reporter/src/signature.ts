@@ -76,10 +76,14 @@ const normalize = (text: string, rules: Rule[]) => {
 const clip = (s: string, max: number, keepStart: number) => (s.length <= max ? s : `${s.slice(0, keepStart)}…${s.slice(-(max - keepStart - 1))}`);
 
 export function errorSignature(message: string): string {
+  return signatureOf(message, errorTarget(message));
+}
+
+/** `errorSignature` for a caller that already has the target, redacted. */
+export function signatureOf(message: string, target: string | null): string {
   // The separator is reserved for the locator; a first line that contains it is rewritten
   // so the report never reads a false locator out of it.
   const head = normalize(message, LINE_RULES).slice(0, MAX_HEAD).split(TARGET).join(' · ');
-  const target = errorTarget(message);
   if (target === null) return head;
   // Only the ends of a long locator survive the final clip, so only the ends are normalized:
   // a 4,000-char locator costs what a 600-char one does.
@@ -97,19 +101,35 @@ export function signatureTarget(signature: string): string | null {
 }
 
 /**
- * Bump when a change to the rules, the clipping or the format above gives an error that is
- * already out there another signature: a consumer comparing ids between runs then sees a new
- * scheme, not every failure fixed and as many new ones. `corpus.test.ts` fails until it is.
+ * Bump when a change gives an error that is already out there another signature: to the rules,
+ * the clipping or the format above, or to the builtin redaction rules, which run first. A
+ * consumer comparing ids between runs then sees a new scheme, not every failure fixed and as
+ * many new ones. `corpus.test.ts` pins an id with an example of each rule; a rule that is new,
+ * or changed only for errors it has no example of, is for the author to remember.
  */
 const SIGNATURE_VERSION = 1;
 
 /** A cluster's id in `summary.json` (M4-S16): the signature is an internal format, and long. */
 export function clusterId(signature: string): string {
-  return `v${SIGNATURE_VERSION}-${createHash('sha256').update(signature).digest('hex').slice(0, 12)}`;
+  // UTF-16: a clip can halve an emoji, and in UTF-8 every half is the same replacement character.
+  return `v${SIGNATURE_VERSION}-${createHash('sha256').update(signature, 'utf16le').digest('hex').slice(0, 12)}`;
 }
 
 // Playwright colours matcher output; colour codes sit between `Locator:` and the locator.
 export const ANSI = /\u001b\[[0-9;]*[A-Za-z]/g;
+/**
+ * Ends a line that was cut at its length limit. The cut can leave the first half of a token
+ * or an email, which no redaction rule matches: drop the run of token characters there (walked
+ * by hand: a `[...]+$` regex is quadratic). The marker keeps a line that was one unbroken
+ * blob, and so its signature, from being empty.
+ */
+export function endAtToken(cut: string): string {
+  let end = cut.length;
+  while (end > 0 && TOKEN_CHAR.test(cut[end - 1]!)) end--;
+  return cut.slice(0, end) + '[truncated]';
+}
+const TOKEN_CHAR = /[A-Za-z0-9._~+\/=%@:-]/;
+
 // The target is near the top: a header of a few lines, then the Call log's first entries.
 const SCAN_LINES = 40;
 // Lines are cut before any regex runs: no pattern here may cost more than linear time on a
@@ -136,7 +156,8 @@ export function errorTarget(message: string): string | null {
   const lines = message.split(/\r?\n/, SCAN_LINES);
   let inCallLog = false;
   for (let i = 1; i < lines.length; i++) {
-    const line = lines[i]!.slice(0, MAX_LINE).replace(ANSI, '');
+    const raw = lines[i]!;
+    const line = raw.length <= MAX_LINE ? raw.replace(ANSI, '') : endAtToken(raw.slice(0, MAX_LINE).replace(ANSI, ''));
     if (inCallLog) {
       if (!line.trim()) return null; // end of the Call log
       const waiting = WAITING_FOR.exec(line);

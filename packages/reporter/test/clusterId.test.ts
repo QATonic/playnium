@@ -90,6 +90,30 @@ test('a secret in a locator is in neither field, and does not change the id', as
   }
 });
 
+test('a secret across the cut of an oversized locator is dropped, not shown in half', async () => {
+  for (const [secret, start] of [[FAKE_JWT, FAKE_JWT.slice(0, 12)], ['jane.roe@example.com', 'jane']] as const) {
+    // The Locator: line is read up to 4,000 characters; end the secret just beyond that.
+    for (const over of [1, 10, secret.length - 6]) {
+      const before = "getByText('";
+      const pad = 'x '.repeat(4000).slice(0, 4000 - 'Locator: '.length - before.length - secret.length + over - 1) + ' ';
+      const { text, clusters } = await run([visible(`${before}${pad}${secret} ${'y '.repeat(100)}')`)]);
+      assert.ok(!text.includes(start), `${over} over: ${clusters[0]!.locator}`);
+      assert.match(clusters[0]!.locator!, /\[truncated\]$/);
+    }
+  }
+});
+
+test('two clusters that differ only in half an emoji still have two ids', async () => {
+  // The locator clip keeps the last 99 characters, so it starts inside the emoji (the halves
+  // differ in the second unit); the headline clip ends inside it (they differ in the first).
+  const cut = (emoji: string) => visible(`getByText('${'a b '.repeat(60)}${emoji}${'c d '.repeat(24)}')`);
+  for (const messages of [[cut('\u{1F600}'), cut('\u{1F601}')], ['\u{1F600}', '\u{1F916}'].map((e) => `Error: ${'a b '.repeat(60).slice(0, 239)}${e}`)]) {
+    const { clusters } = await run(messages);
+    assert.equal(clusters.length, 2);
+    assert.notEqual(clusters[0]!.clusterId, clusters[1]!.clusterId);
+  }
+});
+
 test('a very long locator is clipped to both ends; the id is that of its cluster', async () => {
   const long = (leaf: string) => `locator('main')${".locator('div.wrapper')".repeat(100)}.getByText('${leaf}')`;
   const { clusters } = await run([visible(long('Save')), visible(long('Cancel')), visible(long('Save'))]);
