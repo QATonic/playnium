@@ -2,7 +2,7 @@ import type { FullConfig, FullResult, Reporter, Suite, TestCase, TestError, Test
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dirname, join, relative, resolve, sep } from 'node:path';
-import { HistoryStore } from './store.js';
+import { differingTests, findRun, HISTORY_SCHEMA, HistoryStore } from './store.js';
 import { ANSI, errorHead, errorSignature, errorTarget } from './signature.js';
 import { createRedactor, type RedactOptions } from './redact.js';
 import { failureClusters, flakeScores, infraFailures, summary } from './analyze.js';
@@ -357,7 +357,11 @@ export default class PlayniumReporter implements Reporter {
     const store = new HistoryStore(this.opts.historyFile);
     // Attachment references are for this run's report only: nothing reads them back from
     // history (security rule 8), and they would grow every line (P-8).
-    const appended = store.append({ ...run, tests: tests.map(({ attachments: _, unawaited: __, ...t }) => t) }, { once: named });
+    // Only a named run can already be there: a generated id never repeats (M4-S01).
+    const stored = named ? findRun(this.opts.historyFile, run.runId) : undefined;
+    if (!stored) store.append({ ...run, tests: tests.map(({ attachments: _, unawaited: __, ...t }) => t) });
+    // A line a newer reporter wrote may not mean what it seems to: not compared.
+    const differing = stored && (stored.schema ?? 0) <= HISTORY_SCHEMA ? differingTests(stored, run) : [];
     // Ready-to-release needs the last RELEASE_AFTER_RUNS runs even when the window is shorter.
     const readRuns = Math.max(this.opts.window, RELEASE_AFTER_RUNS);
     this.prune(store, readRuns);
@@ -365,10 +369,12 @@ export default class PlayniumReporter implements Reporter {
     const runs = read.slice(-this.opts.window);
     const skippedNewer = store.skippedNewer;
     const scores = flakeScores(runs, this.opts.window);
+    // The last stored line need not be this run (M4-S15): a replay is not appended, and another
+    // run can write its line after ours. So this run comes from memory, the others from history.
     // Quarantined failures are listed in their own section, not clustered with real ones.
-    const unquarantined = runs.length ? [...runs.slice(0, -1), { ...runs[runs.length - 1]!, tests: runs[runs.length - 1]!.tests.filter((t) => !this.quarantined.has(t.id)) }] : runs;
-    const clusters = failureClusters(unquarantined, this.opts.window);
-    const quarantine = quarantineReport(read, this.quarantined, scores);
+    const current = { ...run, tests: tests.filter((t) => !this.quarantined.has(t.id)) };
+    const clusters = failureClusters([...runs.filter((r) => r.runId !== run.runId), current], this.opts.window);
+    const quarantine = quarantineReport(read, this.quarantined, scores, run);
     const { passRates } = summary(runs);
     const infra = infraFailures(run);
 
@@ -388,11 +394,11 @@ export default class PlayniumReporter implements Reporter {
       return text == null ? null : this.redact(text);
     });
     const reportDir = relative(this.rootDir, outDir).split(sep).join('/');
-    writeFileSync(join(outDir, 'index.html'), renderHtml({ decision, latest: run, runs, scores, clusters, passRates, runErrors, infra, inline, reportDir, quarantine }), 'utf8');
+    writeFileSync(join(outDir, 'index.html'), renderHtml({ decision, latest: run, runs, scores, clusters, passRates, runErrors, replay: !!stored, infra, inline, reportDir, quarantine }), 'utf8');
     // GitHub Actions sets GITHUB_STEP_SUMMARY for every step: the block shows on the run page
     // (M4-S05). PLAYNIUM_REPORT_URL, if you set it, links the full report.
     const stepSummary = process.env.GITHUB_STEP_SUMMARY;
-    if (stepSummary) writeGithubSummary(stepSummary, () => githubSummary({ decision, latest: run, runs, scores, clusters, runErrors, infra, window: this.opts.window, reportUrl: process.env.PLAYNIUM_REPORT_URL }));
+    if (stepSummary) writeGithubSummary(stepSummary, () => githubSummary({ decision, latest: run, runs, scores, clusters, runErrors, replay: !!stored, infra, window: this.opts.window, reportUrl: process.env.PLAYNIUM_REPORT_URL }));
     writeFileSync(join(outDir, 'summary.json'), JSON.stringify({ run: run.runId, decision: { inputStatus: decision.inputStatus, effectiveStatus: decision.effectiveStatus, reasons: decision.reasons }, totals, flakyInHistory: scores.filter((s) => s.score > 0).length, infra: infra.length, clusters: clusters.map((c) => ({ head: c.head, count: c.count })), unawaited, quarantine: { active: this.quarantined.size, failed: quarantine.failed, readyToRelease: quarantine.readyToRelease, suggested: quarantine.suggested.map((s) => s.id), unknown: quarantine.unknown } }, null, 2));
     // Only the vetoes keep this run red: worth saying, since every failing test is quarantined.
     const vetoes = !shouldPass(gateArgs) && shouldPass({ ...gateArgs, vetoed: new Map() }) ? [...this.vetoed].filter(([t]) => t.outcome === 'unexpected' || (this.failOnFlakyTests && t.outcome === 'flaky')) : [];
@@ -402,7 +408,7 @@ export default class PlayniumReporter implements Reporter {
       console.log(`\n[playnium] ${totals.passed} passed, ${totals.failed} failed, ${totals.flaky} flaky, ${totals.skipped} skipped${this.quarantined.size ? `, ${totals.quarantined} quarantined` : ''} · ${flakyN} flaky in history · ${clusters.length} failure cluster${clusters.length === 1 ? '' : 's'}${infra.length ? ` · ${infra.length} infrastructure failure${infra.length === 1 ? '' : 's'}` : ''}`);
       if (decision.effectiveStatus !== 'passed' || decision.override) console.log(`[playnium] ${decisionText(decision)}`);
       // Says how much history the scores rest on: in CI, 1 means the cache was not restored.
-      if (!appended) console.log(`[playnium] run ${run.runId} is already in the history (PLAYNIUM_RUN_ID): not appended again`);
+      if (stored) console.log(`[playnium] run ${run.runId} is already in the history (PLAYNIUM_RUN_ID): not appended again; trends include any run recorded since`);
       console.log(`[playnium] ${runs.length === this.opts.window ? `${runs.length}+ runs in history (the last ${runs.length} analyzed)` : `${runs.length} run${runs.length === 1 ? '' : 's'} in history`}${skippedNewer ? ` · skipped ${skippedNewer} line${skippedNewer === 1 ? '' : 's'} written by a newer @playnium/reporter` : ''}`);
       if (unawaited.length) {
         console.log(`[playnium] ${unawaited.length} assertion${unawaited.length === 1 ? '' : 's'} nobody awaited${this.opts.unawaited === 'error' ? ' (unawaited: \'error\': the run fails)' : ''}: ${unawaited.slice(0, 5).map((u) => `${u.assertion} at ${u.location}`).join('; ')}${unawaited.length > 5 ? '; …' : ''}`);
@@ -411,6 +417,7 @@ export default class PlayniumReporter implements Reporter {
       if (q.length) console.log(`[playnium] quarantine: ${q.join(' · ')} (see the report)`);
       console.log(`[playnium] report: ${join(outDir, 'index.html')}`);
     }
+    if (differing.length) console.error(`[playnium] run ${run.runId} is already in the history with different results (${differing.length === 1 ? '1 test differs' : `${differing.length} tests differ`}, first: ${differing[0]}). The stored run is kept, so scores and trends do not count this one. Give a run with new results its own PLAYNIUM_RUN_ID`);
     // Said whatever `stdout` is: the exit code changes here.
     if (decision.override === 'passed') console.error(`[playnium] every failure is a quarantined test (${decision.counts.quarantine_applied}): the run passes (quarantine.gate)`);
     if (vetoes.length) {

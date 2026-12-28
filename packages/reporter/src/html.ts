@@ -64,6 +64,8 @@ export function renderHtml(args: {
   clusters: FailureCluster[];
   /** Oldest first; null for a run with no test result. */
   passRates: Array<number | null>;
+  /** This run's id was already in the history, so it was not added again (M4-S15). */
+  replay?: boolean;
   /** Errors outside any test (M4-S14). */
   runErrors?: RunErrors;
   /** The latest run's infrastructure failures (M4-S08). */
@@ -111,7 +113,7 @@ details summary{cursor:pointer}
 <h1>Playnium report</h1>
 <div class="meta">run <code>${esc(latest.runId)}</code> · ${esc(latest.startedAt)} · ${Math.round(latest.durationMs / 1000)}s${latest.git?.branch ? ` · ${esc(latest.git.branch)}` : ''}${latest.git?.sha ? ` @ <code>${esc(latest.git.sha.slice(0, 8))}</code>` : ''} · ${runs.length} run${runs.length === 1 ? '' : 's'} in history</div>
 <p class="${args.decision.effectiveStatus === 'passed' ? 'ok' : 'bad'}"><b>${esc(decisionText(args.decision))}</b></p>
-
+${args.replay ? '\n<p class="muted">This run is already in the history and was not added again. Scores and trends include any run recorded since.</p>' : ''}
 <div class="tiles">
   <div class="tile"><span class="muted">passed</span><b class="ok">${t.passed}</b></div>
   <div class="tile"><span class="muted">failed</span><b class="${t.failed ? 'bad' : ''}">${t.failed}</b></div>

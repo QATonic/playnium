@@ -44,3 +44,14 @@ been reproduced.
 ## Out of scope
 
 - Locking the history file, or merging concurrent CI caches (documented limit).
+
+## Notes
+
+- Both cases are reproduced by the red tests in `test/replay.test.ts`, the two-writers race
+  included.
+- **Quarantine section:** what failed in this run comes from memory; its trends and "ready to
+  release" stay on the stored runs, in stored order. Moving a replayed old pass to the end would
+  make a test look ready although one of its last 10 runs failed.
+- "Different results" compares each test's outcome and error signature, not durations or
+  attempts. A line written by a newer reporter is not compared.
+- No eval in `flaky-demo`: this is reporter-only, and the tests drive the real reporter and files.

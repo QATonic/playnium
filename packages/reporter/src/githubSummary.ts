@@ -56,6 +56,8 @@ export interface GithubSummaryArgs {
   scores: FlakeScore[];
   clusters: FailureCluster[];
   infra: TestRecord[];
+  /** This run's id was already in the history, so it was not added again (M4-S15). */
+  replay?: boolean;
   /** Errors outside any test (M4-S14). */
   runErrors?: RunErrors;
   /** The reporter's `window`: a full window means older runs exist that were not read. */
@@ -96,6 +98,7 @@ function render(args: GithubSummaryArgs, flaky: FlakeScore[], clusterRows: numbe
     ? `${runs.length}+ runs in history (the last ${runs.length} analyzed)`
     : `${plural(runs.length, 'run')} in history`;
   lines.push(`${where ? `${where} · ` : ''}${history}`);
+  if (args.replay) lines.push('', 'This run is already in the history: trends include any run recorded since.');
   if (args.runErrors?.count) lines.push('', `${plural(args.runErrors.count, 'error')} outside any test.${args.runErrors.first ? ` The first: ${code(clip(args.runErrors.first, w(100)))}` : ''}`);
   if (infra.length) lines.push('', `${plural(infra.length, 'infrastructure failure')}, left out of scores and clusters.`);
   const unawaited = latest.tests.reduce((n, x) => n + (x.unawaited?.length ?? 0), 0);

@@ -122,8 +122,7 @@ const glyph = (o: Outcome) => (o === 'expected' ? '✓' : o === 'flaky' ? '~' : 
  * `runs` oldest → newest, the latest last; read at least `RELEASE_AFTER_RUNS` of them. One pass
  * over the runs' records (P-5: `onEnd` work grows with history, not with entries × history).
  */
-export function quarantineReport(runs: RunRecord[], quarantined: Map<string, QuarantineEntry>, scores: FlakeScore[]): QuarantineReport {
-  const latest = runs[runs.length - 1];
+export function quarantineReport(runs: RunRecord[], quarantined: Map<string, QuarantineEntry>, scores: FlakeScore[], current: RunRecord | undefined = runs[runs.length - 1]): QuarantineReport {
   const byId = new Map<string, Array<{ run: RunRecord; tests: TestRecord[] }>>();
   for (const run of runs) {
     let here: Map<string, TestRecord[]> | undefined;
@@ -143,15 +142,15 @@ export function quarantineReport(runs: RunRecord[], quarantined: Map<string, Qua
   const entries: QuarantinedTest[] = [];
   const unknown: string[] = [];
   for (const [id, entry] of quarantined) {
-    const seen = byId.get(id);
-    if (!seen) { unknown.push(id); continue; }
-    const meta = seen[seen.length - 1]!.tests[seen[seen.length - 1]!.tests.length - 1]!;
+    const now = current?.tests.filter((t) => t.id === id) ?? [];
+    const seen = byId.get(id) ?? [];
+    const meta = now[now.length - 1] ?? seen[seen.length - 1]?.tests.slice(-1)[0];
+    if (!meta) { unknown.push(id); continue; }
     const outcomes = seen.map((x) => runOutcome(x.tests)).filter((o): o is Outcome => o !== null);
     // Only runs since it was quarantined count toward release: the passes that got it suggested
     // before it was added say nothing about the fix.
     const since = Date.parse(entry.since);
     const sinceAdded = seen.filter((x) => Date.parse(x.run.startedAt) >= since).map((x) => runOutcome(x.tests)).filter((o): o is Outcome => o !== null).slice(-RELEASE_AFTER_RUNS);
-    const now = seen[seen.length - 1]!.run === latest ? seen[seen.length - 1]!.tests : [];
     entries.push({
       id, title: meta.title, file: meta.file, project: meta.project, ...entry,
       trend: outcomes.slice(-RELEASE_AFTER_RUNS).map(glyph).join(''),
