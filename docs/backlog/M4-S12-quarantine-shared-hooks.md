@@ -3,7 +3,7 @@ id: M4-S12
 title: Quarantine — a failed shared hook is not the quarantined test's failure
 module: 4
 epic: governance
-status: in-progress
+status: review
 size: M
 agent: reporter-dev
 blocked-by: [M4-S11]
@@ -41,15 +41,15 @@ fallback; stop and ask before building it.
 
 ## Acceptance criteria
 
-- [ ] Eval (nested run): a quarantined test passes and its group's `afterAll` throws: exit 1. Red on 0.1.0: exit 0. The controls without an entry and with `gate: false` also exit 1
-- [ ] Eval: a quarantined body failure plus a failing `afterAll` in the same attempt exits 1
-- [ ] A failing `beforeAll` in a group whose only test is quarantined, and a failing worker-fixture teardown, each have an eval or, if Playwright already reports them outside the test, a note saying so
-- [ ] A quarantined body failure with passing hooks still exits 0; `beforeEach` and `afterEach` failures follow the decision
-- [ ] Retries and two tests with the same title in different groups are covered (unit tests)
-- [ ] The eval cases pass on Playwright 1.50 and on the current version
-- [ ] stderr names the hook as the reason; README's `afterAll` limit is removed or restated; CHANGELOG updated
-- [ ] Hook tracking adds no measurable cost to `onStepBegin`/`onStepEnd` (bench number in the PR)
-- [ ] `pnpm gate` green; `pnpm eval:stress` green
+- [x] Eval (nested run): a quarantined test passes and its group's `afterAll` throws: exit 1. Red on 0.1.0: exit 0. The controls without an entry and with `gate: false` also exit 1
+- [x] Eval: a quarantined body failure plus a failing `afterAll` in the same attempt exits 1
+- [x] A failing `beforeAll` in a group whose only test is quarantined, and a failing worker-fixture teardown, each have an eval or, if Playwright already reports them outside the test, a note saying so
+- [x] A quarantined body failure with passing hooks still exits 0; `beforeEach` and `afterEach` failures follow the decision
+- [x] Retries and two tests with the same title in different groups are covered (unit tests)
+- [x] The eval cases pass on Playwright 1.50 and on the current version — the eval on 1.63.0; the same shapes as 13 nested runs each on 1.50.0 and 1.66.1 (Notes)
+- [x] stderr names the hook as the reason; README's `afterAll` limit is removed or restated; CHANGELOG updated
+- [x] Hook tracking adds no measurable cost to `onStepBegin`/`onStepEnd` (bench number in the PR) — nothing was added there; `onTestEnd` (P-2) median 0.018 ms on a busy machine, budget 1 ms
+- [x] `pnpm gate` green; `pnpm eval:stress` green
 
 ## Out of scope
 
@@ -98,3 +98,8 @@ fallback; stop and ask before building it.
   The eval itself runs on 1.63.0.
 - **Red first:** the four shared-hook evals got exit 0 where 1 is expected. The
   `beforeEach`/`afterEach` eval was green before and after: it guards against over-blocking.
+- **Gate (2026-12-28):** 174 + 218 + 6 unit tests, lint 0 errors, internals and backlog OK, eval 101
+  expected and 0 unexpected, frameworks 16 passed. `eval:stress`: 303 expected, 0 unexpected;
+  frameworks 48 passed. An earlier stress run, on a machine busy with other work, failed once in
+  303 on the M1-S13 plain-page case (1,536 ms against its 1,250 ms wall-clock limit), which this
+  change does not touch.
