@@ -36,7 +36,7 @@ reporter: [['list'], ['html'], ['@playnium/reporter']],
 |---|---|
 | [`@playnium/fixtures`](packages/fixtures) | hydration dead-clicks · `networkidle` that never settles · app-level pending work · strict-mode violations explained |
 | [`@playnium/reporter`](packages/reporter) | run history · flake scoring across runs · failure clustering · phone-readable HTML |
-| [`@playnium/eslint-config`](packages/eslint-config) | missing `await`s · `waitForTimeout` · imports of Playwright internals |
+| [`@playnium/eslint-config`](packages/eslint-config) | missing `await`s on assertions · `waitForTimeout` · imports of Playwright internals |
 
 Every fixture ships with a reproducible red-to-green eval in [`examples/flaky-demo`](examples/flaky-demo):
 plain Playwright fails, Playnium passes, and CI enforces it. Real React, Vue and Angular
