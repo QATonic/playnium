@@ -3,7 +3,7 @@ id: M4-S13
 title: One run decision, shown the same in every output
 module: 4
 epic: report
-status: review
+status: done
 size: M
 agent: reporter-dev
 blocked-by: [M4-S11, M4-S12]
