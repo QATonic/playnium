@@ -60,3 +60,9 @@ flaky"; it says nothing about the machine.
 ## Notes
 
 - Workaround for 0.1.0 users until this ships: `quarantine: { gate: false }`.
+- **Decisions (human, 2026-12-28):** 1A, every infrastructure failure blocks the override, worker
+  crashes included; 2A, one infrastructure attempt is enough.
+- **As built:** `src/veto.ts` looks at every error of every failing attempt of a quarantined
+  test. The result stays in the reporter, not on the record, so history lines do not change.
+  stderr explains a refusal only when the vetoes are the one thing keeping the run red.
+- **Red first:** the eval got exit 0 where 1 is expected; after the fix, exit 1.

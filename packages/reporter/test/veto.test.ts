@@ -122,6 +122,12 @@ test('a hook or modifier whose title does not say what it is vetoes: its origin 
   assert.equal(veto(withSteps({ before: [step('hook', 'skip modifier', 'boom')] })), 'shared hook failed: skip modifier');
 });
 
+test('a boxed fixture has no step, so a root that failed alone vetoes, and the reason does not blame a hook', () => {
+  for (const root of ['Before Hooks', 'After Hooks']) {
+    assert.equal(veto({ ...failing('boom'), steps: [step('hook', root, 'boom', [step('fixture', 'Fixture "page"')])] }), `a hook or fixture Playwright does not name failed (${root})`);
+  }
+});
+
 test('beforeEach, afterEach and test fixtures belong to the test: no veto', () => {
   assert.equal(veto(withSteps({ before: [step('hook', 'beforeEach hook', 'boom')] })), null);
   assert.equal(veto(withSteps({ after: [step('hook', 'afterEach hook', 'boom')] })), null);

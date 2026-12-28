@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### @playnium/reporter
-- **CI exit behavior changed:** quarantine no longer passes a run in which a quarantined test failed because the browser could not launch, a remote browser could not be reached or the worker process crashed (M4-S11), or because a hook other tests share failed: `beforeAll`, `afterAll`, a worker fixture's teardown, or a hook with a custom title, whose kind a reporter cannot tell (M4-S12). One such attempt is enough. The run keeps Playwright's exit code and stderr says which test and why. Totals, `infra` and `quarantine.json` are unchanged. A quarantined test that crashes its own worker used to be excused; use `test.skip` for it.
+- **CI exit behavior changed:** quarantine no longer passes a run in which a quarantined test failed because the browser could not launch, a remote browser could not be reached or the worker process crashed (M4-S11), or because a hook other tests share failed: `beforeAll`, `afterAll`, a worker fixture's teardown, or a hook with a custom title, a throwing group `test.skip(callback)` or a boxed fixture, which a reporter cannot tell apart from those (M4-S12). One such attempt is enough. The run keeps Playwright's exit code and stderr says which test and why. Totals, `infra` and `quarantine.json` are unchanged. A quarantined test that crashes its own worker used to be excused; use `test.skip` for it.
 
 ## 0.1.0 (2026-12-27)
 

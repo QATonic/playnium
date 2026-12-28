@@ -60,3 +60,41 @@ fallback; stop and ask before building it.
 
 - `onStepBegin`/`onStepEnd` do nothing today when `unawaited: 'off'`. Hook tracking must work
   in that mode too.
+- **Decision (human, 2026-12-28):** A, only shared hooks block.
+- **What a reporter sees** (probed on Playwright 1.50.0, 1.63.0 and 1.66.1: the same tree, only
+  fixture and expect titles are worded differently). Every attempt has three top-level steps of
+  category `hook`, and a failure sets `error` on the root and, unless it is boxed, on the failing
+  child:
+
+  | failure | root | child |
+  |---|---|---|
+  | `beforeAll` / `beforeEach` | Before Hooks | `hook`, "beforeAll hook" / "beforeEach hook" |
+  | `afterAll` / `afterEach` | After Hooks | `hook`, "afterAll hook" / "afterEach hook" |
+  | any hook with a title of its own | the same roots | `hook`, that title: its kind is lost |
+  | `test.skip(callback)` on a group | Before Hooks | `hook`, "skip modifier" |
+  | test fixture setup / teardown | Before Hooks / After Hooks | `fixture` |
+  | boxed test fixture (`{ box: true }`) | Before Hooks / After Hooks | none |
+  | worker fixture setup | Before Hooks | `fixture`, same as a test fixture |
+  | worker fixture teardown, after a failed test | Worker Cleanup | `fixture` |
+  | worker fixture teardown, after a passed test | none: `onError`, already blocking | |
+
+  Hook timeouts look the same as hook errors.
+- **Consequences:** a hook with a custom title blocks (its origin cannot be told); a failed worker
+  fixture setup is still excused, and is safe because every test that uses it fails by itself.
+  Both are in the README's Limits.
+- **Cold review (DO NOT MERGE), all addressed:**
+  - BLOCK: the decisions and this table were not committed yet. Committed.
+  - Boxed fixtures: the run stays red, as the scope asks for an unknown origin, but stderr blamed
+    a shared hook. It now says what is known; unit-tested and in the README.
+  - Two false greens a reporter cannot tell from the test's own failure, now in the README: an
+    unhandled rejection during a worker fixture's teardown (no step, exactly like a `throw` in
+    the body, so "when the origin cannot be told, block it too" does not hold for it) and a
+    launch error rethrown with another message.
+- **No step tracking needed:** `result.steps` is complete at `onTestEnd`, so nothing was added
+  to `onStepBegin`/`onStepEnd` and it works with `unawaited: 'off'`. Only failing attempts of
+  quarantined tests are read.
+- **Version check:** 13 cases (launch, connect, crash, ordinary, each hook and fixture kind)
+  against the built reporter on Playwright 1.50.0 and 1.66.1: all 26 exit codes as intended.
+  The eval itself runs on 1.63.0.
+- **Red first:** the four shared-hook evals got exit 0 where 1 is expected. The
+  `beforeEach`/`afterEach` eval was green before and after: it guards against over-blocking.

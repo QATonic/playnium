@@ -20,28 +20,32 @@ export function attemptVeto(result: Pick<TestResult, 'status' | 'errors' | 'step
     if (isInfraFailure(line)) return `infrastructure failure: ${short(line)}`;
   }
   const hook = failedSharedHook(result.steps);
-  return hook === null ? null : `shared hook failed: ${short(oneLine(clean(hook)))}`;
+  if (hook === null) return null;
+  return hook.named ? `shared hook failed: ${short(oneLine(clean(hook.title)))}` : `a hook or fixture Playwright does not name failed (${hook.title})`;
 }
 
 /**
- * The title of a failed hook other tests share, from the step tree Playwright 1.50 to 1.66
+ * A failed hook other tests share, from the step tree Playwright 1.50 to 1.66
  * reports: three top-level `hook` steps ("Before Hooks", "After Hooks", "Worker Cleanup"), with
  * each hook and fixture as a child. Only these belong to the test alone: `beforeEach`,
  * `afterEach` and test-scoped fixtures. "Worker Cleanup" tears down worker fixtures, so any
  * error there is shared. A hook with a title of its own (`afterAll('delete the tenant', …)`)
- * does not say what kind it is, so it counts as shared.
+ * does not say what kind it is, so it counts as shared. A boxed fixture (`{ box: true }`) has no
+ * step at all: only the root failed (`named: false`), and an unknown origin counts as shared.
  *
  * A worker fixture that fails in setup looks like a test fixture and is not found here. Every
- * test that needs it fails on its own, so none of them is hidden.
+ * test that needs it fails on its own, so none of them is hidden. An error with no step (an
+ * unhandled rejection during worker cleanup) looks like a `throw` in the test body, which has
+ * none either, so it is not found.
  */
-function failedSharedHook(steps: readonly TestStep[]): string | null {
+function failedSharedHook(steps: readonly TestStep[]): { title: string; named: boolean } | null {
   for (const root of steps) {
     if (root.category !== 'hook' || !root.error) continue;
-    if (root.title === 'Worker Cleanup') return root.title;
+    if (root.title === 'Worker Cleanup') return { title: root.title, named: true };
     const failed = root.steps.filter((s) => s.error);
-    if (failed.length === 0) return root.title; // failed, and nothing says where
+    if (failed.length === 0) return { title: root.title, named: false };
     const shared = failed.find((s) => s.category === 'hook' && s.title !== 'beforeEach hook' && s.title !== 'afterEach hook');
-    if (shared) return shared.title;
+    if (shared) return { title: shared.title, named: true };
   }
   return null;
 }
