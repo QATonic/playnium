@@ -98,7 +98,10 @@ record (M4-S07's 50 MB cap now bounds the file whatever a run weighs).
 - M4-S02's quarantine runs in `onEnd` only: one pass over the records of the runs read
   (`max(window, 10)`), not entries × runs. Measured, Windows 11, 20 runs × 5,000 tests with
   100 entries: 7.6 ms per run. Counting tests that did not run walks the suite once, and only
-  when the run failed with a quarantine file present. `onTestEnd` is unchanged.
+  when the run did not pass (since M4-S13 with or without a quarantine file).
+- M4-S13 reads the step tree of every failing attempt in `onTestEnd`, not only of quarantined
+  tests: median 0.008 ms per failing attempt, 0.70 ms for one with 100 errors. P-2 0.010 ms and P-3 964 ms
+  (`pnpm bench`, Windows 11).
 - M4-S05 builds the GitHub job summary in `onEnd`, once per run, from the already computed
   scores and clusters: string operations on at most 10 rows, no file reads. Manual bench:
   66 µs per call for 20 clusters and 50 flaky tests, rendered up to a few times to fit 2 KB.

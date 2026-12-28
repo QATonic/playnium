@@ -67,4 +67,9 @@ summary.
   listed earlier failed it, for one); the text then says no test explains it.
 - `veto.ts` now looks at every failing test, not only quarantined ones, so `hook_failure` is
   reported for ordinary tests too. No exit code depends on that.
+- **Cold review (2026-12-28):** an excused *flaky* test still gave "No failures." and "(0)" on
+  stderr; fixed with tests. An ordinary failure with one infrastructure attempt is only
+  `unexpected_failure`. `merge-reports` exits 0 on a failed merged run (1.50 and 1.66), so the
+  README names it as the exception to gating on the exit code.
+- Old and new exit status compared over 290,304 input combinations: no difference.
 - The job summary snapshot gained the decision line, for a human to review.

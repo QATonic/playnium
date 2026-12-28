@@ -371,7 +371,7 @@ export default class PlayniumReporter implements Reporter {
 
     const unawaited = tests.flatMap((t) => (t.unawaited ?? []).map((u) => ({ test: t.title, file: t.file.split(sep).join('/'), project: t.project, ...(t.repeatEachIndex === undefined ? {} : { repeatEachIndex: t.repeatEachIndex }), ...u })));
     // Before anything is written: every output shows this decision (M4-S13).
-    const didNotRun = result.status === 'failed' ? (this.suite?.allTests?.() ?? []).filter(notRun).length : 0;
+    const didNotRun = result.status !== 'passed' ? (this.suite?.allTests?.() ?? []).filter(notRun).length : 0;
     const gateArgs = { status: result.status, gate: this.quarantineGate, quarantined: this.quarantined, tests, failOnFlakyTests: this.failOnFlakyTests, globalErrors: this.globalErrors, didNotRun, vetoed: this.vetoed };
     const decision = decide({ ...gateArgs, unawaited: unawaited.length, unawaitedPolicy: this.opts.unawaited });
     const outDir = this.outDir;
@@ -408,7 +408,7 @@ export default class PlayniumReporter implements Reporter {
       console.log(`[playnium] report: ${join(outDir, 'index.html')}`);
     }
     // Said whatever `stdout` is: the exit code changes here.
-    if (decision.override === 'passed') console.error(`[playnium] every failure is a quarantined test (${totals.quarantined}): the run passes (quarantine.gate)`);
+    if (decision.override === 'passed') console.error(`[playnium] every failure is a quarantined test (${decision.counts.quarantine_applied}): the run passes (quarantine.gate)`);
     if (vetoes.length) {
       const shown = vetoes.slice(0, 5).map(([t, why]) => `\n[playnium]   ${t.id}: ${why.text}`).join('');
       console.error(`[playnium] every failure is a quarantined test, but quarantine does not excuse ${vetoes.length === 1 ? 'this one' : 'these'}, so the run still fails:${shown}${vetoes.length > 5 ? `\n[playnium]   and ${vetoes.length - 5} more` : ''}`);

@@ -28,6 +28,8 @@ export interface Decision {
   reasons: ReasonCode[];
   /** How many of each, for the text. */
   counts: Partial<Record<ReasonCode, number>>;
+  /** Tests that passed on a retry: a hint for the text when a failed run has no reason. */
+  flaky: number;
   /** What `onEnd` returns as the status; undefined leaves Playwright's. */
   override: 'passed' | 'failed' | undefined;
 }
@@ -53,12 +55,13 @@ export function decide(args: DecisionArgs): Decision {
     for (const t of tests) {
       if (!failsRun(t, args.failOnFlakyTests)) continue;
       const veto = vetoed.get(t)?.code;
-      const infra = t.category === 'infra' || veto === 'infrastructure_failure';
       // A quarantined failure is a reason only for what its entry does not cover.
       const excused = gate && quarantined.has(t.id);
       if (!excused && t.outcome === 'flaky') count('flaky_policy');
       else if (!excused && t.category !== 'infra') count('unexpected_failure');
-      if (infra) count('infrastructure_failure');
+      // An ordinary failure with one infrastructure attempt is one failure, and `infra` in
+      // summary.json does not count it; for a quarantined one that attempt is the reason.
+      if (t.category === 'infra' || (excused && veto === 'infrastructure_failure')) count('infrastructure_failure');
       if (veto === 'hook_failure') count('hook_failure');
     }
     count('global_error', args.globalErrors);
@@ -67,7 +70,7 @@ export function decide(args: DecisionArgs): Decision {
     if (status === 'timedout') count('timed_out');
     if (unawaitedBreaks) count('unawaited_assertion', args.unawaited);
   }
-  return { inputStatus: status, effectiveStatus, reasons: REASONS.filter((r) => counts[r]), counts, override };
+  return { inputStatus: status, effectiveStatus, reasons: REASONS.filter((r) => counts[r]), counts, flaky: tests.filter((t) => t.outcome === 'flaky').length, override };
 }
 
 const failsRun = (t: TestRecord, failOnFlakyTests: boolean) => t.outcome === 'unexpected' || (failOnFlakyTests && t.outcome === 'flaky');
@@ -90,8 +93,12 @@ const TEXT: Record<ReasonCode, (n: number) => string> = {
 /** One line for people. Fixed words and counts only: nothing from a test, so nothing to redact or escape. */
 export function decisionText(d: Decision): string {
   const why = d.reasons.map((r) => TEXT[r](d.counts[r]!)).filter(Boolean).join('; ');
-  if (why) return `${HEADLINE[d.effectiveStatus]}: ${why}`;
-  return d.effectiveStatus === 'failed' ? 'Run failed: Playwright reported it as failed, and no test explains why' : HEADLINE[d.effectiveStatus];
+  // A stopped run was stopped: what else went wrong is not why.
+  if (why) return `${HEADLINE[d.effectiveStatus]}${d.effectiveStatus === 'interrupted' || d.effectiveStatus === 'timedout' ? ';' : ':'} ${why}`;
+  if (d.effectiveStatus !== 'failed') return HEADLINE[d.effectiveStatus];
+  // Playwright 1.50 has failOnFlakyTests but does not tell reporters it is on.
+  if (d.flaky) return `Run failed: no failed test explains it, but ${s(d.flaky, 'test was', 'tests were')} flaky (is failOnFlakyTests on?)`;
+  return 'Run failed: Playwright reported it as failed, and no test explains why';
 }
 
 /**
@@ -99,5 +106,5 @@ export function decisionText(d: Decision): string {
  * true of the run: infrastructure and quarantined failures have no cluster either.
  */
 export function noClustersText(d: Decision, tests: TestRecord[]): string {
-  return d.effectiveStatus === 'passed' && !tests.some((t) => t.outcome === 'unexpected') ? 'No failures.' : 'No failure clusters.';
+  return d.effectiveStatus === 'passed' && !d.override && !tests.some((t) => t.outcome === 'unexpected') ? 'No failures.' : 'No failure clusters.';
 }

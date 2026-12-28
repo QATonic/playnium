@@ -160,15 +160,26 @@ test('reporter: summary.json keeps every 0.1.0 key and gains decision; history l
   const r = await run([{ title: 't', outcome: 'unexpected', attempts: [failing(ORDINARY)] }]);
   const { decision, ...old } = r.summary;
   assert.deepEqual(decision, { inputStatus: 'failed', effectiveStatus: 'passed', reasons: ['quarantine_applied'] });
+  assert.match(String(old.run), /^\d{4}-\d\d-\d\dT/);
   assert.deepEqual(old, {
     run: old.run, totals: { passed: 0, failed: 0, flaky: 0, skipped: 0, quarantined: 1 }, flakyInHistory: 0, infra: 0, clusters: [], unawaited: [],
     quarantine: { active: 1, failed: ['p::a.spec.ts::t'], readyToRelease: [], suggested: [], unknown: [] },
   });
-  assert.equal('decision' in JSON.parse(r.history), false);
+  const line = JSON.parse(r.history);
+  assert.deepEqual(Object.keys(line).filter((k) => k !== 'ci' && k !== 'git').sort(), ['durationMs', 'runId', 'schema', 'startedAt', 'tests', 'totals']);
+  assert.deepEqual(Object.keys(line.tests[0]).sort(), ['attempts', 'durationMs', 'errorHead', 'errorSignature', 'file', 'id', 'outcome', 'project', 'title']);
 });
 
 test('reporter: a failed shared hook is a reason for a test that is not quarantined too (M4-S13)', async () => {
   const hook = withSteps({ after: [step('hook', 'afterAll hook', 'boom')] });
   const r = await run([{ title: 't', outcome: 'unexpected', attempts: [hook] }], { ids: [] });
   assert.deepEqual(r.summary.decision, { inputStatus: 'failed', effectiveStatus: 'failed', reasons: ['unexpected_failure', 'hook_failure'] });
+  assert.deepEqual((r.summary.clusters as object[]).map((c) => Object.keys(c)), [['head', 'count']]);
+});
+
+test('reporter: an excused flaky test is counted the same on stderr and in the decision (M4-S13)', async () => {
+  const r = await run([{ title: 't', outcome: 'flaky', attempts: [failing(ORDINARY), passed] }], { failOnFlakyTests: true });
+  assert.equal(r.status, 'passed');
+  assert.match(r.said, /every failure is a quarantined test \(1\): the run passes/);
+  assert.deepEqual((r.summary.decision as { reasons: string[] }).reasons, ['quarantine_applied']);
 });

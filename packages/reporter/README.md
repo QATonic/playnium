@@ -205,23 +205,31 @@ writes only those two files: no shell, no network.
 the job summary show the same decision in words, above the counts; stdout does when the run did
 not simply pass. `inputStatus` is Playwright's status (`passed`, `failed`, `timedout`,
 `interrupted`), `effectiveStatus` the one after quarantine and `unawaited: 'error'`. `reasons` lists
-every one that applies, always in this order:
+what made it so, always in this order:
 
 | reason | meaning |
 |---|---|
 | `unexpected_failure` | a test failed, and quarantine does not cover it |
 | `flaky_policy` | a flaky test, with `failOnFlakyTests` |
-| `infrastructure_failure` | an attempt failed because the environment did, see [Quarantine](#quarantine) |
-| `hook_failure` | a hook other tests share failed |
-| `global_error` | an error outside any test: global setup, the web server, no tests found |
-| `incomplete_run` | tests did not run: the rest of a serial group, after a failed `beforeAll` |
+| `infrastructure_failure` | a test failed only because the environment did (`infra` counts these), or a quarantined test had such an attempt, see [Quarantine](#quarantine) |
+| `hook_failure` | a hook other tests share failed, usually next to `unexpected_failure` for the same test |
+| `global_error` | an error outside any test: global setup, the web server, no tests found. Playwright's own notice that it stopped early (max failures, global timeout) arrives this way too |
+| `incomplete_run` | tests did not run: the rest of a serial group, after a failed `beforeAll`, after max failures or a global timeout |
 | `interrupted`, `timed_out` | the whole run was stopped |
 | `unawaited_assertion` | assertions nobody awaited, with `unawaited: 'error'` |
 | `quarantine_applied` | the only one on a passed run: every failure is a quarantined test |
 
-A failed run with no reason failed for something the reporter was not told. Allow for new codes.
+Quarantined failures in a run that fails for another reason are not listed; they are in
+`quarantine.failed`. Only the first infrastructure or shared-hook failure of a test counts. A
+failed run with no reason failed for something the reporter was not told: Playwright 1.50, for
+one, does not tell reporters that `failOnFlakyTests` is on. Allow for new codes.
+
 **Gate CI on the exit code of the test command,** not on this file: a reporter listed after
-Playnium can still fail the run, and `merge-reports` keeps the merged run's own status.
+Playnium can still fail the run. The exception is `playwright merge-reports`, which exits 0 even
+when the merged run failed: there, gate on the shard jobs, or on `decision.effectiveStatus` in
+the merged `summary.json`. Only the second covers `unawaited: 'error'` when the shards run just
+the `blob` reporter, and not on Playwright 1.50, whose merged reports did not show the
+assertion in our check.
 
 `totals.failed` leaves out quarantined tests; `totals.quarantined` counts those that failed. `infra` is
 the number of infrastructure failures in this run; they are also counted in `totals.failed`
@@ -559,9 +567,9 @@ No failures.
     the run for its own reason, Playnium cannot tell that from a test failure and passes it.
     A reporter after it can still fail the run.
   - **Sharded runs:** shards that run only the `blob` reporter exit with Playwright's code,
-    and `merge-reports` sets the merged status itself, so the gate does not apply there.
-    Add `@playnium/reporter` to each shard's reporters for the gate, or gate on the merged
-    `summary.json`.
+    and `merge-reports` exits 0 whatever the merged run did, so the gate does not apply there.
+    Add `@playnium/reporter` to each shard's reporters for the gate, or gate on
+    `decision.effectiveStatus` in the merged `summary.json`.
   - **A hook with a title of its own counts as shared.** Playwright shows a reporter only the
     title, so `afterEach('close the cart', …)` cannot be told from `afterAll` and its failure
     keeps the run red. Leave the title off a hook whose failure an entry should cover.

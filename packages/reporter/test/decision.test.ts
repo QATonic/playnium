@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decide, decisionText, type DecisionArgs, type ReasonCode } from '../src/decision.js';
+import { decide, decisionText, noClustersText, type DecisionArgs, type ReasonCode } from '../src/decision.js';
 import type { Outcome, TestRecord } from '../src/types.js';
 import type { Veto } from '../src/veto.js';
 
@@ -11,6 +11,7 @@ const passing = rec('ok', 'expected');
 const quarantinedFailure = rec(Q, 'unexpected');
 const failure = rec('new', 'unexpected');
 const infra = rec('browser', 'unexpected', { category: 'infra' });
+const flakyInfra = rec('f', 'flaky');
 const HOOK: Veto = { code: 'hook_failure', text: 'shared hook failed: afterAll hook' };
 const INFRA: Veto = { code: 'infrastructure_failure', text: 'infrastructure failure: x' };
 
@@ -32,7 +33,10 @@ const cases: Case[] = [
   ['a flaky test, default policy', { status: 'passed', tests: [rec('f', 'flaky')] }, 'passed', []],
   ['a flaky test, failOnFlakyTests', { tests: [rec('f', 'flaky')], failOnFlakyTests: true }, 'failed', ['flaky_policy']],
   ['a quarantined flaky test, failOnFlakyTests', { tests: [rec(Q, 'flaky')], failOnFlakyTests: true }, 'passed', ['quarantine_applied']],
-  ['a flaky test whose first attempt was infrastructure is no reason by default', { tests: [passing, failure, ...[rec('f', 'flaky')]], }, 'failed', ['unexpected_failure']],
+  ['a flaky test whose first attempt was infrastructure is no reason by default', { tests: [failure, flakyInfra], vetoed: new Map([[flakyInfra, INFRA]]) }, 'failed', ['unexpected_failure']],
+  // One test, one reason: `infra` in summary.json does not count this test either.
+  ['an ordinary failure whose retry was infrastructure', { tests: [failure], vetoed: new Map([[failure, INFRA]]) }, 'failed', ['unexpected_failure']],
+  ['timed out before every test ran', { status: 'timedout', didNotRun: 2 }, 'timedout', ['incomplete_run', 'timed_out']],
   ['an error outside any test', { globalErrors: 1 }, 'failed', ['global_error']],
   ['a quarantined failure and an error outside any test', { tests: [quarantinedFailure], globalErrors: 1 }, 'failed', ['global_error']],
   ['a quarantined failure that stopped other tests', { tests: [quarantinedFailure], didNotRun: 2 }, 'failed', ['incomplete_run']],
@@ -58,6 +62,21 @@ for (const [name, args, effective, reasons] of cases) {
   });
 }
 
+test('"No failures." only for a passed run that had none, excused ones included', () => {
+  const text = (args: Partial<DecisionArgs>) => { const all = { ...base, ...args }; return noClustersText(decide(all), all.tests); };
+  assert.equal(text({ status: 'passed' }), 'No failures.');
+  assert.equal(text({ tests: [quarantinedFailure] }), 'No failure clusters.');
+  assert.equal(text({ tests: [rec(Q, 'flaky')], failOnFlakyTests: true }), 'No failure clusters.');
+  assert.equal(text({ status: 'passed', unawaited: 1, unawaitedPolicy: 'error' }), 'No failure clusters.');
+  assert.equal(text({ tests: [infra] }), 'No failure clusters.');
+});
+
+test('a failed run with only flaky tests says so: Playwright 1.50 does not tell reporters about failOnFlakyTests', () => {
+  const d = decide({ ...base, tests: [passing, rec('f', 'flaky')] });
+  assert.deepEqual(d.reasons, []);
+  assert.equal(decisionText(d), 'Run failed: no failed test explains it, but 1 test was flaky (is failOnFlakyTests on?)');
+});
+
 test('the status override: only when Playnium changes the outcome', () => {
   const override = (args: Partial<DecisionArgs>) => decide({ ...base, ...args }).override;
   assert.equal(override({ tests: [failure] }), undefined);
@@ -71,7 +90,7 @@ test('the text counts each reason', () => {
   assert.equal(decisionText(decide({ ...base, tests: [failure, rec('b', 'unexpected'), infra] })), 'Run failed: 2 tests failed; 1 infrastructure failure');
   assert.equal(decisionText(decide({ ...base, status: 'passed' })), 'Run passed');
   assert.equal(decisionText(decide({ ...base, status: 'interrupted' })), 'Run interrupted');
-  assert.equal(decisionText(decide({ ...base, status: 'timedout', tests: [failure] })), 'Run timed out: 1 test failed');
+  assert.equal(decisionText(decide({ ...base, status: 'timedout', tests: [failure] })), 'Run timed out; 1 test failed');
   assert.equal(decisionText(decide({ ...base })), 'Run failed: Playwright reported it as failed, and no test explains why');
   assert.equal(decisionText(decide({ ...base, tests: [quarantinedFailure] })), 'Run passed: every failure is a quarantined test (1)');
 });
