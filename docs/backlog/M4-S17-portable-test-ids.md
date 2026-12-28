@@ -3,7 +3,7 @@ id: M4-S17
 title: One test id on Windows, macOS and Linux
 module: 4
 epic: history
-status: todo
+status: in-progress
 size: S
 agent: reporter-dev
 blocked-by: []
@@ -71,6 +71,7 @@ attachment paths. The id and `file` were missed.
 
 ## Notes
 
+- **Decision (2026-12-28, human): A.** Write `/`, and read old Windows ids as `/` too.
 - Until this ships there is no single form that works on both systems. Use the form of the
   system that gates (Linux CI: `/`), added with `--force` from Windows; the test then stays
   unquarantined in local Windows runs.
