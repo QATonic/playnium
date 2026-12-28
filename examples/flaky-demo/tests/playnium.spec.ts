@@ -947,7 +947,8 @@ test('known flaky: rounding', () => { expect(0.1 + 0.2).toBe(0.3); });
 test('healthy', () => {});
 `;
 const QUARANTINE_FILE = { '.playnium/quarantine.json': JSON.stringify({ '::nested.spec.ts::known flaky: rounding': { since: '2026-12-01T00:00:00.000Z', reason: 'float rounding, PAY-123', owner: 'payments' } }) };
-type QSummary = { totals: { passed: number; failed: number; quarantined: number }; quarantine: { active: number; failed: string[] } };
+const quarantineFile = (...titles: string[]) => ({ '.playnium/quarantine.json': JSON.stringify(Object.fromEntries(titles.map((t) => [`::nested.spec.ts::${t}`, { since: '2026-12-01T00:00:00.000Z', reason: 'r' }]))) });
+type QSummary = { infra: number; totals: { passed: number; failed: number; quarantined: number }; quarantine: { active: number; failed: string[] } };
 const qSummary = (dir: string): QSummary => JSON.parse(readFileSync(join(dir, 'playnium-report', 'summary.json'), 'utf8'));
 
 test.describe('quarantine (M4-S02)', () => {
@@ -1021,6 +1022,41 @@ test.describe('cart', () => {
       expect(qSummary(dir).totals).toMatchObject({ failed: 0, quarantined: 1, skipped: 1 });
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // M4-S11: an entry says the test is flaky, not that the machine may be broken. The nested runs
+  // are independent, so they run side by side.
+  test('a quarantined test whose browser never launched does not pass the run (M4-S11)', async ({ baseURL }, testInfo) => {
+    test.setTimeout(300_000);
+    const spec = `
+import { test, expect } from '@playwright/test';
+test.use({ launchOptions: { executablePath: '/no-such-browser/chrome' } });
+test('known flaky: opens the shop', async ({ page }) => { await page.goto('about:blank'); });
+test('healthy', () => {});
+`;
+    const files = quarantineFile('known flaky: opens the shop', 'known flaky: rounding');
+    const runs = await Promise.all([
+      nestedRun(testInfo, baseURL, spec, {}, { playniumReport: true, files }),
+      nestedRun(testInfo, baseURL, spec, {}, { playniumReport: true }),
+      nestedRun(testInfo, baseURL, spec, {}, { playniumReport: { quarantine: { gate: false } }, files }),
+      // Next to a real quarantined failure, which on its own would be excused.
+      nestedRun(testInfo, baseURL, spec + `test('known flaky: rounding', () => { expect(0.1 + 0.2).toBe(0.3); });
+`, {}, { playniumReport: true, files }),
+    ]);
+    try {
+      const [gated, control, gateOff, mixed] = runs;
+      expect(gated!.code, gated!.output).toBe(1);
+      expect(gated!.output).toMatch(/quarantine does not excuse[\s\S]*known flaky: opens the shop[\s\S]*infrastructure failure/);
+      expect(qSummary(gated!.dir)).toMatchObject({ totals: { failed: 0, quarantined: 1 }, infra: 1 });
+      expect(readFileSync(join(gated!.dir, '.playnium', 'quarantine.json'), 'utf8')).toBe(files['.playnium/quarantine.json']);
+      expect(control!.code, control!.output).toBe(1);
+      expect(gateOff!.code, gateOff!.output).toBe(1);
+      expect(gateOff!.output).not.toContain('quarantine does not excuse');
+      expect(mixed!.code, mixed!.output).toBe(1);
+      expect(qSummary(mixed!.dir)).toMatchObject({ totals: { failed: 0, quarantined: 2 }, infra: 1 });
+    } finally {
+      for (const { dir } of runs) rmSync(dir, { recursive: true, force: true });
     }
   });
 
