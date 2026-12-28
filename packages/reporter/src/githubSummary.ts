@@ -1,5 +1,6 @@
 import { appendFileSync } from 'node:fs';
 import { signatureTarget } from './signature.js';
+import { decisionText, noClustersText, type Decision } from './decision.js';
 import type { FailureCluster, FlakeScore, RunRecord, TestRecord } from './types.js';
 
 /**
@@ -49,6 +50,7 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 const heading = (title: string, shown: number, total: number) => `#### ${title} (${total > shown ? `top ${shown} of ${total}` : total})`;
 
 export interface GithubSummaryArgs {
+  decision: Decision;
   latest: RunRecord;
   runs: RunRecord[];
   scores: FlakeScore[];
@@ -75,7 +77,8 @@ export function githubSummary(args: GithubSummaryArgs): string {
 function render(args: GithubSummaryArgs, flaky: FlakeScore[], clusterRows: number, flakyRows: number): string {
   const { latest, runs, clusters, infra } = args;
   const t = latest.totals;
-  const lines: string[] = ['### Playnium', ''];
+  // Fixed words and counts, no user text: safe as markdown.
+  const lines: string[] = ['### Playnium', '', `**${decisionText(args.decision)}**`, ''];
 
   lines.push(`**${t.passed} passed · ${t.failed} failed · ${t.flaky} flaky · ${t.skipped} skipped${t.quarantined ? ` · ${t.quarantined} quarantined` : ''}** · ${flaky.length} flaky in history`, '');
   const where = [
@@ -92,7 +95,7 @@ function render(args: GithubSummaryArgs, flaky: FlakeScore[], clusterRows: numbe
   if (unawaited) lines.push('', `${plural(unawaited, 'assertion')} nobody awaited: listed in the report.`);
 
   lines.push('');
-  if (clusters.length === 0) lines.push(t.failed === 0 ? 'No failures.' : 'No failure clusters.');
+  if (clusters.length === 0) lines.push(noClustersText(args.decision, latest.tests));
   else {
     lines.push(heading('Failure clusters', clusterRows, clusters.length), '', '| failures | error | locator |', '|---:|---|---|');
     for (const c of clusters.slice(0, clusterRows)) {

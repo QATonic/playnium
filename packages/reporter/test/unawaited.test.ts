@@ -40,7 +40,7 @@ function fakeTest(title: string, dir: string) {
     parent: { project: () => project }, titlePath: () => ['', 'p', 'tests/a.spec.ts', title], outcome: () => 'expected',
   };
 }
-const fakeResult = (status = 'passed') => ({ status, startTime: new Date(), duration: 5, attachments: [], errors: [] });
+const fakeResult = (status = 'passed') => ({ status, startTime: new Date(), duration: 5, attachments: [], errors: [], steps: [] });
 
 async function run(options: Record<string, unknown>, scenario: (r: PlayniumReporter, dir: string) => void) {
   const dir = mkdtempSync(join(tmpdir(), 'playnium-unawaited-'));

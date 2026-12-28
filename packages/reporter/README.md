@@ -199,7 +199,38 @@ writes only those two files: no shell, no network.
 | `unawaited` | `'warn'` | assertions nobody awaited: `'warn'` lists them, `'error'` also fails the run, `'off'` ignores them |
 | `quarantine` | `{ file: '.playnium/quarantine.json', gate: true }` | known-flaky tests, see [Quarantine](#quarantine); `gate: false` keeps Playwright's exit code. Keep `file` in a `.playnium` folder: the CLI writes nowhere else |
 
-`summary.json` is for CI: `{ run, totals, flakyInHistory, infra, clusters, unawaited, quarantine }`.
+`summary.json` is for CI: `{ run, decision, totals, flakyInHistory, infra, clusters, unawaited, quarantine }`.
+
+`decision: { inputStatus, effectiveStatus, reasons }` is what the run came to. The HTML report and
+the job summary show the same decision in words, above the counts; stdout does when the run did
+not simply pass. `inputStatus` is Playwright's status (`passed`, `failed`, `timedout`,
+`interrupted`), `effectiveStatus` the one after quarantine and `unawaited: 'error'`. `reasons` lists
+what made it so, always in this order:
+
+| reason | meaning |
+|---|---|
+| `unexpected_failure` | a test failed, and quarantine does not cover it |
+| `flaky_policy` | a flaky test, with `failOnFlakyTests` |
+| `infrastructure_failure` | a test failed only because the environment did (`infra` counts these), or a quarantined test had such an attempt, see [Quarantine](#quarantine) |
+| `hook_failure` | a hook other tests share failed, usually next to `unexpected_failure` for the same test |
+| `global_error` | an error outside any test: global setup, the web server, no tests found. Playwright's own notice that it stopped early (max failures, global timeout) arrives this way too |
+| `incomplete_run` | tests did not run: the rest of a serial group, after a failed `beforeAll`, after max failures or a global timeout |
+| `interrupted`, `timed_out` | the whole run was stopped |
+| `unawaited_assertion` | assertions nobody awaited, with `unawaited: 'error'` |
+| `quarantine_applied` | the only one on a passed run: every failure is a quarantined test |
+
+Quarantined failures in a run that fails for another reason are not listed; they are in
+`quarantine.failed`. Only the first infrastructure or shared-hook failure of a test counts. A
+failed run with no reason failed for something the reporter was not told: Playwright 1.50, for
+one, does not tell reporters that `failOnFlakyTests` is on. Allow for new codes.
+
+**Gate CI on the exit code of the test command,** not on this file: a reporter listed after
+Playnium can still fail the run. The exception is `playwright merge-reports`, which exits 0 even
+when the merged run failed: there, gate on the shard jobs, or on `decision.effectiveStatus` in
+the merged `summary.json`. Only the second covers `unawaited: 'error'` when the shards run just
+the `blob` reporter, and not on Playwright 1.50, whose merged reports did not show the
+assertion in our check.
+
 `totals.failed` leaves out quarantined tests; `totals.quarantined` counts those that failed. `infra` is
 the number of infrastructure failures in this run; they are also counted in `totals.failed`
 (`totals.quarantined` for a quarantined test).
@@ -477,7 +508,7 @@ re-runs, `hashFiles`) is not run in this repository's CI.
 ## GitHub Actions job summary
 
 On GitHub Actions the reporter also writes a short summary to the run page (the file in
-`$GITHUB_STEP_SUMMARY`, which Actions sets for every step): the run's totals, the five
+`$GITHUB_STEP_SUMMARY`, which Actions sets for every step): whether the run passed and why not, its totals, the five
 largest failure clusters with their locator, the five flakiest tests with their trend, and
 a link to the full report when you set `PLAYNIUM_REPORT_URL`. Nothing to switch on. A
 summary that cannot be written is one warning; the run's result does not change. To leave
@@ -536,9 +567,9 @@ No failures.
     the run for its own reason, Playnium cannot tell that from a test failure and passes it.
     A reporter after it can still fail the run.
   - **Sharded runs:** shards that run only the `blob` reporter exit with Playwright's code,
-    and `merge-reports` sets the merged status itself, so the gate does not apply there.
-    Add `@playnium/reporter` to each shard's reporters for the gate, or gate on the merged
-    `summary.json`.
+    and `merge-reports` exits 0 whatever the merged run did, so the gate does not apply there.
+    Add `@playnium/reporter` to each shard's reporters for the gate, or gate on
+    `decision.effectiveStatus` in the merged `summary.json`.
   - **A hook with a title of its own counts as shared.** Playwright shows a reporter only the
     title, so `afterEach('close the cart', …)` cannot be told from `afterAll` and its failure
     keeps the run red. Leave the title off a hook whose failure an entry should cover.

@@ -6,6 +6,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { failureClusters, flakeScores, infraFailures } from '../src/analyze.js';
 import { githubSummary, SUMMARY_MAX_BYTES, writeGithubSummary } from '../src/githubSummary.js';
+import { PASSED } from './fakes.js';
+import type { Decision } from '../src/decision.js';
 import type { Outcome, RunRecord, TestRecord } from '../src/types.js';
 
 // M4-S05: the markdown block appended to $GITHUB_STEP_SUMMARY. The fixture below (3 runs, 3
@@ -40,7 +42,8 @@ const runs: RunRecord[] = [0, 1, 2].map((i) =>
   ]),
 ); // oldest first, as HistoryStore.read returns them
 const latest = runs.at(-1)!;
-const args = { latest, runs, scores: flakeScores(runs), clusters: failureClusters(runs), infra: infraFailures(latest), reportUrl: 'https://github.com/acme/shop/actions/runs/42' };
+const FAILED: Decision = { inputStatus: 'failed', effectiveStatus: 'failed', reasons: ['unexpected_failure'], counts: { unexpected_failure: 4 }, flaky: 0, override: undefined };
+const args = { decision: FAILED, latest, runs, scores: flakeScores(runs), clusters: failureClusters(runs), infra: infraFailures(latest), reportUrl: 'https://github.com/acme/shop/actions/runs/42' };
 
 test('the summary of the fixture run matches the reviewed snapshot', () => {
   const md = githubSummary(args);
@@ -57,6 +60,16 @@ test('3 clusters and 5 flaky tests fit in 2 KB', () => {
   assert.equal(args.scores.filter((s) => s.score > 0).length, 5);
   const bytes = Buffer.byteLength(githubSummary(args));
   assert.ok(bytes <= 2048, `${bytes} bytes`);
+});
+
+test('the decision comes first, and with every reason at once the block still fits', () => {
+  assert.ok(githubSummary(args).startsWith('### Playnium\n\n**Run failed: 4 tests failed**\n'));
+  const codes = ['unexpected_failure', 'flaky_policy', 'infrastructure_failure', 'hook_failure', 'global_error', 'incomplete_run', 'unawaited_assertion'] as const;
+  const all: Decision = { ...FAILED, reasons: [...codes], counts: Object.fromEntries(codes.map((c) => [c, 123_456])) };
+  const long = Array.from({ length: 8 }, (_, i) => ({ signature: `s${i}`, head: `Error: ${'x'.repeat(300)}`, count: 1, tests: [], runs: ['r'] }));
+  const md = githubSummary({ ...args, decision: all, clusters: long });
+  assert.ok(Buffer.byteLength(md) <= SUMMARY_MAX_BYTES, `${Buffer.byteLength(md)} bytes`);
+  assert.match(md, /123456 assertions nobody awaited/);
 });
 
 test('top 5 of each, with the number left out', () => {
@@ -137,7 +150,7 @@ test('a full window says there are older runs; a red run without clusters does n
   const md = githubSummary({ ...args, window: 3 });
   assert.match(md, /3\+ runs in history \(the last 3 analyzed\)/);
   const red = { ...runs.at(-1)!, totals: { passed: 0, failed: 1, flaky: 0, skipped: 0 } };
-  const infraOnly = githubSummary({ latest: red, runs: [red], scores: [], clusters: [], infra: [] });
+  const infraOnly = githubSummary({ decision: FAILED, latest: red, runs: [red], scores: [], clusters: [], infra: [] });
   assert.match(infraOnly, /No failure clusters\./);
   assert.ok(!infraOnly.includes('No failures.'));
 });
@@ -150,7 +163,7 @@ test('the report link only for an http(s) URL', () => {
 
 test('a green run says so in one line', () => {
   const green = run(9, [rec('applies tax', 'expected')]);
-  const md = githubSummary({ latest: green, runs: [green], scores: [], clusters: [], infra: [] });
+  const md = githubSummary({ decision: PASSED, latest: green, runs: [green], scores: [], clusters: [], infra: [] });
   assert.match(md, /No failures\./);
   assert.match(md, /No flaky tests/);
 });

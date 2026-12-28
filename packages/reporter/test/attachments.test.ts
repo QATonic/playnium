@@ -1,3 +1,4 @@
+import { PASSED } from './fakes.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
@@ -67,7 +68,7 @@ test('collectInline: the total counts escaped HTML, so markup-heavy text cannot 
 
 const run = (tests: TestRecord[]): RunRecord => ({ runId: 'r', startedAt: '2026-12-13T00:00:00Z', durationMs: 1, totals: { passed: 0, failed: tests.length, flaky: 0, skipped: 0 }, tests });
 const html = (tests: TestRecord[], inline = new Map<AttachmentRef, string>()) =>
-  renderHtml({ latest: run(tests), runs: [run(tests)], scores: [], clusters: [], passRates: [], inline, reportDir: 'playnium-report' });
+  renderHtml({ decision: PASSED, latest: run(tests), runs: [run(tests)], scores: [], clusters: [], passRates: [], inline, reportDir: 'playnium-report' });
 
 test('renderHtml: a trace gets a relative link and the show-trace command from the config folder', () => {
   const out = html([failed([{ attempt: 0, name: 'trace', contentType: 'application/zip', path: '../test-results/a-chromium/trace.zip' }])]);

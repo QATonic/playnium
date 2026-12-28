@@ -12,8 +12,9 @@ import { renderHtml } from './html.js';
 import { githubSummary, writeGithubSummary } from './githubSummary.js';
 import { attachmentRef, collectInline, inlinable, INLINE_MAX_BYTES, INLINE_TOTAL_BYTES } from './attachments.js';
 import { UnawaitedSteps } from './unawaited.js';
-import { attemptVeto } from './veto.js';
+import { attemptVeto, type Veto } from './veto.js';
 import { parseQuarantine, quarantineReport, RELEASE_AFTER_RUNS, shouldPass, type QuarantineEntry } from './quarantine.js';
+import { decide, decisionText } from './decision.js';
 import type { AttachmentRef, RunRecord, Status, TestRecord } from './types.js';
 
 export type { RunRecord, TestRecord, AttachmentRef, FlakeScore, FailureCluster } from './types.js';
@@ -175,9 +176,10 @@ export default class PlayniumReporter implements Reporter {
   private bodies = new Map<AttachmentRef, string>();
   private bodyBytes = 0;
   private readonly steps = new UnawaitedSteps();
-  // Quarantined tests with an attempt quarantine must not excuse, and why (M4-S11, M4-S12). Kept here,
-  // not on the record: it decides this run's exit status and nothing reads it from history.
-  private vetoed = new Map<TestRecord, string>();
+  // Tests with an attempt that failed for something quarantine must not excuse, and what (M4-S11,
+  // M4-S12); for the others it is only a reason to show (M4-S13). Kept here, not on the record:
+  // it is about this run's exit status and nothing reads it from history.
+  private vetoed = new Map<TestRecord, Veto>();
 
   constructor(options: PlayniumReporterOptions = {}) {
     this.opts = { historyFile: options.historyFile ?? '', outputDir: options.outputDir ?? 'playnium-report', window: options.window ?? 20, stdout: options.stdout ?? true, unawaited: options.unawaited ?? 'warn' };
@@ -283,7 +285,7 @@ export default class PlayniumReporter implements Reporter {
         else { delete rec.category; this.appFailed.add(key); }
       }
     }
-    if (this.quarantined.has(id) && !this.vetoed.has(rec)) {
+    if (!this.vetoed.has(rec)) {
       const veto = attemptVeto(result, (m) => this.redact(firstLine(m)));
       if (veto) this.vetoed.set(rec, veto);
     }
@@ -368,6 +370,10 @@ export default class PlayniumReporter implements Reporter {
     const infra = infraFailures(run);
 
     const unawaited = tests.flatMap((t) => (t.unawaited ?? []).map((u) => ({ test: t.title, file: t.file.split(sep).join('/'), project: t.project, ...(t.repeatEachIndex === undefined ? {} : { repeatEachIndex: t.repeatEachIndex }), ...u })));
+    // Before anything is written: every output shows this decision (M4-S13).
+    const didNotRun = result.status !== 'passed' ? (this.suite?.allTests?.() ?? []).filter(notRun).length : 0;
+    const gateArgs = { status: result.status, gate: this.quarantineGate, quarantined: this.quarantined, tests, failOnFlakyTests: this.failOnFlakyTests, globalErrors: this.globalErrors, didNotRun, vetoed: this.vetoed };
+    const decision = decide({ ...gateArgs, unawaited: unawaited.length, unawaitedPolicy: this.opts.unawaited });
     const outDir = this.outDir;
     mkdirSync(outDir, { recursive: true });
     // Playnium's own markdown, shown inline under its failed test, redacted like every other
@@ -378,24 +384,19 @@ export default class PlayniumReporter implements Reporter {
       return text == null ? null : this.redact(text);
     });
     const reportDir = relative(this.rootDir, outDir).split(sep).join('/');
-    writeFileSync(join(outDir, 'index.html'), renderHtml({ latest: run, runs, scores, clusters, passRates, infra, inline, reportDir, quarantine }), 'utf8');
+    writeFileSync(join(outDir, 'index.html'), renderHtml({ decision, latest: run, runs, scores, clusters, passRates, infra, inline, reportDir, quarantine }), 'utf8');
     // GitHub Actions sets GITHUB_STEP_SUMMARY for every step: the block shows on the run page
     // (M4-S05). PLAYNIUM_REPORT_URL, if you set it, links the full report.
     const stepSummary = process.env.GITHUB_STEP_SUMMARY;
-    if (stepSummary) writeGithubSummary(stepSummary, () => githubSummary({ latest: run, runs, scores, clusters, infra, window: this.opts.window, reportUrl: process.env.PLAYNIUM_REPORT_URL }));
-    writeFileSync(join(outDir, 'summary.json'), JSON.stringify({ run: run.runId, totals, flakyInHistory: scores.filter((s) => s.score > 0).length, infra: infra.length, clusters: clusters.map((c) => ({ head: c.head, count: c.count })), unawaited, quarantine: { active: this.quarantined.size, failed: quarantine.failed, readyToRelease: quarantine.readyToRelease, suggested: quarantine.suggested.map((s) => s.id), unknown: quarantine.unknown } }, null, 2));
-    // Counted only when it can matter: one walk over the suite, once per run.
-    const didNotRun = this.quarantined.size && result.status === 'failed' ? (this.suite?.allTests() ?? []).filter(notRun).length : 0;
-    const gateArgs = { status: result.status, gate: this.quarantineGate, quarantined: this.quarantined, tests, failOnFlakyTests: this.failOnFlakyTests, globalErrors: this.globalErrors, didNotRun };
-    const quarantinePasses = shouldPass({ ...gateArgs, vetoed: this.vetoed });
+    if (stepSummary) writeGithubSummary(stepSummary, () => githubSummary({ decision, latest: run, runs, scores, clusters, infra, window: this.opts.window, reportUrl: process.env.PLAYNIUM_REPORT_URL }));
+    writeFileSync(join(outDir, 'summary.json'), JSON.stringify({ run: run.runId, decision: { inputStatus: decision.inputStatus, effectiveStatus: decision.effectiveStatus, reasons: decision.reasons }, totals, flakyInHistory: scores.filter((s) => s.score > 0).length, infra: infra.length, clusters: clusters.map((c) => ({ head: c.head, count: c.count })), unawaited, quarantine: { active: this.quarantined.size, failed: quarantine.failed, readyToRelease: quarantine.readyToRelease, suggested: quarantine.suggested.map((s) => s.id), unknown: quarantine.unknown } }, null, 2));
     // Only the vetoes keep this run red: worth saying, since every failing test is quarantined.
-    const vetoes = !quarantinePasses && shouldPass({ ...gateArgs, vetoed: new Map() }) ? [...this.vetoed].filter(([t]) => t.outcome === 'unexpected' || (this.failOnFlakyTests && t.outcome === 'flaky')) : [];
-    // A run quarantine passes counts as passed here: an unawaited assertion still fails it.
-    const unawaitedFails = this.opts.unawaited === 'error' && unawaited.length > 0 && (result.status === 'passed' || quarantinePasses);
+    const vetoes = !shouldPass(gateArgs) && shouldPass({ ...gateArgs, vetoed: new Map() }) ? [...this.vetoed].filter(([t]) => t.outcome === 'unexpected' || (this.failOnFlakyTests && t.outcome === 'flaky')) : [];
 
     if (this.opts.stdout) {
       const flakyN = scores.filter((s) => s.score > 0).length;
       console.log(`\n[playnium] ${totals.passed} passed, ${totals.failed} failed, ${totals.flaky} flaky, ${totals.skipped} skipped${this.quarantined.size ? `, ${totals.quarantined} quarantined` : ''} · ${flakyN} flaky in history · ${clusters.length} failure cluster${clusters.length === 1 ? '' : 's'}${infra.length ? ` · ${infra.length} infrastructure failure${infra.length === 1 ? '' : 's'}` : ''}`);
+      if (decision.effectiveStatus !== 'passed' || decision.override) console.log(`[playnium] ${decisionText(decision)}`);
       // Says how much history the scores rest on: in CI, 1 means the cache was not restored.
       if (!appended) console.log(`[playnium] run ${run.runId} is already in the history (PLAYNIUM_RUN_ID): not appended again`);
       console.log(`[playnium] ${runs.length === this.opts.window ? `${runs.length}+ runs in history (the last ${runs.length} analyzed)` : `${runs.length} run${runs.length === 1 ? '' : 's'} in history`}${skippedNewer ? ` · skipped ${skippedNewer} line${skippedNewer === 1 ? '' : 's'} written by a newer @playnium/reporter` : ''}`);
@@ -407,15 +408,12 @@ export default class PlayniumReporter implements Reporter {
       console.log(`[playnium] report: ${join(outDir, 'index.html')}`);
     }
     // Said whatever `stdout` is: the exit code changes here.
-    if (quarantinePasses && !unawaitedFails) console.error(`[playnium] every failure is a quarantined test (${totals.quarantined}): the run passes (quarantine.gate)`);
+    if (decision.override === 'passed') console.error(`[playnium] every failure is a quarantined test (${decision.counts.quarantine_applied}): the run passes (quarantine.gate)`);
     if (vetoes.length) {
-      const shown = vetoes.slice(0, 5).map(([t, why]) => `\n[playnium]   ${t.id}: ${why}`).join('');
+      const shown = vetoes.slice(0, 5).map(([t, why]) => `\n[playnium]   ${t.id}: ${why.text}`).join('');
       console.error(`[playnium] every failure is a quarantined test, but quarantine does not excuse ${vetoes.length === 1 ? 'this one' : 'these'}, so the run still fails:${shown}${vetoes.length > 5 ? `\n[playnium]   and ${vetoes.length - 5} more` : ''}`);
     }
-    // Only a passed run: an interrupted one (Ctrl-C, exit 130) or a failed one keeps its status.
-    if (unawaitedFails) return { status: 'failed' };
-    if (quarantinePasses) return { status: 'passed' };
-    return undefined;
+    return decision.override ? { status: decision.override } : undefined;
   }
 }
 

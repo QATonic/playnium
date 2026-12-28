@@ -9,7 +9,7 @@ import { attemptVeto } from '../src/veto.js';
 // M4-S11, M4-S12: what quarantine never excuses, whatever the file lists.
 const err = (message: string) => ({ message });
 const attempt = (messages: string[], extra: Record<string, unknown> = {}) => ({ status: 'failed', errors: messages.map(err), steps: [], ...extra });
-const veto = (a: unknown) => attemptVeto(a as never, (t) => t);
+const veto = (a: unknown) => attemptVeto(a as never, (t) => t)?.text ?? null;
 
 const LAUNCH = "browserType.launch: Executable doesn't exist at /x/chrome";
 const ORDINARY = 'expect(received).toBe(expected) // Object.is equality';
@@ -32,7 +32,7 @@ test('a passed or skipped attempt vetoes nothing', () => {
 });
 
 test('the reason is one redacted line without control characters', () => {
-  const r = attemptVeto(attempt(['browserType.launch: token=\u001b[31mabc\u0007\nsecond line']) as never, (t) => t.replace('abc', '***'));
+  const r = attemptVeto(attempt(['browserType.launch: token=\u001b[31mabc\u0007\nsecond line']) as never, (t) => t.replace('abc', '***'))?.text;
   assert.equal(r, 'infrastructure failure: browserType.launch: token=***');
 });
 
@@ -59,7 +59,7 @@ async function run(specs: Array<{ title: string; attempts: Attempt[]; outcome: s
       for (const a of s.attempts) reporter.onTestEnd(t as never, { startTime: new Date(), duration: 1, attachments: [], error: a.errors[0], ...a } as never);
     }
     const end = await reporter.onEnd({ status: 'failed', startTime: new Date(), duration: 1 } as never);
-    return { status: end?.status, said: said.join('\n'), history: readFileSync(join(dir, '.playnium', 'history.jsonl'), 'utf8') };
+    return { status: end?.status, said: said.join('\n'), history: readFileSync(join(dir, '.playnium', 'history.jsonl'), 'utf8'), summary: JSON.parse(readFileSync(join(dir, 'playnium-report', 'summary.json'), 'utf8')) as Record<string, unknown> };
   } finally {
     console.error = original;
     rmSync(dir, { recursive: true, force: true });
@@ -154,4 +154,32 @@ test('reporter: a shared-hook failure on any attempt keeps the run red; same-tit
   // The hook fails on a test that is not why the run failed: a retry-to-pass, without failOnFlakyTests.
   const flaky = await run([{ title: 'f', outcome: 'flaky', attempts: [hook, passed] }, { title: 't', outcome: 'unexpected', attempts: [failing(ORDINARY)] }]);
   assert.equal(flaky.status, 'passed');
+});
+
+test('reporter: summary.json keeps every 0.1.0 key and gains decision; history lines have no decision (M4-S13)', async () => {
+  const r = await run([{ title: 't', outcome: 'unexpected', attempts: [failing(ORDINARY)] }]);
+  const { decision, ...old } = r.summary;
+  assert.deepEqual(decision, { inputStatus: 'failed', effectiveStatus: 'passed', reasons: ['quarantine_applied'] });
+  assert.match(String(old.run), /^\d{4}-\d\d-\d\dT/);
+  assert.deepEqual(old, {
+    run: old.run, totals: { passed: 0, failed: 0, flaky: 0, skipped: 0, quarantined: 1 }, flakyInHistory: 0, infra: 0, clusters: [], unawaited: [],
+    quarantine: { active: 1, failed: ['p::a.spec.ts::t'], readyToRelease: [], suggested: [], unknown: [] },
+  });
+  const line = JSON.parse(r.history);
+  assert.deepEqual(Object.keys(line).filter((k) => k !== 'ci' && k !== 'git').sort(), ['durationMs', 'runId', 'schema', 'startedAt', 'tests', 'totals']);
+  assert.deepEqual(Object.keys(line.tests[0]).sort(), ['attempts', 'durationMs', 'errorHead', 'errorSignature', 'file', 'id', 'outcome', 'project', 'title']);
+});
+
+test('reporter: a failed shared hook is a reason for a test that is not quarantined too (M4-S13)', async () => {
+  const hook = withSteps({ after: [step('hook', 'afterAll hook', 'boom')] });
+  const r = await run([{ title: 't', outcome: 'unexpected', attempts: [hook] }], { ids: [] });
+  assert.deepEqual(r.summary.decision, { inputStatus: 'failed', effectiveStatus: 'failed', reasons: ['unexpected_failure', 'hook_failure'] });
+  assert.deepEqual((r.summary.clusters as object[]).map((c) => Object.keys(c)), [['head', 'count']]);
+});
+
+test('reporter: an excused flaky test is counted the same on stderr and in the decision (M4-S13)', async () => {
+  const r = await run([{ title: 't', outcome: 'flaky', attempts: [failing(ORDINARY), passed] }], { failOnFlakyTests: true });
+  assert.equal(r.status, 'passed');
+  assert.match(r.said, /every failure is a quarantined test \(1\): the run passes/);
+  assert.deepEqual((r.summary.decision as { reasons: string[] }).reasons, ['quarantine_applied']);
 });
