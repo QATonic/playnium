@@ -4,7 +4,8 @@
 import { test, expect, pendingRequests, appIdle, installPlaynium, totp, idleDiagnostics } from '@playnium/fixtures';
 import { test as plainTest, errors, type APIRequestContext, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { nestedRun } from './nestedRun';
@@ -1132,6 +1133,68 @@ test.describe('b', () => { test.afterEach(() => { throw new Error('cart busy'); 
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  // M4-S13: one decision, the same in summary.json, the HTML report and the job summary.
+  const outputs = async (testInfo: Parameters<typeof nestedRun>[0], baseURL: string | undefined, spec: string, playniumReport: Record<string, unknown>, files: Record<string, string> = {}) => {
+    const jobDir = mkdtempSync(join(tmpdir(), 'playnium-job-'));
+    try {
+      const { code, output, dir } = await nestedRun(testInfo, baseURL, spec, { GITHUB_STEP_SUMMARY: join(jobDir, 'job.md') }, { playniumReport, files });
+      try {
+        return {
+          code, output,
+          decision: JSON.parse(readFileSync(join(dir, 'playnium-report', 'summary.json'), 'utf8')).decision as unknown,
+          html: readFileSync(join(dir, 'playnium-report', 'index.html'), 'utf8'),
+          job: readFileSync(join(jobDir, 'job.md'), 'utf8'),
+        };
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    } finally {
+      rmSync(jobDir, { recursive: true, force: true });
+    }
+  };
+  const DROPPED_POLL = `
+import { test, expect } from '@playwright/test';
+test('drops a poll', async () => { void expect.poll(() => 1, { timeout: 60_000 }).toBe(2); });
+`;
+
+  test('a run that only an unawaited assertion fails says so in every output (M4-S13)', async ({ baseURL }, testInfo) => {
+    test.setTimeout(300_000);
+    const [alone, excused] = await Promise.all([
+      outputs(testInfo, baseURL, DROPPED_POLL, { unawaited: 'error' }),
+      outputs(testInfo, baseURL, DROPPED_POLL + `test('known flaky: rounding', () => { expect(0.1 + 0.2).toBe(0.3); });
+`, { unawaited: 'error' }, QUARANTINE_FILE),
+    ]);
+    for (const [run, inputStatus] of [[alone, 'passed'], [excused, 'failed']] as const) {
+      expect(run.code, run.output).toBe(1);
+      expect(run.decision).toEqual({ inputStatus, effectiveStatus: 'failed', reasons: ['unawaited_assertion'] });
+      for (const text of [run.html, run.job]) {
+        expect(text).toMatch(/Run failed[^\n]*1 assertion nobody awaited/);
+        expect(text).not.toContain('No failures.');
+        expect(text).not.toMatch(/Run passed|excused/);
+      }
+      expect(run.output).not.toContain('the run passes');
+    }
+  });
+
+  test('infrastructure failures and quarantined failures are never "No failures." (M4-S13)', async ({ baseURL }, testInfo) => {
+    test.setTimeout(300_000);
+    const [infra, quarantined] = await Promise.all([
+      outputs(testInfo, baseURL, `
+import { test } from '@playwright/test';
+test.use({ launchOptions: { executablePath: '/no-such-browser/chrome' } });
+test('opens the shop', async ({ page }) => { await page.goto('about:blank'); });
+`, {}),
+      outputs(testInfo, baseURL, QUARANTINE_SPEC, {}, QUARANTINE_FILE),
+    ]);
+    expect(infra.code, infra.output).toBe(1);
+    expect(infra.decision).toEqual({ inputStatus: 'failed', effectiveStatus: 'failed', reasons: ['infrastructure_failure'] });
+    expect(quarantined.code, quarantined.output).toBe(0);
+    expect(quarantined.decision).toEqual({ inputStatus: 'failed', effectiveStatus: 'passed', reasons: ['quarantine_applied'] });
+    for (const text of [infra.html, infra.job]) expect(text).toMatch(/Run failed[^\n]*1 infrastructure failure/);
+    for (const text of [quarantined.html, quarantined.job]) expect(text).toMatch(/Run passed[^\n]*every failure is a quarantined test/);
+    for (const text of [infra.html, infra.job, quarantined.html, quarantined.job]) expect(text).not.toContain('No failures.');
   });
 
   test('quarantine: { gate: false } keeps Playwright\'s exit code and still splits the totals', async ({ baseURL }, testInfo) => {
