@@ -76,7 +76,7 @@ Priority = milestone, then this order. Blocked stories are skipped.
 22c. X-S11 signature timing guard: same wall-clock limit (found in X-S10 review)
 23. M4-S02, M4-S07, X-S03
 
-**M-D′ Fixes from the review of 0.1.0** (M4-S11 to M4-S16 ship in `0.2.0`, M1-S18 to M1-S20 after it; findings in [Review 2026-12-28](#review-2026-12-28))
+**M-D′ Fixes from the review of 0.1.0** (24 to 29 shipped in `0.2.0`; findings in [Review 2026-12-28](#review-2026-12-28))
 
 24. M4-S11 quarantine never excuses an infrastructure failure — P0, false green (CI behavior decision)
 25. M4-S12 quarantine never excuses a failed shared hook — P0, false green (blocked by M4-S11)
@@ -84,6 +84,7 @@ Priority = milestone, then this order. Blocked stories are skipped.
 27. M4-S14 no pass rate for an empty run (API decision; blocked by M4-S13)
 28. M4-S15 the current run is the one that just ran
 29. M4-S16 cluster identity in `summary.json` (API decision; blocked by M4-S15)
+29b. M4-S17 one test id on Windows, macOS and Linux (found checking 0.2.0; id format decision)
 30. M1-S18 lint: missing await on actions, and the README claim (API decision)
 31. M1-S19 safeClick says where the handler was found (API decision)
 32. M1-S20 gotoReady can refuse to fall back (API decision)

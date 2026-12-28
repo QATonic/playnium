@@ -12,6 +12,7 @@ import { parseArgs } from 'node:util';
 import { flakeScores } from './analyze.js';
 import { HistoryStore } from './store.js';
 import { isTestId, parseQuarantine, printable, quarantineReport, RELEASE_AFTER_RUNS, serializeQuarantine, shellArg, SUGGEST_MIN_RUNS, SUGGEST_MIN_SCORE, type QuarantineEntry } from './quarantine.js';
+import { portableId } from './testId.js';
 
 const USAGE = `Usage:
   playnium quarantine add <test id> --reason <text> [--owner <name>] [--force]
@@ -47,7 +48,9 @@ function main(argv: string[]): number {
   }
   const { values, positionals } = parsed;
   if (values.help) { console.log(USAGE); return 0; }
-  const [group, command, id, ...rest] = positionals;
+  const [group, command, typed, ...rest] = positionals;
+  // An id copied from an older report on Windows has backslashes in its file part (M4-S17).
+  const id = typed === undefined ? undefined : portableId(typed);
   if (group !== 'quarantine') throw new UsageError(group ? `unknown command "${group}"` : 'no command');
   const dir = resolve(values.dir ?? '.');
   const file = resolve(dir, values.file ?? join('.playnium', 'quarantine.json'));

@@ -4,7 +4,10 @@ export type Status = 'passed' | 'failed' | 'timedOut' | 'skipped' | 'interrupted
 export type Outcome = 'expected' | 'unexpected' | 'flaky' | 'skipped';
 
 export interface TestRecord {
-  /** Stable id: project + file + title path. The same for every `--repeat-each` repetition. */
+  /**
+   * Stable id: project + file + title path. The same for every `--repeat-each` repetition, and
+   * on every OS: the file part is `/`-separated (M4-S17).
+   */
   id: string;
   /**
    * Which `--repeat-each` repetition this record is (0-based), set only when the project
@@ -13,6 +16,7 @@ export interface TestRecord {
    */
   repeatEachIndex?: number;
   title: string;
+  /** Relative to the Playwright config's folder, `/`-separated on every OS. */
   file: string;
   project: string;
   outcome: Outcome;

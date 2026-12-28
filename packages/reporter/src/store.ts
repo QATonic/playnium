@@ -1,6 +1,7 @@
 import { appendFileSync, closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { lineStartsFromEnd, linesFromEnd, readFully } from './tail.js';
+import { portableRun } from './testId.js';
 import type { RunRecord } from './types.js';
 
 /** Caps on the history file (M4-S07). 0 means no cap. */
@@ -42,7 +43,7 @@ export function findRun(file: string, runId: string): RunRecord | undefined {
     if (!line.includes(needle)) continue;
     try {
       const run = JSON.parse(line) as RunRecord | null;
-      if (run?.runId === runId) return run;
+      if (run?.runId === runId) return portableRun(run);
     } catch { /* a torn line is not a run */ }
   }
   return undefined;
@@ -92,7 +93,8 @@ export class HistoryStore {
   /**
    * Read the last `limit` runs this version understands, oldest → newest (`limit` 0 or less:
    * all of them). Skips a corrupt line (a torn write) and, counting them in `skippedNewer`,
-   * lines with a newer schema.
+   * lines with a newer schema. Ids and files an older reporter wrote on Windows come back
+   * with `/` (M4-S17); the file is not changed.
    */
   read(limit = 30): RunRecord[] {
     const max = limit > 0 ? limit : Infinity;
@@ -106,7 +108,7 @@ export class HistoryStore {
       try { run = JSON.parse(line.toString('utf8')) as RunRecord | null; } catch { continue; }
       if (!run || typeof run !== 'object') continue; // valid JSON, but not a run
       if ((run.schema ?? 0) > HISTORY_SCHEMA) { this.skippedNewer++; continue; }
-      out.push(run);
+      out.push(portableRun(run));
     }
     return out.reverse();
   }
