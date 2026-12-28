@@ -3,7 +3,7 @@ id: M4-S14
 title: A run that executed no tests has no pass rate
 module: 4
 epic: report
-status: in-progress
+status: review
 size: S
 agent: reporter-dev
 blocked-by: [M4-S13]
@@ -36,13 +36,13 @@ were broken.
 
 ## Acceptance criteria
 
-- [ ] Eval (nested run whose `webServer` exits with code 7): exit 1; HTML and job summary say the run failed before any test ran and show the error; the rate is n/a. Red on 0.1.0: 100% and "No failures."
-- [ ] A run where every test is skipped exits 0 with n/a; a run where every test fails shows 0%; one where every test passes shows 100% (unit tests)
-- [ ] No matching tests, `--pass-with-no-tests` and a failing global setup each keep Playwright's exit code and show the right text
-- [ ] The first error is redacted (a token in it does not reach either output)
-- [ ] Empty runs already in a history file render as gaps
-- [ ] README's `webServer` limit is updated
-- [ ] `pnpm gate` green; `pnpm eval:stress` green
+- [x] Eval (nested run whose `webServer` exits with code 7): exit 1; HTML and job summary say the run failed before any test ran and show the error; the rate is n/a. Red on 0.1.0: 100% and "No failures."
+- [x] A run where every test is skipped exits 0 with n/a; a run where every test fails shows 0%; one where every test passes shows 100% (unit tests)
+- [x] No matching tests, `--pass-with-no-tests` and a failing global setup each keep Playwright's exit code and show the right text
+- [x] The first error is redacted (a token in it does not reach either output)
+- [x] Empty runs already in a history file render as gaps
+- [x] README's `webServer` limit is updated
+- [x] `pnpm gate` green; `pnpm eval:stress` green
 
 ## Out of scope
 
@@ -57,5 +57,8 @@ were broken.
 - **Cold review (2026-12-28):** no blockers. The new line could push the job summary past 2 KB with
   emoji or CJK text, so texts are now shortened once the rows are down to one. The gap's tooltip
   is "no test result", true for a timed-out run as well.
+- **Gate (2026-12-28, Windows, steps one by one):** 174 + 258 + 6 unit tests; eval 105 expected,
+  0 unexpected; stress 315 expected, 0 unexpected; frameworks 16 and 48. The all-skipped run was
+  also checked for real, on Playwright 1.50 and 1.66, in the cold review.
 - `summary.json` has no field for the run-level error; that would be another public change.
   `reasons` already contains `global_error` (M4-S13).
