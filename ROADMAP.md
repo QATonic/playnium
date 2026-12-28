@@ -36,7 +36,7 @@ are names from their PRDs.
 | every test launches a browser, API-only ones too | lazy instrumentation | ✅ |
 | auth tax: per-test login, rate limits, storageState expiry | auth-provider fixture: API login, session in memory only, re-auth on expiry, TOTP for 2FA, multi-role pool with `authAs` ✅ | 🔨 |
 | hydration detection beyond React/Vue | Angular fingerprint (M1-S09); SvelteKit exposes no hydrated signal: `readySignal` | ✅ |
-| missing `await` footgun | ESLint preset (M1-S06) + unawaited assertions in the reporter (M1-S07) | ✅ |
+| missing `await` footgun | ESLint preset (M1-S06) + unawaited assertions in the reporter (M1-S07) | ⚠️ the preset misses page and locator actions (M1-S18) |
 
 ## Module 4 — Reporting & governance (`@playnium/reporter`) 🔨
 
@@ -47,7 +47,7 @@ are names from their PRDs.
 | traces and Playnium attachments are hard to find | attachment index: links per failed test, Playnium markdown inline | ✅ |
 | results are not visible in the CI run page | GitHub Actions job summary | ✅ |
 | sharded runs fragment reports | cross-shard history merge (Playwright's `merge-reports` + `PLAYNIUM_RUN_ID`) | ✅ M4-S01 |
-| known-flaky tests block the gate | quarantine | ✅ M4-S02 |
+| known-flaky tests block the gate | quarantine | ⚠️ M4-S02; can pass a run whose browser or shared cleanup failed (M4-S11, M4-S12) |
 | history grows without bound | pruning and size cap | ✅ M4-S07 |
 | performance budgets checked by hand | benchmark harness that enforces `docs/performance.md` | ✅ X-S03 |
 | test explosion from agents | execution-trace redundancy detector, CI budget | ⬜ |

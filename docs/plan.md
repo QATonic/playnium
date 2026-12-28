@@ -22,7 +22,7 @@ Dates below are re-baselined. The old ones stay in git history. Slips move dates
 | **M-A′ Trustworthy core** | 2026-12-09 | eval 0 unexpected at `--repeat-each=10 --workers=8`; both P0s fixed; 0.1.x on npm with provenance | X-S04, M1-S11, M1-S12, M1-S15, M1-S16, X-S07 |
 | **M-B′ First partner install** | 2026-12-18 | 1 partner has a baseline report **with CI history persisted across runs** | M1-S13, M1-S14, X-S05, M4-S08, M4-S09, M4-S03, M4-S10, M4-S04, M4-S05 |
 | **M-C′ Auth complete, first signal** | 2027-01-15 | partner 10-worst-tests flake ↓ ≥50% (same-commit flips, M4-S08 formula) | M1-S02, M1-S03, M1-S04, M1-S08, M4-S01 |
-| **M-D′ Module 1+4 done** | 2027-02-05 | 3 partners installed; `0.2.0` | X-S06, M1-S09, M1-S06, M1-S07, M4-S02, M4-S07, X-S03 |
+| **M-D′ Module 1+4 done** | 2027-02-05 | 3 partners installed; `0.2.0` | X-S06, M1-S09, M1-S06, M1-S07, M4-S02, M4-S07, X-S03, and the 0.1.0 review fixes (M4-S11 to M4-S16, M1-S18 to M1-S20) |
 | **M-E MCP proxy alpha** | 2027-03-05, and not before M-C′'s gate is met | E8.1–E8.3 with reachability eval ≥95% | Module 8 stories (to be written at M-D′) |
 | **M-F Agent guardrails alpha** | 2027-04-05 | heal-diff classifier ≥95% recall on labeled set | Module 9 stories (to be written at M-E) |
 
@@ -76,6 +76,18 @@ Priority = milestone, then this order. Blocked stories are skipped.
 22c. X-S11 signature timing guard: same wall-clock limit (found in X-S10 review)
 23. M4-S02, M4-S07, X-S03
 
+**M-D′ Fixes from the review of 0.1.0** (for `0.2.0`; findings in [Review 2026-12-28](#review-2026-12-28))
+
+24. M4-S11 quarantine never excuses an infrastructure failure — P0, false green (CI behavior decision)
+25. M4-S12 quarantine never excuses a failed shared hook — P0, false green (blocked by M4-S11)
+26. M4-S13 one run decision in every output (API decision; blocked by M4-S11, M4-S12)
+27. M4-S14 no pass rate for an empty run (API decision; blocked by M4-S13)
+28. M4-S15 the current run is the one that just ran
+29. M4-S16 cluster identity in `summary.json` (API decision; blocked by M4-S15)
+30. M1-S18 lint: missing await on actions, and the README claim (API decision)
+31. M1-S19 safeClick says where the handler was found (API decision)
+32. M1-S20 gotoReady can refuse to fall back (API decision)
+
 ### Done
 
 X-S01, X-S02, M4-S06, M1-S10, M1-S01, M1-S05
@@ -108,6 +120,25 @@ as evals inside each story.
 
 Housekeeping for a human (not stories): delete merged `story/*` branches locally and on the
 remote; `git worktree prune` (a stale worktree points at `E:/playnium`).
+
+## Review 2026-12-28
+
+An external review of the published 0.1.0 packages (Linux, Playwright 1.66). "Reproduced" means
+rerun here with the npm packages on Windows, Playwright 1.63.
+
+| ticket | sev | finding | checked here | story |
+|---|---|---|---|---|
+| R01 | P0 | A quarantined test excuses a browser that never launched: exit 0 | reproduced | M4-S11 |
+| R02 | P0 | A quarantined last test excuses a failed `afterAll`: exit 0 | reproduced; was a documented limit | M4-S12 |
+| R05 | P1 | A run failed by `unawaited: 'error'` says "No failures." | confirmed in code, not rerun | M4-S13 |
+| R03 | P1 | A web server that never starts shows a 100% pass rate | reproduced; was a documented limit | M4-S14 |
+| R04 | P1 | Replaying run A after B shows B's cluster | reproduced | M4-S15 |
+| R06 | P2 | Clusters in `summary.json` cannot be told apart | confirmed in code; was a documented limit | M4-S16 |
+| L01 | P2 | The preset misses unawaited actions, and its README says otherwise | reproduced | M1-S18 |
+| F01 | P1 | A `document` listener makes a lost click read as `handled` | not rerun; documented limit | M1-S19 |
+| F02 | P1 | `gotoReady` falls back before a late hydration | not rerun; documented limit | M1-S20 |
+
+Until M4-S11 and M4-S12 ship, suites that gate CI should set `quarantine: { gate: false }`.
 
 ## Agent ownership
 
