@@ -54,5 +54,8 @@ were broken.
 - The text is "Run failed and no test ran", not "before any test ran": a failing global teardown
   after a run of skipped tests comes later. An interrupted or timed-out run does not say it,
   because a test in flight when it stopped may have no record.
+- **Cold review (2026-12-28):** no blockers. The new line could push the job summary past 2 KB with
+  emoji or CJK text, so texts are now shortened once the rows are down to one. The gap's tooltip
+  is "no test result", true for a timed-out run as well.
 - `summary.json` has no field for the run-level error; that would be another public change.
   `reasons` already contains `global_error` (M4-S13).

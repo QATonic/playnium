@@ -57,12 +57,13 @@ test('the report counts run-level errors and shows the first, redacted and escap
   for (const absent of [FAKE_JWT, 'second line', 'Error: later']) assert.ok(!html.includes(absent), absent);
   // `throw 'text'` reaches a reporter as a value, without a message; neither is possible too.
   assert.match(await report([{ value: 'plain text' }]), /1 error\. The first: <code>plain text<\/code>/);
+  assert.match(await report([{ message: 5 }]), /1 error\. The first: <code>5</);
   assert.match(await report([{}]), /<p>1 error\.<\/p>/);
 });
 
 test('empty runs already in the history are gaps in the chart', async () => {
   const html = await report([], [run({ passed: 1 }, 1), run({}, 2), run({ failed: 1 }, 3)]);
   assert.match(html, /<div class="meta">100% · n\/a · 0% · n\/a<\/div>/);
-  assert.equal((html.match(/<i class="gap" title="no test ran"><\/i>/g) ?? []).length, 2);
+  assert.equal((html.match(/<i class="gap" title="no test result"><\/i>/g) ?? []).length, 2);
   assert.doesNotMatch(html, /null/);
 });

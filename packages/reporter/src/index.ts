@@ -209,8 +209,9 @@ export default class PlayniumReporter implements Reporter {
   }
 
   onError(error: TestError) {
-    // A thrown value that is not an Error has `value` and no `message`.
-    if (this.globalErrors++ === 0) this.firstGlobalError = errorHead(this.redact(firstLine(error.message ?? error.value ?? '')));
+    // A thrown value that is not an Error has `value` and no `message`; `String` because a
+    // reporter must not throw on whatever a runner hands it.
+    if (this.globalErrors++ === 0) this.firstGlobalError = errorHead(this.redact(firstLine(String(error.message ?? error.value ?? ''))));
   }
 
   onStepBegin(_test: TestCase, result: TestResult, step: TestStep) {

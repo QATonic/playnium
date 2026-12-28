@@ -62,7 +62,7 @@ export function renderHtml(args: {
   runs: RunRecord[];
   scores: FlakeScore[];
   clusters: FailureCluster[];
-  /** Oldest first; null for a run in which no test ran. */
+  /** Oldest first; null for a run with no test result. */
   passRates: Array<number | null>;
   /** Errors outside any test (M4-S14). */
   runErrors?: RunErrors;
@@ -122,7 +122,7 @@ ${t.quarantined === undefined && !args.quarantine?.entries.length ? '' : `  <div
 `}</div>
 
 <h2>Pass rate, last ${passRates.length} runs</h2>
-<div class="bar" title="${passRates.map((p) => p ?? 'n/a').join(', ')}">${passRates.map((p) => p === null ? '<i class="gap" title="no test ran"></i>' : `<i style="height:${Math.max(4, p)}%" class="${p < 90 ? 'low' : ''}"></i>`).join('')}</div>
+<div class="bar" title="${passRates.map((p) => p ?? 'n/a').join(', ')}">${passRates.map((p) => p === null ? '<i class="gap" title="no test result"></i>' : `<i style="height:${Math.max(4, p)}%" class="${p < 90 ? 'low' : ''}"></i>`).join('')}</div>
 <div class="meta">${passRates.map((p) => p === null ? 'n/a' : p + '%').join(' · ')}</div>
 
 ${args.runErrors?.count ? `<h2>Errors outside any test</h2>

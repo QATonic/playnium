@@ -107,7 +107,7 @@ export function summary(runs: RunRecord[]) {
   const latest = runs[runs.length - 1];
   const scores = flakeScores(runs);
   const flakyNow = scores.filter((s) => s.score > 0).length;
-  // null: no test ran (M4-S14). 100 would raise the trend on exactly the runs that were broken.
+  // null: no test has a result, only skips or nothing at all (M4-S14). 100 would raise the trend on exactly the runs that were broken.
   const passRates = runs.slice(-20).map((r): number | null => {
     // Quarantined failures are still failures of the suite (M4-S02): only the gate excuses them.
     const total = r.totals.passed + r.totals.failed + (r.totals.quarantined ?? 0) + r.totals.flaky;
