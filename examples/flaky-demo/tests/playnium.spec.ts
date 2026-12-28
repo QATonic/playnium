@@ -1219,17 +1219,16 @@ test('opens the shop', async ({ page }) => { await page.goto('about:blank'); });
       outputs(testInfo, baseURL, QUARANTINE_SPEC, {}, {}, { args: ['-g', 'nothing has this title', '--pass-with-no-tests'] }),
       outputs(testInfo, baseURL, QUARANTINE_SPEC, {}, { 'setup.ts': `export default () => { throw new Error('seed failed: Bearer ${token}'); };` }, { config: "globalSetup: './setup.ts'," }),
     ]);
-    for (const [run, code, text, error] of [
-      [none, 1, 'Run failed and no test ran: 1 error outside any test', /No tests found/],
-      [allowed, 0, 'Run passed and no test ran', null],
-      [setup, 1, 'Run failed and no test ran: 1 error outside any test', /seed failed/],
+    for (const [run, code, text, shown, absent] of [
+      [none, 1, 'Run failed and no test ran: 1 error outside any test', 'No tests found', token],
+      [allowed, 0, 'Run passed and no test ran', 'No failures.', 'outside any test'],
+      [setup, 1, 'Run failed and no test ran: 1 error outside any test', 'seed failed', token],
     ] as const) {
       expect(run.code, run.output).toBe(code);
       for (const out of [run.html, run.job]) {
         expect(out).toContain(text);
-        if (error) expect(out).toMatch(error);
-        else expect(out).not.toContain('outside any test');
-        expect(out).not.toContain(token);
+        expect(out).toContain(shown);
+        expect(out).not.toContain(absent);
       }
       expect(run.html).toContain('<div class="meta">n/a</div>');
     }
