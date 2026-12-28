@@ -42,7 +42,7 @@ Every fixture ships with a reproducible red-to-green eval in [`examples/flaky-de
 plain Playwright fails, Playnium passes, and CI enforces it. Real React, Vue and Angular
 pages are in [`examples/frameworks`](examples/frameworks).
 
-**Status:** 0.1.0 is the first release. Read each package's README for its
+**Status:** early; the current release is 0.2.0. Read each package's README for its
 limits, the [changelog](CHANGELOG.md) and [`docs/plan.md`](docs/plan.md).
 
 ## Why

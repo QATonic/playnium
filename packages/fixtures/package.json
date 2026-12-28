@@ -1,6 +1,6 @@
 {
   "name": "@playnium/fixtures",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Readiness fixtures for Playwright: appIdle, hydration-aware goto, dead-click guard, strict-mode explainer. Improves Playwright; never replaces it.",
   "license": "Apache-2.0",
   "repository": {
