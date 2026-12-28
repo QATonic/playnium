@@ -33,8 +33,7 @@ attachment paths. The id and `file` were missed.
 
 ## Scope
 
-- New records write `id` and `file` with `/`. Only the platform separator is replaced
-  (`split(sep).join('/')`), so a Linux file name that contains a backslash keeps it.
+- New records write `id` and `file` with `/` (see Notes for why every backslash is replaced).
 - Old Windows ids, in history lines and in `quarantine.json`, as decided below.
 - Only the file part of an id is ever changed. A backslash in a title or a project name stays.
 - Every place that compares ids gets the same form: flake scores, quarantine, the CLI's typo
@@ -75,4 +74,13 @@ attachment paths. The id and `file` were missed.
 - Until this ships there is no single form that works on both systems. Use the form of the
   system that gates (Linux CI: `/`), added with `--force` from Windows; the test then stays
   unquarantined in local Windows runs.
+- **Every backslash in the file part is replaced, not only the platform's separator** (the first
+  draft of the scope). A stored id does not say which system wrote it, so a Linux file with a
+  backslash in its name would be written one way and read back another: it would lose its
+  history and could not be quarantined. Replacing always keeps both. The cost is smaller than
+  the one option A names: only two files called `a\b.ts` and `a/b.ts` would share an id.
+- History lines: the record's own `project` and `file` say what the file part is. Entries and CLI
+  arguments have only the id: with exactly three parts the second is the file; when a name
+  contains `::`, it is the first part after the project that ends like a script file. If none
+  does, the id is left alone, and the entry is reported as not in recent history.
 - CI runs on Linux only, so the unit tests must exercise the Windows separator by themselves.

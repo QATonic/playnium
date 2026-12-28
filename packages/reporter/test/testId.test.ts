@@ -78,6 +78,8 @@ test('portableId: only the file part changes; a backslash in a title or a projec
     ['p::tests/a.spec.ts::path C:\\dir\\b.spec.ts::x\\y.ts', 'p::tests/a.spec.ts::path C:\\dir\\b.spec.ts::x\\y.ts'],
     ['win\\p::tests\\a.spec.ts::t', 'win\\p::tests/a.spec.ts::t'],
     ['a::b\\c::tests\\a.spec.ts::t', 'a::b\\c::tests/a.spec.ts::t'],
+    ['p::tests\\a.feature::t', 'p::tests/a.feature::t'],
+    ['a::b\\c::tests\\a.feature::t', 'a::b\\c::tests\\a.feature::t'], // cannot tell which part is the file
     ['not an id\\x.ts', 'not an id\\x.ts'],
   ] as const) assert.equal(portableId(id), want, id);
 });
@@ -144,6 +146,7 @@ test('quarantine: a malformed entry still rejects the file when the other form o
   const { entries, error } = parseQuarantine(JSON.stringify({ [NEW]: entry(), [OLD]: { reason: 'no since' } }));
   assert.equal(entries.size, 0);
   assert.match(error ?? '', /since/);
+  assert.ok(error!.includes(JSON.stringify(OLD)), 'names the key as the file has it');
 });
 
 test('a replay of a run stored with old Windows ids has the same results', async () => {

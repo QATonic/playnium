@@ -15,6 +15,7 @@ import { UnawaitedSteps } from './unawaited.js';
 import { attemptVeto, type Veto } from './veto.js';
 import { parseQuarantine, printable, quarantineReport, RELEASE_AFTER_RUNS, shouldPass, type QuarantineEntry } from './quarantine.js';
 import { decide, decisionText } from './decision.js';
+import { portablePath } from './testId.js';
 import type { AttachmentRef, RunRecord, Status, TestRecord } from './types.js';
 
 export type { RunRecord, TestRecord, AttachmentRef, FlakeScore, FailureCluster } from './types.js';
@@ -216,7 +217,7 @@ export default class PlayniumReporter implements Reporter {
   }
 
   onTestEnd(test: TestCase, result: TestResult) {
-    const file = relative(this.rootDir, test.location.file);
+    const file = portablePath(relative(this.rootDir, test.location.file));
     const projectConfig = test.parent.project();
     const project = projectConfig?.name ?? '';
     const id = `${project}::${file}::${test.titlePath().slice(3).join(' › ')}`;
@@ -370,7 +371,7 @@ export default class PlayniumReporter implements Reporter {
     const { passRates } = summary(runs);
     const infra = infraFailures(run);
 
-    const unawaited = tests.flatMap((t) => (t.unawaited ?? []).map((u) => ({ test: t.title, file: t.file.split(sep).join('/'), project: t.project, ...(t.repeatEachIndex === undefined ? {} : { repeatEachIndex: t.repeatEachIndex }), ...u })));
+    const unawaited = tests.flatMap((t) => (t.unawaited ?? []).map((u) => ({ test: t.title, file: t.file, project: t.project, ...(t.repeatEachIndex === undefined ? {} : { repeatEachIndex: t.repeatEachIndex }), ...u })));
     // Before anything is written: every output shows this decision (M4-S13).
     const didNotRun = result.status !== 'passed' ? (this.suite?.allTests?.() ?? []).filter(notRun).length : 0;
     const gateArgs = { status: result.status, gate: this.quarantineGate, quarantined: this.quarantined, tests, failOnFlakyTests: this.failOnFlakyTests, globalErrors: this.globalErrors, didNotRun, vetoed: this.vetoed };

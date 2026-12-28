@@ -102,7 +102,8 @@ returns an assertion's promise and a caller that drops it.
 A known-flaky test turns every run red until someone fixes it, so it gets a `.skip` that
 nobody removes. Quarantine is the reviewable version (M4-S02): `.playnium/quarantine.json`,
 next to your Playwright config, lists tests by the id the report shows
-(`project::file::title › path`). A quarantined test **still runs** and still goes into
+(`project::file::title › path`, the file relative to the config's folder, with `/` on every
+OS, so one file serves Windows and Linux). A quarantined test **still runs** and still goes into
 history; a failure of one counts in `totals.quarantined`, not `totals.failed`, is not
 clustered, and by default does not fail the run.
 
@@ -120,7 +121,9 @@ clustered, and by default does not fail the run.
    release** in the report and in `list`. Fix the cause, then `pnpm exec playnium quarantine remove "<id>"`.
 
 The report shows each entry's since-date, reason, owner, its last 10 runs and this run's
-outcome, and ids no recent run has (a renamed or deleted test). A quarantined test that failed
+outcome, and ids no recent run has (a renamed or deleted test). An id that 0.2.0 or older wrote on
+Windows (`tests\a.spec.ts`) still counts, and the next `add` or `remove` saves it with `/`. If
+the file has both forms of one test, the entry with `/` is used. A quarantined test that failed
 stays in the failed-tests list, tagged `quarantined`, with its attachments and trace.
 
 **Commit the file.** `.playnium/` is usually gitignored for the history. A `!` exception has
@@ -429,6 +432,11 @@ The `~` ends the branch name (git does not allow `~` in one), so `feat~` never m
 
 The GitLab and CircleCI recipes follow those services' documentation; this repository runs
 only the GitHub one.
+
+A test has one id on Windows, macOS and Linux, so they can share a history. Lines that 0.2.0 or
+older wrote on Windows, with `\` in the file part, are read as the same tests; the lines
+themselves are not changed. An older reporter does not do this: to it, on Windows, new lines are
+other tests.
 
 Each history line carries `schema` (the line format, 1 today). A reporter reads its own
 schema and the older one. It skips lines written by a newer `@playnium/reporter`, and says

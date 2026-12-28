@@ -1,4 +1,5 @@
 import type { FullResult } from '@playwright/test/reporter';
+import { portableId } from './testId.js';
 import type { FlakeScore, Outcome, RunRecord, TestRecord } from './types.js';
 
 /**
@@ -49,6 +50,8 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 /**
  * Parses the file. Anything malformed rejects the whole file (`entries` empty, `error` says
  * why): a half-read quarantine could hide a real failure, so a broken file gates as if absent.
+ * An id an older reporter wrote on Windows is read in today's form (M4-S17); when the file has
+ * both forms of one test, the entry already in today's form wins.
  */
 export function parseQuarantine(text: string): { entries: Map<string, QuarantineEntry>; error?: string } {
   const fail = (error: string) => ({ entries: new Map<string, QuarantineEntry>(), error });
@@ -56,13 +59,15 @@ export function parseQuarantine(text: string): { entries: Map<string, Quarantine
   try { data = JSON.parse(text); } catch (e) { return fail(`not valid JSON (${(e as Error).message})`); }
   if (typeof data !== 'object' || data === null || Array.isArray(data)) return fail('must be an object of test id → { since, reason, owner? }');
   const entries = new Map<string, QuarantineEntry>();
-  for (const [id, raw] of Object.entries(data)) {
-    if (!isTestId(id)) return fail(`${JSON.stringify(id)} is not a test id (project::file::title)`);
-    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return fail(`${JSON.stringify(id)}: the entry must be an object`);
+  for (const [written, raw] of Object.entries(data)) {
+    const id = portableId(written);
+    if (!isTestId(id)) return fail(`${JSON.stringify(written)} is not a test id (project::file::title)`);
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return fail(`${JSON.stringify(written)}: the entry must be an object`);
     const { since, reason, owner } = raw as Record<string, unknown>;
-    if (typeof since !== 'string' || !ISO.test(since) || Number.isNaN(Date.parse(since))) return fail(`${JSON.stringify(id)}: "since" must be an ISO 8601 time`);
-    if (typeof reason !== 'string' || !reason.trim()) return fail(`${JSON.stringify(id)}: "reason" must be a non-empty string`);
-    if (owner !== undefined && typeof owner !== 'string') return fail(`${JSON.stringify(id)}: "owner" must be a string`);
+    if (typeof since !== 'string' || !ISO.test(since) || Number.isNaN(Date.parse(since))) return fail(`${JSON.stringify(written)}: "since" must be an ISO 8601 time`);
+    if (typeof reason !== 'string' || !reason.trim()) return fail(`${JSON.stringify(written)}: "reason" must be a non-empty string`);
+    if (owner !== undefined && typeof owner !== 'string') return fail(`${JSON.stringify(written)}: "owner" must be a string`);
+    if (id !== written && Object.hasOwn(data, id)) continue;
     entries.set(id, owner === undefined ? { since, reason } : { since, reason, owner });
   }
   return { entries };

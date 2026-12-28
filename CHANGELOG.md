@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### @playnium/reporter
+- **Test ids are the same on every OS.** The file part of an id, and `file`, use `/` on Windows too, in `history.jsonl`, `summary.json`, the report and `quarantine.json`. Before, a test quarantined on a Windows laptop was not quarantined on Linux CI, a history shared by both kept two scores for it, and Windows reports never showed the ready-made `quarantine add` command. Old Windows ids are still read, by the reporter, the CLI and `HistoryStore.read`, so scores, trends and entries carry on; the CLI saves entries with `/`. A script of yours that compares ids with `\` on Windows needs the new form (M4-S17).
+
 ## 0.2.0 (2026-12-28)
 
 Fixes the reporter findings of an external review of 0.1.0. **If you gate CI with quarantine, upgrade:** 0.1.0 can pass a run whose browser never launched or whose `afterAll` failed. On 0.1.0, set `quarantine: { gate: false }`; ordinary quarantined failures then fail the run too.
