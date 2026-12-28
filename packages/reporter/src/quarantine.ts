@@ -176,7 +176,8 @@ export function quarantineReport(runs: RunRecord[], quarantined: Map<string, Qua
  * tests found, max failures reached), not when no test failed at all (the run failed for
  * something else), and not when any test did not run (`didNotRun`, Playwright's own rule): a
  * quarantined failure in a serial group, a `beforeAll` or a setup project another project
- * depends on keeps tests from running, and those are not quarantined.
+ * depends on keeps tests from running, and those are not quarantined. Nor when a quarantined
+ * test failed for a reason an entry does not cover (`vetoed`, see `veto.ts`).
  */
 export function shouldPass(args: {
   status: FullResult['status'];
@@ -187,11 +188,13 @@ export function shouldPass(args: {
   globalErrors: number;
   /** Tests that did not run: outcome skipped, not interrupted, and no result or not skipped on purpose. */
   didNotRun: number;
+  /** Records with an attempt quarantine never excuses. */
+  vetoed: ReadonlyMap<TestRecord, string>;
 }): boolean {
   const { status, gate, quarantined, tests } = args;
   if (!gate || status !== 'failed' || args.globalErrors > 0 || args.didNotRun > 0 || quarantined.size === 0) return false;
   const unexpected = tests.filter((t) => t.outcome === 'unexpected');
   const flaky = args.failOnFlakyTests ? tests.filter((t) => t.outcome === 'flaky') : [];
   const reasons = [...unexpected, ...flaky];
-  return reasons.length > 0 && reasons.every((t) => quarantined.has(t.id));
+  return reasons.length > 0 && reasons.every((t) => quarantined.has(t.id) && !args.vetoed.has(t));
 }

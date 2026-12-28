@@ -12,6 +12,7 @@ import { renderHtml } from './html.js';
 import { githubSummary, writeGithubSummary } from './githubSummary.js';
 import { attachmentRef, collectInline, inlinable, INLINE_MAX_BYTES, INLINE_TOTAL_BYTES } from './attachments.js';
 import { UnawaitedSteps } from './unawaited.js';
+import { attemptVeto } from './veto.js';
 import { parseQuarantine, quarantineReport, RELEASE_AFTER_RUNS, shouldPass, type QuarantineEntry } from './quarantine.js';
 import type { AttachmentRef, RunRecord, Status, TestRecord } from './types.js';
 
@@ -174,6 +175,9 @@ export default class PlayniumReporter implements Reporter {
   private bodies = new Map<AttachmentRef, string>();
   private bodyBytes = 0;
   private readonly steps = new UnawaitedSteps();
+  // Quarantined tests with an attempt quarantine must not excuse, and why (M4-S11). Kept here,
+  // not on the record: it decides this run's exit status and nothing reads it from history.
+  private vetoed = new Map<TestRecord, string>();
 
   constructor(options: PlayniumReporterOptions = {}) {
     this.opts = { historyFile: options.historyFile ?? '', outputDir: options.outputDir ?? 'playnium-report', window: options.window ?? 20, stdout: options.stdout ?? true, unawaited: options.unawaited ?? 'warn' };
@@ -279,6 +283,10 @@ export default class PlayniumReporter implements Reporter {
         else { delete rec.category; this.appFailed.add(key); }
       }
     }
+    if (this.quarantined.has(id) && !this.vetoed.has(rec)) {
+      const veto = attemptVeto(result, (m) => this.redact(firstLine(m)));
+      if (veto) this.vetoed.set(rec, veto);
+    }
     // An expected outcome (including test.fail() cases) is not a failure to cluster.
     if (rec.outcome === 'expected') { rec.errorSignature = null; rec.errorHead = null; }
     // Only an unexpected failure is set aside as infra; a retry-to-pass stays a flaky event.
@@ -378,7 +386,10 @@ export default class PlayniumReporter implements Reporter {
     writeFileSync(join(outDir, 'summary.json'), JSON.stringify({ run: run.runId, totals, flakyInHistory: scores.filter((s) => s.score > 0).length, infra: infra.length, clusters: clusters.map((c) => ({ head: c.head, count: c.count })), unawaited, quarantine: { active: this.quarantined.size, failed: quarantine.failed, readyToRelease: quarantine.readyToRelease, suggested: quarantine.suggested.map((s) => s.id), unknown: quarantine.unknown } }, null, 2));
     // Counted only when it can matter: one walk over the suite, once per run.
     const didNotRun = this.quarantined.size && result.status === 'failed' ? (this.suite?.allTests() ?? []).filter(notRun).length : 0;
-    const quarantinePasses = shouldPass({ status: result.status, gate: this.quarantineGate, quarantined: this.quarantined, tests, failOnFlakyTests: this.failOnFlakyTests, globalErrors: this.globalErrors, didNotRun });
+    const gateArgs = { status: result.status, gate: this.quarantineGate, quarantined: this.quarantined, tests, failOnFlakyTests: this.failOnFlakyTests, globalErrors: this.globalErrors, didNotRun };
+    const quarantinePasses = shouldPass({ ...gateArgs, vetoed: this.vetoed });
+    // Only the vetoes keep this run red: worth saying, since every failing test is quarantined.
+    const vetoes = !quarantinePasses && shouldPass({ ...gateArgs, vetoed: new Map() }) ? [...this.vetoed].filter(([t]) => t.outcome === 'unexpected' || (this.failOnFlakyTests && t.outcome === 'flaky')) : [];
     // A run quarantine passes counts as passed here: an unawaited assertion still fails it.
     const unawaitedFails = this.opts.unawaited === 'error' && unawaited.length > 0 && (result.status === 'passed' || quarantinePasses);
 
@@ -397,6 +408,10 @@ export default class PlayniumReporter implements Reporter {
     }
     // Said whatever `stdout` is: the exit code changes here.
     if (quarantinePasses && !unawaitedFails) console.error(`[playnium] every failure is a quarantined test (${totals.quarantined}): the run passes (quarantine.gate)`);
+    if (vetoes.length) {
+      const shown = vetoes.slice(0, 5).map(([t, why]) => `\n[playnium]   ${t.id}: ${why}`).join('');
+      console.error(`[playnium] every failure is a quarantined test, but quarantine does not excuse ${vetoes.length === 1 ? 'this one' : 'these'}, so the run still fails:${shown}${vetoes.length > 5 ? `\n[playnium]   and ${vetoes.length - 5} more` : ''}`);
+    }
     // Only a passed run: an interrupted one (Ctrl-C, exit 130) or a failed one keeps its status.
     if (unawaitedFails) return { status: 'failed' };
     if (quarantinePasses) return { status: 'passed' };
