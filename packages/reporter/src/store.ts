@@ -31,6 +31,39 @@ const COPY_CHUNK = 1024 * 1024;
 export const HISTORY_SCHEMA = 1;
 
 /**
+ * The stored run with this `runId`, wherever the key sits in its line: the oldest one, should
+ * the file hold several. Only the id is checked: the rest of the line may be anything.
+ */
+export function findRun(file: string, runId: string): RunRecord | undefined {
+  if (!existsSync(file)) return undefined;
+  const needle = JSON.stringify(runId);
+  for (const line of readFileSync(file, 'utf8').split('\n')) {
+    // Cheap filter first; parse only lines that mention the id at all.
+    if (!line.includes(needle)) continue;
+    try {
+      const run = JSON.parse(line) as RunRecord | null;
+      if (run?.runId === runId) return run;
+    } catch { /* a torn line is not a run */ }
+  }
+  return undefined;
+}
+
+/**
+ * Ids of the tests whose outcome or error signature is not the same in both runs, a test only
+ * one of them has included (M4-S15). Durations and attempts may differ: a merge repeated from
+ * the same blobs is the same run. Empty when a run has no usable test list: this is only for a
+ * message, and a hand-edited line must not cost the report.
+ */
+export function differingTests(a: RunRecord, b: RunRecord): string[] {
+  if (![a, b].every((run) => Array.isArray(run.tests) && run.tests.every((t) => t && typeof t === 'object'))) return [];
+  const results = (run: RunRecord) => new Map(run.tests.map((t) => [`${t.repeatEachIndex ?? 0} ${t.id}`, { id: t.id, result: `${t.outcome} ${t.errorSignature ?? ''}` }]));
+  const [x, y] = [results(a), results(b)];
+  const ids = new Set<string>();
+  for (const [key, { id, result }] of [...x, ...y]) if (x.get(key)?.result !== result || y.get(key)?.result !== result) ids.add(id);
+  return [...ids];
+}
+
+/**
  * JSONL history, one line per run. Only appended to, with one exception: `prune` (M4-S07)
  * rewrites it, atomically, once it grows past its caps. Default location:
  * `.playnium/history.jsonl` relative to the config root.
@@ -50,24 +83,10 @@ export class HistoryStore {
    * read, since a generated id never repeats. Returns whether it appended.
    */
   append(run: RunRecord, { once = false }: { once?: boolean } = {}): boolean {
-    if (once && this.has(run.runId)) return false;
+    if (once && findRun(this.file, run.runId)) return false;
     mkdirSync(dirname(this.file), { recursive: true });
     appendFileSync(this.file, JSON.stringify({ ...run, schema: HISTORY_SCHEMA }) + '\n', 'utf8');
     return true;
-  }
-
-  /** True if some line's `runId` is this id, wherever the key sits in the line. */
-  private has(runId: string): boolean {
-    if (!existsSync(this.file)) return false;
-    const needle = JSON.stringify(runId);
-    for (const line of readFileSync(this.file, 'utf8').split('\n')) {
-      // Cheap filter first; parse only lines that mention the id at all.
-      if (!line.includes(needle)) continue;
-      try {
-        if ((JSON.parse(line) as { runId?: unknown } | null)?.runId === runId) return true;
-      } catch { /* a torn line is not a run */ }
-    }
-    return false;
   }
 
   /**

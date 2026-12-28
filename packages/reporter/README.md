@@ -482,12 +482,16 @@ jobs:
 - **Pass `--config`.** Without it Playwright gives reporters no config file, and the history
   lands next to the test directory instead of next to the config.
 - **`PLAYNIUM_RUN_ID` makes the merge step safe to run again.** A run whose id is already in
-  the history is not appended a second time (the reporter says so). Deriving the id from the
+  the history is not appended a second time. Its report is about that run all the same: the
+  failed tests, clusters and quarantined failures are its own, and a line in the HTML report
+  and the job summary says it is already in the history. Scores and trends come from the
+  history, so they include any run recorded since. Deriving the id from the
   blobs means that re-running only the merge job counts nothing twice, while a re-run shard
   brings a new blob, a new id and a new history line. That line merges the other shards'
   unchanged blobs again, so their tests are counted a second time for that commit: the price
   of keeping what the re-run shard found. `${{ github.run_id }}` alone avoids that, but then
-  a re-run shard's results are dropped, a pass after a failure included. Without the
+  a re-run shard's results are left out of the history, a pass after a failure included, and
+  the reporter says on stderr that the results differ from the stored run. Without the
   variable every run gets a fresh id, as before. Control characters are removed, and the id
   is trimmed and cut at 200 characters; only a named run makes the reporter look for a
   duplicate.

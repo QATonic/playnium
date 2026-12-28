@@ -82,7 +82,7 @@ test('errors outside any test: how many and the first one, escaped, and the bloc
   const scores = Array.from({ length: 8 }, (_, i) => ({ id: `${i}`, title: wide, file: wide, project: wide, score: 0.5, trend: '✗'.repeat(20), runsSeen: 20 }));
   const wideRun = { ...latest, git: { branch: wide, sha: 'abcdef1234', dirty: false } };
   const long = Array.from({ length: 8 }, (_, i) => ({ signature: `${wide}${i}`, head: wide, count: 1, tests: [], runs: ['r'] }));
-  const big = githubSummary({ ...args, decision, latest: wideRun, scores, infra: latest.tests, window: 3, clusters: long, runErrors: { count: 3, first: wide } });
+  const big = githubSummary({ ...args, decision, latest: wideRun, scores, infra: latest.tests, window: 3, replay: true, clusters: long, runErrors: { count: 3, first: wide } });
   assert.match(big, /3 errors outside any test\. The first: `🧪+…`/u);
   assert.match(big, /top 1 of 8/);
   assert.ok(Buffer.byteLength(big) <= SUMMARY_MAX_BYTES, `${Buffer.byteLength(big)} bytes`);

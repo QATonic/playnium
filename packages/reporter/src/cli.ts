@@ -11,7 +11,7 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { flakeScores } from './analyze.js';
 import { HistoryStore } from './store.js';
-import { isTestId, parseQuarantine, quarantineReport, RELEASE_AFTER_RUNS, serializeQuarantine, shellArg, SUGGEST_MIN_RUNS, SUGGEST_MIN_SCORE, type QuarantineEntry } from './quarantine.js';
+import { isTestId, parseQuarantine, printable, quarantineReport, RELEASE_AFTER_RUNS, serializeQuarantine, shellArg, SUGGEST_MIN_RUNS, SUGGEST_MIN_SCORE, type QuarantineEntry } from './quarantine.js';
 
 const USAGE = `Usage:
   playnium quarantine add <test id> --reason <text> [--owner <name>] [--force]
@@ -29,9 +29,6 @@ Quarantined tests still run; their failures stop failing the run. Commit the fil
 
 class UsageError extends Error {}
 class Refused extends Error {}
-
-// Titles, reasons and owners are text from test code and the file: no terminal escapes.
-const printable = (s: string) => s.replace(/[\x00-\x1f\x7f-\x9f]/g, '?');
 
 function main(argv: string[]): number {
   let parsed;
