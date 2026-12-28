@@ -3,7 +3,7 @@ id: M4-S16
 title: Cluster identity in summary.json
 module: 4
 epic: clustering
-status: in-progress
+status: review
 size: S
 agent: reporter-dev
 blocked-by: [M4-S15]
@@ -37,7 +37,7 @@ CI consumer, while the HTML tells them apart. The README lists it as a limit.
 - [x] A secret in a locator, builtin or by custom `redact` pattern, is in neither field
 - [x] A very long locator is clipped in the output without changing the ID
 - [x] The README documents the fields, when IDs change, and drops the limit
-- [ ] `pnpm gate` green
+- [x] `pnpm gate` green; `pnpm eval:stress` green
 
 ## Out of scope
 
