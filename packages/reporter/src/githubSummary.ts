@@ -1,7 +1,7 @@
 import { appendFileSync } from 'node:fs';
 import { signatureTarget } from './signature.js';
 import { decisionText, noClustersText, type Decision } from './decision.js';
-import type { FailureCluster, FlakeScore, RunRecord, TestRecord } from './types.js';
+import type { FailureCluster, FlakeScore, RunErrors, RunRecord, TestRecord } from './types.js';
 
 /**
  * The markdown block the reporter appends to `$GITHUB_STEP_SUMMARY` (M4-S05): the run's
@@ -56,6 +56,8 @@ export interface GithubSummaryArgs {
   scores: FlakeScore[];
   clusters: FailureCluster[];
   infra: TestRecord[];
+  /** Errors outside any test (M4-S14). */
+  runErrors?: RunErrors;
   /** The reporter's `window`: a full window means older runs exist that were not read. */
   window?: number;
   reportUrl?: string;
@@ -90,6 +92,7 @@ function render(args: GithubSummaryArgs, flaky: FlakeScore[], clusterRows: numbe
     ? `${runs.length}+ runs in history (the last ${runs.length} analyzed)`
     : `${plural(runs.length, 'run')} in history`;
   lines.push(`${where ? `${where} · ` : ''}${history}`);
+  if (args.runErrors?.count) lines.push('', `${plural(args.runErrors.count, 'error')} outside any test.${args.runErrors.first ? ` The first: ${code(clip(args.runErrors.first, 100))}` : ''}`);
   if (infra.length) lines.push('', `${plural(infra.length, 'infrastructure failure')}, left out of scores and clusters.`);
   const unawaited = latest.tests.reduce((n, x) => n + (x.unawaited?.length ?? 0), 0);
   if (unawaited) lines.push('', `${plural(unawaited, 'assertion')} nobody awaited: listed in the report.`);

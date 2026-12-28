@@ -619,8 +619,13 @@ No failures.
   attempt was. A test that crashes its own worker (`process.exit`, out of memory) reads as
   infra every time and drops out of scores and clusters.
 - **A `webServer` that never starts** means Playwright runs no tests: that run has no test
-  records, `infra` is 0 and its pass rate shows as 100%. Infra failures that do reach a test
+  records and `infra` is 0. The report and the job summary say that no test ran and show the
+  error, and the run has no pass rate (below). Infra failures that do reach a test
   count in `totals.failed` and in the pass-rate chart.
+- **A run in which no test ran has no pass rate:** "n/a" and a gap in the chart, and `null` in the
+  `passRates` that `summary()` returns. That is also a run whose every test was skipped, which
+  Playwright still passes, and runs already in your history. `summary.json` has no field for the
+  error: `reasons` contains `global_error`.
 - **A retry-to-pass caused by infrastructure still counts as flaky.** Only an unexpected
   final outcome is set aside as infra.
 - `summary.json` lists each cluster by `head` and `count` only, so two clusters that differ

@@ -54,6 +54,13 @@ export interface AttachmentRef {
   path?: string;
 }
 
+/** Errors Playwright reported outside any test: the web server, global setup, no tests found (M4-S14). */
+export interface RunErrors {
+  count: number;
+  /** The first one's headline, redacted; empty when it had no text. */
+  first: string;
+}
+
 export interface RunRecord {
   /**
    * History line format: 1 since M4-S09, set by `HistoryStore.append`. Absent on lines written

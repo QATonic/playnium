@@ -30,6 +30,8 @@ export interface Decision {
   counts: Partial<Record<ReasonCode, number>>;
   /** Tests that passed on a retry: a hint for the text when a failed run has no reason. */
   flaky: number;
+  /** Every test was skipped, or there was none: the run has no pass rate either (M4-S14). */
+  noTestRan: boolean;
   /** What `onEnd` returns as the status; undefined leaves Playwright's. */
   override: 'passed' | 'failed' | undefined;
 }
@@ -70,7 +72,7 @@ export function decide(args: DecisionArgs): Decision {
     if (status === 'timedout') count('timed_out');
     if (unawaitedBreaks) count('unawaited_assertion', args.unawaited);
   }
-  return { inputStatus: status, effectiveStatus, reasons: REASONS.filter((r) => counts[r]), counts, flaky: tests.filter((t) => t.outcome === 'flaky').length, override };
+  return { inputStatus: status, effectiveStatus, reasons: REASONS.filter((r) => counts[r]), counts, flaky: tests.filter((t) => t.outcome === 'flaky').length, noTestRan: tests.every((t) => t.outcome === 'skipped'), override };
 }
 
 const failsRun = (t: TestRecord, failOnFlakyTests: boolean) => t.outcome === 'unexpected' || (failOnFlakyTests && t.outcome === 'flaky');
@@ -93,12 +95,15 @@ const TEXT: Record<ReasonCode, (n: number) => string> = {
 /** One line for people. Fixed words and counts only: nothing from a test, so nothing to redact or escape. */
 export function decisionText(d: Decision): string {
   const why = d.reasons.map((r) => TEXT[r](d.counts[r]!)).filter(Boolean).join('; ');
+  const stopped = d.effectiveStatus === 'interrupted' || d.effectiveStatus === 'timedout';
+  // Not said of a stopped run: a test in flight when it stopped may have no record.
+  const headline = HEADLINE[d.effectiveStatus] + (d.noTestRan && !stopped ? ' and no test ran' : '');
   // A stopped run was stopped: what else went wrong is not why.
-  if (why) return `${HEADLINE[d.effectiveStatus]}${d.effectiveStatus === 'interrupted' || d.effectiveStatus === 'timedout' ? ';' : ':'} ${why}`;
-  if (d.effectiveStatus !== 'failed') return HEADLINE[d.effectiveStatus];
+  if (why) return `${headline}${stopped ? ';' : ':'} ${why}`;
+  if (d.effectiveStatus !== 'failed') return headline;
   // Playwright 1.50 has failOnFlakyTests but does not tell reporters it is on.
-  if (d.flaky) return `Run failed: no failed test explains it, but ${s(d.flaky, 'test was', 'tests were')} flaky (is failOnFlakyTests on?)`;
-  return 'Run failed: Playwright reported it as failed, and no test explains why';
+  if (d.flaky) return `${headline}: no failed test explains it, but ${s(d.flaky, 'test was', 'tests were')} flaky (is failOnFlakyTests on?)`;
+  return `${headline}: Playwright reported it as failed, and no test explains why`;
 }
 
 /**

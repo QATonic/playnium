@@ -42,7 +42,7 @@ const runs: RunRecord[] = [0, 1, 2].map((i) =>
   ]),
 ); // oldest first, as HistoryStore.read returns them
 const latest = runs.at(-1)!;
-const FAILED: Decision = { inputStatus: 'failed', effectiveStatus: 'failed', reasons: ['unexpected_failure'], counts: { unexpected_failure: 4 }, flaky: 0, override: undefined };
+const FAILED: Decision = { inputStatus: 'failed', effectiveStatus: 'failed', reasons: ['unexpected_failure'], counts: { unexpected_failure: 4 }, flaky: 0, noTestRan: false, override: undefined };
 const args = { decision: FAILED, latest, runs, scores: flakeScores(runs), clusters: failureClusters(runs), infra: infraFailures(latest), reportUrl: 'https://github.com/acme/shop/actions/runs/42' };
 
 test('the summary of the fixture run matches the reviewed snapshot', () => {

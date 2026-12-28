@@ -168,6 +168,7 @@ export default class PlayniumReporter implements Reporter {
   // Errors outside any test (global setup, a worker crash, no tests found): the run failed for
   // something quarantine cannot excuse.
   private globalErrors = 0;
+  private firstGlobalError = '';
   private suite: Suite | undefined;
   private readonly redact: (text: string) => string;
   private outDir = '';
@@ -207,8 +208,9 @@ export default class PlayniumReporter implements Reporter {
     this.quarantined = readQuarantine(this.quarantineFile);
   }
 
-  onError(_error: TestError) {
-    this.globalErrors++;
+  onError(error: TestError) {
+    // A thrown value that is not an Error has `value` and no `message`.
+    if (this.globalErrors++ === 0) this.firstGlobalError = errorHead(this.redact(firstLine(error.message ?? error.value ?? '')));
   }
 
   onStepBegin(_test: TestCase, result: TestResult, step: TestStep) {
@@ -373,6 +375,7 @@ export default class PlayniumReporter implements Reporter {
     // Before anything is written: every output shows this decision (M4-S13).
     const didNotRun = result.status !== 'passed' ? (this.suite?.allTests?.() ?? []).filter(notRun).length : 0;
     const gateArgs = { status: result.status, gate: this.quarantineGate, quarantined: this.quarantined, tests, failOnFlakyTests: this.failOnFlakyTests, globalErrors: this.globalErrors, didNotRun, vetoed: this.vetoed };
+    const runErrors = { count: this.globalErrors, first: this.firstGlobalError };
     const decision = decide({ ...gateArgs, unawaited: unawaited.length, unawaitedPolicy: this.opts.unawaited });
     const outDir = this.outDir;
     mkdirSync(outDir, { recursive: true });
@@ -384,11 +387,11 @@ export default class PlayniumReporter implements Reporter {
       return text == null ? null : this.redact(text);
     });
     const reportDir = relative(this.rootDir, outDir).split(sep).join('/');
-    writeFileSync(join(outDir, 'index.html'), renderHtml({ decision, latest: run, runs, scores, clusters, passRates, infra, inline, reportDir, quarantine }), 'utf8');
+    writeFileSync(join(outDir, 'index.html'), renderHtml({ decision, latest: run, runs, scores, clusters, passRates, runErrors, infra, inline, reportDir, quarantine }), 'utf8');
     // GitHub Actions sets GITHUB_STEP_SUMMARY for every step: the block shows on the run page
     // (M4-S05). PLAYNIUM_REPORT_URL, if you set it, links the full report.
     const stepSummary = process.env.GITHUB_STEP_SUMMARY;
-    if (stepSummary) writeGithubSummary(stepSummary, () => githubSummary({ decision, latest: run, runs, scores, clusters, infra, window: this.opts.window, reportUrl: process.env.PLAYNIUM_REPORT_URL }));
+    if (stepSummary) writeGithubSummary(stepSummary, () => githubSummary({ decision, latest: run, runs, scores, clusters, runErrors, infra, window: this.opts.window, reportUrl: process.env.PLAYNIUM_REPORT_URL }));
     writeFileSync(join(outDir, 'summary.json'), JSON.stringify({ run: run.runId, decision: { inputStatus: decision.inputStatus, effectiveStatus: decision.effectiveStatus, reasons: decision.reasons }, totals, flakyInHistory: scores.filter((s) => s.score > 0).length, infra: infra.length, clusters: clusters.map((c) => ({ head: c.head, count: c.count })), unawaited, quarantine: { active: this.quarantined.size, failed: quarantine.failed, readyToRelease: quarantine.readyToRelease, suggested: quarantine.suggested.map((s) => s.id), unknown: quarantine.unknown } }, null, 2));
     // Only the vetoes keep this run red: worth saying, since every failing test is quarantined.
     const vetoes = !shouldPass(gateArgs) && shouldPass({ ...gateArgs, vetoed: new Map() }) ? [...this.vetoed].filter(([t]) => t.outcome === 'unexpected' || (this.failOnFlakyTests && t.outcome === 'flaky')) : [];

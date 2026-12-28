@@ -1206,7 +1206,7 @@ test('opens the shop', async ({ page }) => { await page.goto('about:blank'); });
       expect(text).toContain('Run failed and no test ran: 1 error outside any test');
       expect(text).toMatch(/config\.webServer.*7/);
       expect(text).not.toContain('No failures.');
-      expect(text).not.toContain('100%');
+      expect(text).not.toContain('>100%<');
     }
     expect(run.html).toContain('<div class="meta">n/a</div>');
   });

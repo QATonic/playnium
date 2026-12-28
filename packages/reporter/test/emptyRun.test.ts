@@ -56,7 +56,7 @@ test('the report counts run-level errors and shows the first, redacted and escap
   assert.match(html, /<h2>Errors outside any test<\/h2>\s*<p>2 errors\. The first: <code>Error: &lt;b&gt;seed&lt;\/b&gt; [^<]*<\/code>/);
   for (const absent of [FAKE_JWT, 'second line', 'Error: later']) assert.ok(!html.includes(absent), absent);
   // `throw 'text'` reaches a reporter as a value, without a message; neither is possible too.
-  assert.match(await report([{ value: "'plain text'" }]), /1 error\. The first: <code>'plain text'<\/code>/);
+  assert.match(await report([{ value: 'plain text' }]), /1 error\. The first: <code>plain text<\/code>/);
   assert.match(await report([{}]), /<p>1 error\.<\/p>/);
 });
 
