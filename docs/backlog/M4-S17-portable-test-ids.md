@@ -3,7 +3,7 @@ id: M4-S17
 title: One test id on Windows, macOS and Linux
 module: 4
 epic: history
-status: review
+status: done
 size: S
 agent: reporter-dev
 blocked-by: []
