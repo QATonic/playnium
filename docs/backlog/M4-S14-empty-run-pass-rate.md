@@ -3,7 +3,7 @@ id: M4-S14
 title: A run that executed no tests has no pass rate
 module: 4
 epic: report
-status: review
+status: done
 size: S
 agent: reporter-dev
 blocked-by: [M4-S13]
