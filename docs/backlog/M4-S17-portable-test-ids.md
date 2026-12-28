@@ -3,7 +3,7 @@ id: M4-S17
 title: One test id on Windows, macOS and Linux
 module: 4
 epic: history
-status: in-progress
+status: review
 size: S
 agent: reporter-dev
 blocked-by: []
@@ -53,15 +53,15 @@ attachment paths. The id and `file` were missed.
 
 ## Acceptance criteria
 
-- [ ] A test file under `tests\` is recorded with `id` and `file` using `/` (unit test that does not depend on the machine's separator). Red on 0.2.0 on Windows
-- [ ] One `quarantine.json` entry with `/` excuses the same test on Windows and on Linux
-- [ ] Under A: a history line and a `quarantine.json` entry in the old Windows form still count for the same test: one flake score, one trend, still quarantined; `quarantine remove` accepts either form
-- [ ] Under A: a `quarantine.json` that holds both forms of one test is read as one entry, with a rule for which wins that a test pins
-- [ ] A backslash in a title, and one in a project name, are unchanged
-- [ ] The report prints the `quarantine add` command for a suggested test in a folder, on Windows
-- [ ] `pnpm bench --check --only P-2,P-4` stays within budget
-- [ ] README documents the id form and what happens to old Windows ids; CHANGELOG entry
-- [ ] `pnpm gate` green; `pnpm eval:stress` green
+- [x] A test file under `tests\` is recorded with `id` and `file` using `/` (unit test that does not depend on the machine's separator). Red on 0.2.0 on Windows
+- [x] One `quarantine.json` entry with `/` excuses the same test on Windows and on Linux
+- [x] Under A: a history line and a `quarantine.json` entry in the old Windows form still count for the same test: one flake score, one trend, still quarantined; `quarantine remove` accepts either form
+- [x] Under A: a `quarantine.json` that holds both forms of one test is read as one entry, with a rule for which wins that a test pins
+- [x] A backslash in a title, and one in a project name, are unchanged
+- [x] The report prints the `quarantine add` command for a suggested test in a folder, on Windows
+- [x] `pnpm bench --check --only P-2,P-4` stays within budget
+- [x] README documents the id form and what happens to old Windows ids; CHANGELOG entry
+- [x] `pnpm gate` green; `pnpm eval:stress` green
 
 ## Out of scope
 
@@ -78,9 +78,17 @@ attachment paths. The id and `file` were missed.
   draft of the scope). A stored id does not say which system wrote it, so a Linux file with a
   backslash in its name would be written one way and read back another: it would lose its
   history and could not be quarantined. Replacing always keeps both. The cost is smaller than
-  the one option A names: only two files called `a\b.ts` and `a/b.ts` would share an id.
+  the one option A names: only two files called `a\b.ts` and `a/b.ts`
+  would share an id, and with one title a record. The review found the same on 0.2.0 on Linux.
 - History lines: the record's own `project` and `file` say what the file part is. Entries and CLI
   arguments have only the id: with exactly three parts the second is the file; when a name
   contains `::`, it is the first part after the project that ends like a script file. If none
   does, the id is left alone, and the entry is reported as not in recent history.
+- **Bench (2026-12-28, Windows):** P-2 0.0134 ms (budget 1 ms); P-4 44.8 ms at 50 MB (budget
+  100 ms). That file has `/` ids; converting 20 runs of 1,300 old Windows records adds about 17 ms.
+- **Checked on both systems (cold review):** Windows, Windows `--repeat-each`, Windows
+  `merge-reports`, Linux, and Linux merging a Windows blob shared one history and one old-form
+  entry: one id, one trend, quarantined in all five.
+- **Gate (2026-12-28, Windows, steps one by one):** 174 + 293 + 6 unit tests; eval 105 expected,
+  0 unexpected; frameworks 16; stress 315 and 48, 0 unexpected. Lint 0 errors, 9 warnings.
 - CI runs on Linux only, so the unit tests must exercise the Windows separator by themselves.
