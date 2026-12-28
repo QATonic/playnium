@@ -37,7 +37,9 @@ function suite(dir: string) {
       parent: { project: () => project }, titlePath: () => ['', 'chromium', file, 'cart', title], outcome: () => kind,
     };
     const failed = (attempt: number) => ({
-      status: 'failed', startTime: new Date(Date.now() + attempt), duration: 900, errors: [], error: { message: corpus[i % corpus.length]! },
+      status: 'failed', startTime: new Date(Date.now() + attempt), duration: 900, errors: [{ message: corpus[i % corpus.length]! }], error: { message: corpus[i % corpus.length]! },
+      // The step tree every attempt has: read for each failing one (M4-S13).
+      steps: ['Before Hooks', 'After Hooks', 'Worker Cleanup'].map((title) => ({ category: 'hook', title, steps: [] })),
       attachments: [
         { name: 'screenshot', contentType: 'image/png', path: join(dir, 'test-results', `t${i}-retry${attempt}`, 'test-failed-1.png') },
         { name: 'trace', contentType: 'application/zip', path: join(dir, 'test-results', `t${i}-retry${attempt}`, 'trace.zip') },
@@ -45,7 +47,7 @@ function suite(dir: string) {
         { name: 'playnium-strict-mode.md', contentType: 'text/markdown', body: Buffer.from(EXPLAINER) },
       ],
     });
-    const passed = (attempt: number) => ({ status: 'passed', startTime: new Date(Date.now() + attempt), duration: 120 + (i % 50), errors: [], attachments: [] });
+    const passed = (attempt: number) => ({ status: 'passed', startTime: new Date(Date.now() + attempt), duration: 120 + (i % 50), errors: [], attachments: [], steps: [] });
     const results = kind === 'expected' ? [passed(0)] : kind === 'flaky' ? [failed(0), passed(1)] : [failed(0), failed(1)];
     return { test, results };
   });

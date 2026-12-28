@@ -1,3 +1,4 @@
+import { decisionText, noClustersText, type Decision } from './decision.js';
 import { posix } from 'node:path';
 import type { AttachmentRef, FailureCluster, FlakeScore, RunRecord, TestRecord } from './types.js';
 import { signatureTarget } from './signature.js';
@@ -55,6 +56,8 @@ function attachmentList(t: TestRecord, inline: Map<AttachmentRef, string>, repor
 }
 
 export function renderHtml(args: {
+  /** What the run came to (M4-S13): shown first, above the counts. */
+  decision: Decision;
   latest: RunRecord;
   runs: RunRecord[];
   scores: FlakeScore[];
@@ -104,6 +107,7 @@ details summary{cursor:pointer}
 </style></head><body>
 <h1>Playnium report</h1>
 <div class="meta">run <code>${esc(latest.runId)}</code> · ${esc(latest.startedAt)} · ${Math.round(latest.durationMs / 1000)}s${latest.git?.branch ? ` · ${esc(latest.git.branch)}` : ''}${latest.git?.sha ? ` @ <code>${esc(latest.git.sha.slice(0, 8))}</code>` : ''} · ${runs.length} run${runs.length === 1 ? '' : 's'} in history</div>
+<p class="${args.decision.effectiveStatus === 'passed' ? 'ok' : 'bad'}"><b>${esc(decisionText(args.decision))}</b></p>
 
 <div class="tiles">
   <div class="tile"><span class="muted">passed</span><b class="ok">${t.passed}</b></div>
@@ -119,7 +123,7 @@ ${t.quarantined === undefined && !args.quarantine?.entries.length ? '' : `  <div
 <div class="meta">${passRates.map((p) => p + '%').join(' · ')}</div>
 
 <h2>Failure clusters (this run)</h2>
-${clusters.length === 0 ? '<p class="muted">No failures.</p>' : `<table><tr><th>#</th><th>signature</th><th>tests</th><th>seen in</th></tr>${clusters
+${clusters.length === 0 ? `<p class="muted">${noClustersText(args.decision, latest.tests)}</p>` : `<table><tr><th>#</th><th>signature</th><th>tests</th><th>seen in</th></tr>${clusters
   .map((c) => `<tr><td>${c.count}</td><td><code>${esc(c.head)}</code>${locatorLine(c.signature)}<details><summary class="muted">tests</summary><ul>${c.tests.map((x) => `<li>${esc(x.title)} <span class="muted">${esc(x.file)}</span></li>`).join('')}</ul></details></td><td>${c.tests.length}</td><td>${c.runs.length} run${c.runs.length === 1 ? '' : 's'}</td></tr>`)
   .join('')}</table>`}
 

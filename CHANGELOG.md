@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### @playnium/reporter
+- One run decision in every output: `summary.json` gains `decision: { inputStatus, effectiveStatus, reasons }`, and the HTML report, the job summary and stdout say the same in words ("Run failed: 1 assertion nobody awaited"). Before, a run failed by `unawaited: 'error'` still said "No failures." in the job summary, and so did runs with only infrastructure or quarantined failures in one report or the other. No exit code changes here, and no existing field does (M4-S13).
 - **CI exit behavior changed:** quarantine no longer passes a run in which a quarantined test failed because the browser could not launch, a remote browser could not be reached or the worker process crashed (M4-S11), or because a hook other tests share failed: `beforeAll`, `afterAll`, a worker fixture's teardown, or a hook with a custom title, a throwing group `test.skip(callback)` or a boxed fixture, which a reporter cannot tell apart from those (M4-S12). One such attempt is enough. The run keeps Playwright's exit code and stderr says which test and why. Totals, `infra` and `quarantine.json` are unchanged. A quarantined test that crashes its own worker used to be excused; use `test.skip` for it.
 
 ## 0.1.0 (2026-12-27)

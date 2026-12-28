@@ -179,7 +179,16 @@ export function quarantineReport(runs: RunRecord[], quarantined: Map<string, Qua
  * depends on keeps tests from running, and those are not quarantined. Nor when a quarantined
  * test failed for a reason an entry does not cover (`vetoed`, see `veto.ts`).
  */
-export function shouldPass(args: {
+export function shouldPass(args: GateArgs): boolean {
+  const { status, gate, quarantined, tests } = args;
+  if (!gate || status !== 'failed' || args.globalErrors > 0 || args.didNotRun > 0 || quarantined.size === 0) return false;
+  const unexpected = tests.filter((t) => t.outcome === 'unexpected');
+  const flaky = args.failOnFlakyTests ? tests.filter((t) => t.outcome === 'flaky') : [];
+  const reasons = [...unexpected, ...flaky];
+  return reasons.length > 0 && reasons.every((t) => quarantined.has(t.id) && !args.vetoed.has(t));
+}
+
+export interface GateArgs {
   status: FullResult['status'];
   gate: boolean;
   quarantined: Map<string, QuarantineEntry>;
@@ -189,12 +198,5 @@ export function shouldPass(args: {
   /** Tests that did not run: outcome skipped, not interrupted, and no result or not skipped on purpose. */
   didNotRun: number;
   /** Records with an attempt quarantine never excuses. */
-  vetoed: ReadonlyMap<TestRecord, string>;
-}): boolean {
-  const { status, gate, quarantined, tests } = args;
-  if (!gate || status !== 'failed' || args.globalErrors > 0 || args.didNotRun > 0 || quarantined.size === 0) return false;
-  const unexpected = tests.filter((t) => t.outcome === 'unexpected');
-  const flaky = args.failOnFlakyTests ? tests.filter((t) => t.outcome === 'flaky') : [];
-  const reasons = [...unexpected, ...flaky];
-  return reasons.length > 0 && reasons.every((t) => quarantined.has(t.id) && !args.vetoed.has(t));
+  vetoed: ReadonlyMap<TestRecord, unknown>;
 }

@@ -199,7 +199,30 @@ writes only those two files: no shell, no network.
 | `unawaited` | `'warn'` | assertions nobody awaited: `'warn'` lists them, `'error'` also fails the run, `'off'` ignores them |
 | `quarantine` | `{ file: '.playnium/quarantine.json', gate: true }` | known-flaky tests, see [Quarantine](#quarantine); `gate: false` keeps Playwright's exit code. Keep `file` in a `.playnium` folder: the CLI writes nowhere else |
 
-`summary.json` is for CI: `{ run, totals, flakyInHistory, infra, clusters, unawaited, quarantine }`.
+`summary.json` is for CI: `{ run, decision, totals, flakyInHistory, infra, clusters, unawaited, quarantine }`.
+
+`decision: { inputStatus, effectiveStatus, reasons }` is what the run came to. The HTML report and
+the job summary show the same decision in words, above the counts; stdout does when the run did
+not simply pass. `inputStatus` is Playwright's status (`passed`, `failed`, `timedout`,
+`interrupted`), `effectiveStatus` the one after quarantine and `unawaited: 'error'`. `reasons` lists
+every one that applies, always in this order:
+
+| reason | meaning |
+|---|---|
+| `unexpected_failure` | a test failed, and quarantine does not cover it |
+| `flaky_policy` | a flaky test, with `failOnFlakyTests` |
+| `infrastructure_failure` | an attempt failed because the environment did, see [Quarantine](#quarantine) |
+| `hook_failure` | a hook other tests share failed |
+| `global_error` | an error outside any test: global setup, the web server, no tests found |
+| `incomplete_run` | tests did not run: the rest of a serial group, after a failed `beforeAll` |
+| `interrupted`, `timed_out` | the whole run was stopped |
+| `unawaited_assertion` | assertions nobody awaited, with `unawaited: 'error'` |
+| `quarantine_applied` | the only one on a passed run: every failure is a quarantined test |
+
+A failed run with no reason failed for something the reporter was not told. Allow for new codes.
+**Gate CI on the exit code of the test command,** not on this file: a reporter listed after
+Playnium can still fail the run, and `merge-reports` keeps the merged run's own status.
+
 `totals.failed` leaves out quarantined tests; `totals.quarantined` counts those that failed. `infra` is
 the number of infrastructure failures in this run; they are also counted in `totals.failed`
 (`totals.quarantined` for a quarantined test).
@@ -477,7 +500,7 @@ re-runs, `hashFiles`) is not run in this repository's CI.
 ## GitHub Actions job summary
 
 On GitHub Actions the reporter also writes a short summary to the run page (the file in
-`$GITHUB_STEP_SUMMARY`, which Actions sets for every step): the run's totals, the five
+`$GITHUB_STEP_SUMMARY`, which Actions sets for every step): whether the run passed and why not, its totals, the five
 largest failure clusters with their locator, the five flakiest tests with their trend, and
 a link to the full report when you set `PLAYNIUM_REPORT_URL`. Nothing to switch on. A
 summary that cannot be written is one warning; the run's result does not change. To leave

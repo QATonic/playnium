@@ -55,3 +55,16 @@ summary.
 
 - Changing when a run passes or fails: M4-S11 and M4-S12 do that, this story reports it.
 - Pass rate of an empty run (M4-S14).
+
+## Notes
+
+- **Decision (human, 2026-12-28):** A: one `decision` block in `summary.json`, no `schemaVersion`.
+- **As built:** `src/decision.ts`. `decide` is pure and runs before anything is written; `onEnd`
+  returns its `override`. The text is fixed words and counts, so there is nothing to redact or
+  escape; locations stay in the lists that already had them.
+- **Reasons:** `quarantine_applied` appears only on a passed run. Quarantined failures in a run that
+  fails for something else are not a reason. `reasons` can be empty on a failed run (a reporter
+  listed earlier failed it, for one); the text then says no test explains it.
+- `veto.ts` now looks at every failing test, not only quarantined ones, so `hook_failure` is
+  reported for ordinary tests too. No exit code depends on that.
+- The job summary snapshot gained the decision line, for a human to review.

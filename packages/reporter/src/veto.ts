@@ -2,6 +2,12 @@ import type { TestResult, TestStep } from '@playwright/test/reporter';
 import { isInfraFailure } from './infra.js';
 import { ANSI } from './signature.js';
 
+export interface Veto {
+  code: 'infrastructure_failure' | 'hook_failure';
+  /** One line for a CI log, redacted. */
+  text: string;
+}
+
 /**
  * What quarantine never excuses. An entry says "this test is flaky"; it says nothing about the
  * machine (M4-S11) or about setup and cleanup other tests share (M4-S12), which Playwright
@@ -9,19 +15,19 @@ import { ANSI } from './signature.js';
  * exit-status override, whatever the test's other attempts did: when in doubt the run keeps
  * failing.
  *
- * Returns the reason as one line for a CI log, or null when quarantine may excuse the attempt.
+ * Returns the reason, or null when quarantine may excuse the attempt.
  * `clean` bounds and redacts a text; it is applied before anything is matched or shown.
  */
-export function attemptVeto(result: Pick<TestResult, 'status' | 'errors' | 'steps'>, clean: (text: string) => string): string | null {
+export function attemptVeto(result: Pick<TestResult, 'status' | 'errors' | 'steps'>, clean: (text: string) => string): Veto | null {
   if (result.status === 'passed' || result.status === 'skipped') return null;
   // Every error, not only the first: a failed assertion can come before a crashed worker.
   for (const e of result.errors) {
     const line = oneLine(clean(e.message ?? ''));
-    if (isInfraFailure(line)) return `infrastructure failure: ${short(line)}`;
+    if (isInfraFailure(line)) return { code: 'infrastructure_failure', text: `infrastructure failure: ${short(line)}` };
   }
   const hook = failedSharedHook(result.steps);
   if (hook === null) return null;
-  return hook.named ? `shared hook failed: ${short(oneLine(clean(hook.title)))}` : `a hook or fixture Playwright does not name failed (${hook.title})`;
+  return { code: 'hook_failure', text: hook.named ? `shared hook failed: ${short(oneLine(clean(hook.title)))}` : `a hook or fixture Playwright does not name failed (${hook.title})` };
 }
 
 /**

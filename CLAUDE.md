@@ -157,6 +157,9 @@ through pure functions:
   failures by signature.
 - `html.ts` — single-file report; also writes `summary.json`. Failed tests list their
   attachments (`attachments.ts`): links relative to the report, Playnium markdown inline.
+- `decision.ts` — the run's one decision (M4-S13): `decide` turns status, failures, vetoes and policies
+  into `effectiveStatus` and ordered `reasons`; `onEnd` returns its `override`, and every output
+  renders it. A new way to pass or fail a run goes through it.
 - `unawaited.ts` — `onStepBegin`/`onStepEnd` track open `expect` steps per attempt; one still
   open at `onTestEnd` was not awaited (M1-S07). Listed in the report, never in history;
   `unawaited: 'error'` fails the run from `onEnd`.
