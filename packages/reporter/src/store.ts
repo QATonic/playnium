@@ -30,7 +30,10 @@ const COPY_CHUNK = 1024 * 1024;
  */
 export const HISTORY_SCHEMA = 1;
 
-/** The stored run with this `runId`, wherever the key sits in its line. Reads the whole file. */
+/**
+ * The stored run with this `runId`, wherever the key sits in its line: the oldest one, should
+ * the file hold several. Only the id is checked: the rest of the line may be anything.
+ */
 export function findRun(file: string, runId: string): RunRecord | undefined {
   if (!existsSync(file)) return undefined;
   const needle = JSON.stringify(runId);
@@ -48,10 +51,12 @@ export function findRun(file: string, runId: string): RunRecord | undefined {
 /**
  * Ids of the tests whose outcome or error signature is not the same in both runs, a test only
  * one of them has included (M4-S15). Durations and attempts may differ: a merge repeated from
- * the same blobs is the same run.
+ * the same blobs is the same run. Empty when a run has no usable test list: this is only for a
+ * message, and a hand-edited line must not cost the report.
  */
 export function differingTests(a: RunRecord, b: RunRecord): string[] {
-  const results = (run: RunRecord) => new Map((run.tests ?? []).map((t) => [`${t.repeatEachIndex ?? 0} ${t.id}`, { id: t.id, result: `${t.outcome} ${t.errorSignature ?? ''}` }]));
+  if (![a, b].every((run) => Array.isArray(run.tests) && run.tests.every((t) => t && typeof t === 'object'))) return [];
+  const results = (run: RunRecord) => new Map(run.tests.map((t) => [`${t.repeatEachIndex ?? 0} ${t.id}`, { id: t.id, result: `${t.outcome} ${t.errorSignature ?? ''}` }]));
   const [x, y] = [results(a), results(b)];
   const ids = new Set<string>();
   for (const [key, { id, result }] of [...x, ...y]) if (x.get(key)?.result !== result || y.get(key)?.result !== result) ids.add(id);

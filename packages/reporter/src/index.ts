@@ -13,7 +13,7 @@ import { githubSummary, writeGithubSummary } from './githubSummary.js';
 import { attachmentRef, collectInline, inlinable, INLINE_MAX_BYTES, INLINE_TOTAL_BYTES } from './attachments.js';
 import { UnawaitedSteps } from './unawaited.js';
 import { attemptVeto, type Veto } from './veto.js';
-import { parseQuarantine, quarantineReport, RELEASE_AFTER_RUNS, shouldPass, type QuarantineEntry } from './quarantine.js';
+import { parseQuarantine, printable, quarantineReport, RELEASE_AFTER_RUNS, shouldPass, type QuarantineEntry } from './quarantine.js';
 import { decide, decisionText } from './decision.js';
 import type { AttachmentRef, RunRecord, Status, TestRecord } from './types.js';
 
@@ -417,11 +417,11 @@ export default class PlayniumReporter implements Reporter {
       if (q.length) console.log(`[playnium] quarantine: ${q.join(' · ')} (see the report)`);
       console.log(`[playnium] report: ${join(outDir, 'index.html')}`);
     }
-    if (differing.length) console.error(`[playnium] run ${run.runId} is already in the history with different results (${differing.length === 1 ? '1 test differs' : `${differing.length} tests differ`}, first: ${differing[0]}). The stored run is kept, so scores and trends do not count this one. Give a run with new results its own PLAYNIUM_RUN_ID`);
+    if (differing.length) console.error(`[playnium] run ${run.runId} is already in the history with different results (${differing.length === 1 ? '1 test differs' : `${differing.length} tests differ`}, first: ${printable(differing[0]!)}). The stored run is kept, so scores and trends do not count this one. Give a run with new results its own PLAYNIUM_RUN_ID`);
     // Said whatever `stdout` is: the exit code changes here.
     if (decision.override === 'passed') console.error(`[playnium] every failure is a quarantined test (${decision.counts.quarantine_applied}): the run passes (quarantine.gate)`);
     if (vetoes.length) {
-      const shown = vetoes.slice(0, 5).map(([t, why]) => `\n[playnium]   ${t.id}: ${why.text}`).join('');
+      const shown = vetoes.slice(0, 5).map(([t, why]) => `\n[playnium]   ${printable(t.id)}: ${why.text}`).join('');
       console.error(`[playnium] every failure is a quarantined test, but quarantine does not excuse ${vetoes.length === 1 ? 'this one' : 'these'}, so the run still fails:${shown}${vetoes.length > 5 ? `\n[playnium]   and ${vetoes.length - 5} more` : ''}`);
     }
     return decision.override ? { status: decision.override } : undefined;

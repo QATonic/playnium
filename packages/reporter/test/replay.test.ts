@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import PlayniumReporter from '../src/index.js';
 import { flakeScores } from '../src/analyze.js';
-import { HistoryStore } from '../src/store.js';
-import type { RunRecord } from '../src/types.js';
+import { differingTests, HISTORY_SCHEMA, HistoryStore } from '../src/store.js';
+import type { RunRecord, TestRecord } from '../src/types.js';
 
 // M4-S15: the current run is the one that just ran, whatever the last history line is. A run
 // repeated with its PLAYNIUM_RUN_ID is not appended, so the last line belongs to another run.
@@ -41,6 +41,9 @@ async function run(runId: string, results: Results, options: object = {}) {
   const said: string[] = [];
   const original = console.error;
   console.error = (...a: unknown[]) => void said.push(a.join(' '));
+  const printed: string[] = [];
+  const log = console.log;
+  console.log = (...a: unknown[]) => void printed.push(a.join(' '));
   try {
     const reporter = new PlayniumReporter({ stdout: false, ...options });
     reporter.onBegin({ configFile: join(dir, 'playwright.config.ts'), rootDir: dir } as never, { allTests: () => [] } as never);
@@ -55,9 +58,10 @@ async function run(runId: string, results: Results, options: object = {}) {
     await reporter.onEnd({ status: Object.values(results).some(Boolean) ? 'failed' : 'passed', startTime: new Date(), duration: 1 } as never);
   } finally {
     console.error = original;
+    console.log = log;
   }
   const summary = JSON.parse(readFileSync(join(dir, 'playnium-report', 'summary.json'), 'utf8')) as { run: string; clusters: Array<{ head: string; count: number }>; totals: Record<string, number>; quarantine: { failed: string[]; unknown: string[] } };
-  return { summary, html: readFileSync(join(dir, 'playnium-report', 'index.html'), 'utf8'), job: readFileSync(job, 'utf8'), said: said.join('\n') };
+  return { summary, html: readFileSync(join(dir, 'playnium-report', 'index.html'), 'utf8'), job: readFileSync(job, 'utf8'), said: said.join('\n'), printed: printed.join('\n') };
 }
 const REPLAY = /already in the history/;
 const onlyA = (r: Awaited<ReturnType<typeof run>>) => {
@@ -76,8 +80,10 @@ test('A → B → A: everything about this run is A\'s, and the history is untou
   await run('B', B);
   const before = readFileSync(historyFile(), 'utf8');
   const scores = flakeScores(lines());
-  const r = await run('A', A);
+  const r = await run('A', A, { stdout: true });
   onlyA(r);
+  assert.match(r.printed, /run A is already in the history \(PLAYNIUM_RUN_ID\): not appended again/);
+  assert.match(r.html, /<td>1 run<\/td>/, 'the stored copy of this run is not counted beside it');
   assert.match(r.html, REPLAY);
   assert.match(r.job, REPLAY);
   assert.equal(r.said, '', 'same results: nothing to say');
@@ -170,4 +176,34 @@ test('an old passing run replayed last does not make a quarantined test ready to
   for (let i = 0; i < 9; i++) await run(`P${i}`, pass);
   const r = await run('A', pass);
   assert.deepEqual((r.summary.quarantine as unknown as { readyToRelease: string[] }).readyToRelease, []);
+});
+
+test('a stored line that is not a real run, or from a newer reporter, is not compared and costs no report', async () => {
+  for (let i = 0; i < 10; i++) await run(`B${i}`, B);
+  const recent = readFileSync(historyFile(), 'utf8');
+  for (const stored of [{ runId: 'A', tests: {} }, { runId: 'A', tests: [null] }, { runId: 'A' }, { runId: 'A', schema: HISTORY_SCHEMA + 1, tests: [] }]) {
+    // Older than the 10 runs the report reads, where only the lookup by id meets it.
+    writeFileSync(historyFile(), JSON.stringify(stored) + '\n' + recent);
+    const r = await run('A', A, { window: 2 });
+    onlyA(r);
+    assert.equal(r.said, '', JSON.stringify(stored));
+  }
+});
+
+test('a stored test id cannot start a log line of its own', async () => {
+  const evil = 'x\n::error::forged \u001b[31m';
+  await run('A', { [evil]: null });
+  const r = await run('A', { [evil]: FAIL.a });
+  assert.match(r.said, /1 test differs, first: p::a\.spec\.ts::x/);
+  assert.equal(r.said.split('\n').length, 1);
+  assert.doesNotMatch(r.said, /\u001b/);
+});
+
+test('differingTests: outcome, error signature and repetition count; durations and attempts do not', () => {
+  const rec = (extra: Partial<TestRecord> = {}): TestRecord => ({ id: 't', title: 't', file: 'a', project: 'p', outcome: 'unexpected', attempts: ['failed'], durationMs: 1, errorSignature: 's', errorHead: 'h', ...extra });
+  const of = (...tests: TestRecord[]) => ({ tests }) as unknown as RunRecord;
+  assert.deepEqual(differingTests(of(rec()), of(rec({ durationMs: 9, attempts: ['failed', 'failed'] }))), []);
+  assert.deepEqual(differingTests(of(rec()), of(rec({ errorSignature: 'other' }))), ['t']);
+  const [pass, fail] = [rec({ outcome: 'expected', errorSignature: null }), rec()];
+  assert.deepEqual(differingTests(of({ ...pass, repeatEachIndex: 0 }, { ...fail, repeatEachIndex: 1 }), of({ ...fail, repeatEachIndex: 0 }, { ...pass, repeatEachIndex: 1 })), ['t']);
 });

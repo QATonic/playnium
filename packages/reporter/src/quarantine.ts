@@ -24,6 +24,9 @@ export const RELEASE_AFTER_RUNS = 10;
 export const SUGGEST_MIN_SCORE = 0.3;
 export const SUGGEST_MIN_RUNS = 5;
 
+/** Text from test code or a file, for a terminal or CI log: no escapes, no line of its own. */
+export const printable = (s: string) => s.replace(/[\x00-\x1f\x7f-\x9f]/g, '?');
+
 /** A test id as history writes it: `project::file::title` (the project may be empty). */
 export const isTestId = (id: string) => id.split('::').length >= 3 && !/[\x00-\x1f\x7f-\x9f]/.test(id);
 
@@ -119,8 +122,9 @@ function runOutcome(tests: TestRecord[]): Outcome | null {
 const glyph = (o: Outcome) => (o === 'expected' ? '✓' : o === 'flaky' ? '~' : o === 'skipped' ? '·' : '✗');
 
 /**
- * `runs` oldest → newest, the latest last; read at least `RELEASE_AFTER_RUNS` of them. One pass
- * over the runs' records (P-5: `onEnd` work grows with history, not with entries × history).
+ * `runs` oldest → newest, for trends; read at least `RELEASE_AFTER_RUNS` of them. `current` is
+ * the run the report is about, by default the latest of `runs`. One pass over the records (P-5:
+ * `onEnd` work grows with history, not with entries × history).
  */
 export function quarantineReport(runs: RunRecord[], quarantined: Map<string, QuarantineEntry>, scores: FlakeScore[], current: RunRecord | undefined = runs[runs.length - 1]): QuarantineReport {
   const byId = new Map<string, Array<{ run: RunRecord; tests: TestRecord[] }>>();
@@ -139,10 +143,17 @@ export function quarantineReport(runs: RunRecord[], quarantined: Map<string, Qua
       else byId.set(id, [{ run, tests }]);
     }
   }
+  const thisRun = new Map<string, TestRecord[]>();
+  for (const t of current?.tests ?? []) {
+    if (!quarantined.has(t.id)) continue;
+    const list = thisRun.get(t.id);
+    if (list) list.push(t);
+    else thisRun.set(t.id, [t]);
+  }
   const entries: QuarantinedTest[] = [];
   const unknown: string[] = [];
   for (const [id, entry] of quarantined) {
-    const now = current?.tests.filter((t) => t.id === id) ?? [];
+    const now = thisRun.get(id) ?? [];
     const seen = byId.get(id) ?? [];
     const meta = now[now.length - 1] ?? seen[seen.length - 1]?.tests.slice(-1)[0];
     if (!meta) { unknown.push(id); continue; }

@@ -54,4 +54,10 @@ been reproduced.
   make a test look ready although one of its last 10 runs failed.
 - "Different results" compares each test's outcome and error signature, not durations or
   attempts. A line written by a newer reporter is not compared.
+- **Cold review (2026-12-28):** no blockers; 1,500 fuzzed normal runs identical to `main`. Fixed: a
+  malformed stored line crashed the comparison, the quarantine section was entries × tests, and a
+  test id could start a CI log line of its own (the M4-S11 lines too). Tests added for what its
+  mutants got past.
+- Found, not fixed: a line whose `tests` is not a list, among the runs the report reads, makes
+  `onEnd` throw. Older than this story.
 - No eval in `flaky-demo`: this is reporter-only, and the tests drive the real reporter and files.
