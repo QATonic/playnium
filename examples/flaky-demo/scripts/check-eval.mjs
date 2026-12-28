@@ -8,7 +8,7 @@
 //  3. .playnium/auth is empty after the run: the auth session never touches disk (M1-S16).
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 
-const MIN_PASSED = 94;
+const MIN_PASSED = 101;
 const MIN_REASON_CHECKS = 14; // one per naive case, plus the api-only guard; raise it when you add one
 
 // `--repeat-each=N` (eval:stress): each repetition is its own record in the Playnium summary

@@ -141,11 +141,22 @@ the run's status into passed (exit 0) and says so on stderr, whatever `stdout` i
 - any test did not run, by Playwright's own rule: the rest of a serial group, the tests after
   a failed `beforeAll`, a project whose setup dependency failed. A quarantined failure that
   keeps other tests from running still fails the run;
+- a quarantined test failed for infrastructure reasons: the browser could not launch, a remote
+  browser could not be reached, or the test's worker process crashed. An entry says the test is
+  flaky, not that the machine may be broken. Recognized by message, like every infra failure
+  ([Limits](#limits));
+- a hook other tests share failed: `beforeAll`, `afterAll` or the teardown of a worker
+  fixture. Playwright reports it on one test of the group, but an entry for that test does not
+  cover it. `beforeEach`, `afterEach` and test fixtures are part of the test and stay covered,
+  except where Playwright does not say what failed ([Limits](#limits));
 - the run was interrupted or hit the global timeout;
 - `failOnFlakyTests` is on and a flaky test is not quarantined;
 - `unawaited: 'error'` fails the run.
 
-A worker crash *inside* a quarantined test is that test's failure, and is excused with it.
+For the infrastructure and shared-hook rules one attempt is enough, whatever the test's other
+attempts did, and when they are the only thing keeping the run red, stderr names each test
+and why. So a test that crashes its own worker cannot be excused: use `test.skip` until it is
+fixed.
 Quarantined failures still count toward `maxFailures`. `quarantine: { gate: false }` keeps Playwright's exit
 code and still splits the totals, for teams that gate on `summary.json` themselves.
 
@@ -528,8 +539,16 @@ No failures.
     and `merge-reports` sets the merged status itself, so the gate does not apply there.
     Add `@playnium/reporter` to each shard's reporters for the gate, or gate on the merged
     `summary.json`.
-  - An `afterAll` failure is reported on the last test of its group: if that test is
-    quarantined, the hook's failure is excused with it.
+  - **A hook with a title of its own counts as shared.** Playwright shows a reporter only the
+    title, so `afterEach('close the cart', …)` cannot be told from `afterAll` and its failure
+    keeps the run red. Leave the title off a hook whose failure an entry should cover.
+    So do a `test.skip(callback)` on a group whose callback throws, and a boxed fixture
+    (`{ box: true }`), which Playwright reports without a name.
+  - **Not recognized, so an entry still covers it:** a launch error your code catches and rethrows
+    with its own message, or that an outer `toPass` hides; and an unhandled rejection while a
+    worker fixture is torn down, which reaches a reporter looking like an error in the test body.
+  - A worker fixture that fails in *setup* looks like a test fixture, so an entry covers it. Every
+    test that uses that fixture fails too, and must be quarantined itself for the run to pass.
   - The CLI takes no lock: two edits at the same moment can lose one. The file is meant to
     change through reviewed commits, one at a time.
 

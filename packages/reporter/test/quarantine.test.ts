@@ -148,13 +148,14 @@ test('unknown: entries for ids no run in the window has (renamed or deleted test
 
 test('shouldPass: only a failed run whose every failure is quarantined', () => {
   const q = entries(ID);
-  const base = { status: 'failed' as const, gate: true, quarantined: q, tests: [rec('unexpected'), rec('expected', OTHER)], failOnFlakyTests: false, globalErrors: 0, didNotRun: 0 };
+  const base = { status: 'failed' as const, gate: true, quarantined: q, tests: [rec('unexpected'), rec('expected', OTHER)], failOnFlakyTests: false, globalErrors: 0, didNotRun: 0, vetoed: new Map<TestRecord, string>() };
   assert.equal(shouldPass(base), true);
   assert.equal(shouldPass({ ...base, gate: false }), false, 'gate: false');
   assert.equal(shouldPass({ ...base, status: 'passed' }), false, 'already passed');
   assert.equal(shouldPass({ ...base, status: 'interrupted' }), false, 'interrupted keeps its status');
   assert.equal(shouldPass({ ...base, status: 'timedout' }), false, 'global timeout keeps its status');
   assert.equal(shouldPass({ ...base, globalErrors: 1 }), false, 'an error outside any test');
+  assert.equal(shouldPass({ ...base, vetoed: new Map([[base.tests[0]!, 'infrastructure failure']]) }), false, 'a failure an entry does not cover (M4-S11)');
   assert.equal(shouldPass({ ...base, didNotRun: 1 }), false, 'a test did not run (serial group, beforeAll, dependent project, max failures)');
   assert.equal(shouldPass({ ...base, tests: [rec('unexpected'), rec('unexpected', OTHER)] }), false, 'a failure not quarantined');
   assert.equal(shouldPass({ ...base, tests: [rec('expected'), rec('expected', OTHER)] }), false, 'failed for no test: not ours to flip');

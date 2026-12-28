@@ -1,0 +1,57 @@
+---
+id: M4-S13
+title: One run decision, shown the same in every output
+module: 4
+epic: report
+status: todo
+size: M
+agent: reporter-dev
+blocked-by: [M4-S11, M4-S12]
+prd: docs/prd/04-reporting.md
+---
+
+## Why
+
+Ticket R05 of the external review of 0.1.0. With `unawaited: 'error'`, a run whose only
+problem is an unawaited assertion exits 1 while the GitHub job summary says "No failures."
+`onEnd` writes the HTML, the job summary and `summary.json` first and works out the exit
+status after, so no output can say what was decided. Checking the review found more of the
+same: a run with only infrastructure failures says "No failures." under the HTML report's
+clusters although a test failed, and a run with only quarantined failures says it in the job
+summary.
+
+## Scope
+
+- One pure function computes the decision once, from: Playwright's status, unexpected and
+  flaky tests, quarantine eligibility (M4-S11, M4-S12), global errors, tests that did not run,
+  and unawaited assertions. `onEnd` returns its status from the same object.
+- HTML, job summary, `summary.json` and the console line all show it. A failed run says "Run
+  failed" and why, above the counts.
+- "No failures." appears only when no test failed and the run passed.
+- An excused run says so in every output, not only on stderr.
+
+## Decision needed (public `summary.json` shape: human)
+
+- **A. Add one block (recommended):** `decision: { inputStatus, effectiveStatus, reasons }`.
+  `reasons` is an ordered list of fixed codes: `unexpected_failure`, `flaky_policy`,
+  `infrastructure_failure`, `hook_failure`, `global_error`, `incomplete_run`, `interrupted`,
+  `timed_out`, `unawaited_assertion`, `quarantine_applied`. Existing fields stay as they are.
+- **B. A plus `schemaVersion: 2`,** as the review proposes. Consumers could check it, but
+  nothing existing changes shape, and `summary.json` has never had a version.
+
+## Acceptance criteria
+
+- [ ] Eval: an unawaited `expect.poll` under `unawaited: 'error'` exits 1, and the HTML, the job summary and `summary.json` all say the run failed and why. Red on 0.1.0: "No failures."
+- [ ] The same with a quarantined failure in the run: exit 1, and no output says it was excused
+- [ ] Table-driven unit tests cover each reason alone, several together (fixed order), and `warn` and `off`
+- [ ] A run with only infrastructure failures, and one with only quarantined failures, no longer say "No failures." anywhere
+- [ ] `interrupted` and `timedout` are kept as they are, never turned into passed or failed
+- [ ] Every key `summary.json` has in 0.1.0 is still there with the same meaning (snapshot); history lines are unchanged
+- [ ] The job summary still fits `SUMMARY_MAX_BYTES`; reasons and locations are redacted and escaped like other text
+- [ ] README documents the field and says to gate CI on the process exit code, because a reporter listed later can still change it
+- [ ] `pnpm gate` green; `pnpm eval:stress` green
+
+## Out of scope
+
+- Changing when a run passes or fails: M4-S11 and M4-S12 do that, this story reports it.
+- Pass rate of an empty run (M4-S14).
