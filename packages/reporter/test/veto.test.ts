@@ -101,3 +101,51 @@ test('reporter: nothing is said when quarantine would not have passed the run an
   assert.doesNotMatch((await run([infra], { quarantine: { gate: false } })).said, /does not excuse/);
   assert.doesNotMatch((await run([infra, { title: 'new', outcome: 'unexpected', attempts: [failing(ORDINARY)] }], { ids: ['p::a.spec.ts::t'] })).said, /does not excuse/);
 });
+
+// M4-S12: hooks, in the step tree Playwright 1.50 and 1.63 both report (recorded in the story).
+type Step = { category: string; title: string; error?: { message: string }; steps: Step[] };
+const step = (category: string, title: string, error?: string, steps: Step[] = []): Step => ({ category, title, ...(error ? { error: err(error) } : {}), steps });
+const tree = ({ before = [], after = [], cleanup = [], body = [] }: Partial<Record<'before' | 'after' | 'cleanup' | 'body', Step[]>>): Step[] => {
+  const root = (title: string, steps: Step[]) => step('hook', title, steps.find((s) => s.error)?.error!.message, steps);
+  return [root('Before Hooks', before), ...body, root('After Hooks', after), root('Worker Cleanup', cleanup)];
+};
+const withSteps = (parts: Parameters<typeof tree>[0], ...messages: string[]) => ({ ...failing(...(messages.length ? messages : ['boom'])), steps: tree(parts) });
+
+test('shared hooks veto: beforeAll, afterAll, worker-fixture teardown', () => {
+  assert.equal(veto(withSteps({ before: [step('hook', 'beforeAll hook', 'boom')] })), 'shared hook failed: beforeAll hook');
+  assert.equal(veto(withSteps({ after: [step('hook', 'afterAll hook', 'boom')] })), 'shared hook failed: afterAll hook');
+  assert.equal(veto(withSteps({ cleanup: [step('fixture', 'Fixture "tenant"', 'boom')] })), 'shared hook failed: Worker Cleanup');
+});
+
+test('a hook or modifier whose title does not say what it is vetoes: its origin cannot be told', () => {
+  assert.equal(veto(withSteps({ after: [step('hook', 'delete the tenant', 'boom')] })), 'shared hook failed: delete the tenant');
+  assert.equal(veto(withSteps({ before: [step('hook', 'skip modifier', 'boom')] })), 'shared hook failed: skip modifier');
+});
+
+test('beforeEach, afterEach and test fixtures belong to the test: no veto', () => {
+  assert.equal(veto(withSteps({ before: [step('hook', 'beforeEach hook', 'boom')] })), null);
+  assert.equal(veto(withSteps({ after: [step('hook', 'afterEach hook', 'boom')] })), null);
+  assert.equal(veto(withSteps({ after: [step('fixture', 'Fixture "cart"', 'boom')] })), null);
+});
+
+test('a failed hook is found behind a failed body, and behind a failed afterEach', () => {
+  assert.match(veto(withSteps({ body: [step('expect', 'Expect "toBe"', ORDINARY)], after: [step('hook', 'afterAll hook', 'boom')] }, ORDINARY, 'boom')) ?? '', /afterAll/);
+  assert.match(veto(withSteps({ after: [step('hook', 'afterEach hook', 'x'), step('hook', 'afterAll hook', 'boom')] }, 'x', 'boom')) ?? '', /afterAll/);
+});
+
+test('hooks that passed do not veto, even with a caught error inside, nor does a test.step with a hook\'s name', () => {
+  const caught = step('hook', 'afterAll hook', undefined, [step('test.step', 'inner', 'caught')]);
+  assert.equal(veto(withSteps({ after: [caught], body: [step('expect', 'Expect "toBe"', ORDINARY)] }, ORDINARY)), null);
+  assert.equal(veto(withSteps({ body: [step('test.step', 'afterAll hook', 'boom')] })), null);
+});
+
+test('reporter: a shared-hook failure on any attempt keeps the run red; same-titled tests in other groups do not mix', async () => {
+  const hook = withSteps({ after: [step('hook', 'afterAll hook', 'boom')] });
+  const r = await run([{ title: 't', suite: 'a', outcome: 'unexpected', attempts: [hook, failing(ORDINARY)] }, { title: 't', suite: 'b', outcome: 'unexpected', attempts: [failing(ORDINARY)] }]);
+  assert.equal(r.status, undefined);
+  assert.match(r.said, /p::a\.spec\.ts::a › t: shared hook failed: afterAll hook/);
+  assert.doesNotMatch(r.said, /::b › t:/);
+  // The hook fails on a test that is not why the run failed: a retry-to-pass, without failOnFlakyTests.
+  const flaky = await run([{ title: 'f', outcome: 'flaky', attempts: [hook, passed] }, { title: 't', outcome: 'unexpected', attempts: [failing(ORDINARY)] }]);
+  assert.equal(flaky.status, 'passed');
+});

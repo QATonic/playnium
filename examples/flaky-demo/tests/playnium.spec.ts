@@ -1060,6 +1060,63 @@ test('healthy', () => {});
     }
   });
 
+  // M4-S12: Playwright reports a failed shared hook on one test of the group. An entry for that
+  // test does not cover the hook. One nested run per case, side by side.
+  const SHARED = {
+    afterAll: `
+test.describe('cart', () => {
+  test.afterAll(() => { throw new Error('cart not deleted'); });
+  test('adds an item', () => {});
+  test('known flaky: totals', () => {});
+});`,
+    'afterAll behind a failed body': `
+test.describe('cart', () => {
+  test.afterAll(() => { throw new Error('cart not deleted'); });
+  test('known flaky: totals', () => { expect(0.1 + 0.2).toBe(0.3); });
+});`,
+    // The group's only test, so nothing is left that "did not run".
+    beforeAll: `
+test.describe('cart', () => {
+  test.beforeAll(() => { throw new Error('cart not created'); });
+  test('known flaky: totals', () => {});
+});`,
+    'worker fixture teardown': `
+const withTenant = test.extend<{}, { tenant: string }>({ tenant: [async ({}, use) => { await use('t1'); throw new Error('tenant not deleted'); }, { scope: 'worker' }] });
+withTenant.describe('cart', () => {
+  withTenant('known flaky: totals', ({ tenant }) => { expect(tenant).toBe('t2'); });
+});`,
+  };
+  for (const [name, body] of Object.entries(SHARED)) {
+    test(`a quarantined test does not excuse a failed shared hook: ${name} (M4-S12)`, async ({ baseURL }, testInfo) => {
+      test.setTimeout(300_000);
+      const files = quarantineFile('cart › known flaky: totals');
+      const { code, output, dir } = await nestedRun(testInfo, baseURL, `import { test, expect } from '@playwright/test';${body}`, {}, { playniumReport: true, files });
+      try {
+        expect(code, output).toBe(1);
+        expect(output).toMatch(/quarantine does not excuse[\s\S]*cart › known flaky: totals: shared hook failed/);
+        expect(qSummary(dir).totals).toMatchObject({ failed: 0, quarantined: 1, skipped: 0 });
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  }
+
+  test('a quarantined test whose own beforeEach or afterEach fails is still excused (M4-S12)', async ({ baseURL }, testInfo) => {
+    test.setTimeout(300_000);
+    const spec = `
+import { test } from '@playwright/test';
+test.describe('a', () => { test.beforeEach(() => { throw new Error('no cart yet'); }); test('known flaky', () => {}); });
+test.describe('b', () => { test.afterEach(() => { throw new Error('cart busy'); }); test.afterAll(() => {}); test('known flaky', () => {}); });
+`;
+    const { code, output, dir } = await nestedRun(testInfo, baseURL, spec, {}, { playniumReport: true, files: quarantineFile('a › known flaky', 'b › known flaky') });
+    try {
+      expect(code, output).toBe(0);
+      expect(qSummary(dir).totals).toMatchObject({ failed: 0, quarantined: 2 });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test('quarantine: { gate: false } keeps Playwright\'s exit code and still splits the totals', async ({ baseURL }, testInfo) => {
     test.setTimeout(300_000);
     const { code, output, dir } = await nestedRun(testInfo, baseURL, QUARANTINE_SPEC, {}, { playniumReport: { quarantine: { gate: false } }, files: QUARANTINE_FILE });

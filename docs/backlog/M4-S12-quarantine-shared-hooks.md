@@ -3,7 +3,7 @@ id: M4-S12
 title: Quarantine — a failed shared hook is not the quarantined test's failure
 module: 4
 epic: governance
-status: todo
+status: in-progress
 size: M
 agent: reporter-dev
 blocked-by: [M4-S11]
