@@ -47,7 +47,7 @@ are names from their PRDs.
 | traces and Playnium attachments are hard to find | attachment index: links per failed test, Playnium markdown inline | ✅ |
 | results are not visible in the CI run page | GitHub Actions job summary | ✅ |
 | sharded runs fragment reports | cross-shard history merge (Playwright's `merge-reports` + `PLAYNIUM_RUN_ID`) | ✅ M4-S01 |
-| known-flaky tests block the gate | quarantine | ⚠️ M4-S02; can pass a run whose browser or shared cleanup failed (M4-S11, M4-S12) |
+| known-flaky tests block the gate | quarantine; never excuses a failed browser launch or shared hook | ✅ M4-S02, M4-S11, M4-S12 |
 | history grows without bound | pruning and size cap | ✅ M4-S07 |
 | performance budgets checked by hand | benchmark harness that enforces `docs/performance.md` | ✅ X-S03 |
 | test explosion from agents | execution-trace redundancy detector, CI budget | ⬜ |

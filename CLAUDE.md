@@ -164,7 +164,8 @@ through pure functions:
   run page. Nested Playwright runs in tests and evals delete that variable.
 - `quarantine.ts` — `.playnium/quarantine.json` (M4-S02): quarantined failures go to
   `totals.quarantined`, out of clusters; `shouldPass` turns a run whose only failures are
-  quarantined into passed from `onEnd` (`quarantine.gate`). `cli.ts` is the `playnium` bin
+  quarantined into passed from `onEnd` (`quarantine.gate`), unless `veto.ts` finds an
+  infrastructure or shared-hook failure on any attempt (M4-S11, M4-S12). `cli.ts` is the `playnium` bin
   (`quarantine add|remove|list`); it is the only writer of that file.
 
 Outcomes use Playwright's `test.outcome()`: an expected failure (`test.fail()`) counts as

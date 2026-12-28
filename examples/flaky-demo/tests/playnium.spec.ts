@@ -1101,6 +1101,23 @@ withTenant.describe('cart', () => {
     });
   }
 
+  test('a failed afterAll fails the run without an entry, and with the gate off (M4-S12, controls)', async ({ baseURL }, testInfo) => {
+    test.setTimeout(300_000);
+    const spec = `import { test, expect } from '@playwright/test';${SHARED.afterAll}`;
+    const runs = await Promise.all([
+      nestedRun(testInfo, baseURL, spec, {}, { playniumReport: true }),
+      nestedRun(testInfo, baseURL, spec, {}, { playniumReport: { quarantine: { gate: false } }, files: quarantineFile('cart › known flaky: totals') }),
+    ]);
+    try {
+      for (const { code, output } of runs) {
+        expect(code, output).toBe(1);
+        expect(output).not.toContain('quarantine does not excuse');
+      }
+    } finally {
+      for (const { dir } of runs) rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test('a quarantined test whose own beforeEach or afterEach fails is still excused (M4-S12)', async ({ baseURL }, testInfo) => {
     test.setTimeout(300_000);
     const spec = `

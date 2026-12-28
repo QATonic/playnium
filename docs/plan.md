@@ -138,7 +138,7 @@ rerun here with the npm packages on Windows, Playwright 1.63.
 | F01 | P1 | A `document` listener makes a lost click read as `handled` | not rerun; documented limit | M1-S19 |
 | F02 | P1 | `gotoReady` falls back before a late hydration | not rerun; documented limit | M1-S20 |
 
-Until M4-S11 and M4-S12 ship, suites that gate CI should set `quarantine: { gate: false }`.
+Until M4-S11 and M4-S12 are released (0.2.0), suites that gate CI should set `quarantine: { gate: false }`.
 
 ## Agent ownership
 
