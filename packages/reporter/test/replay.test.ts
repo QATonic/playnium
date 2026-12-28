@@ -205,5 +205,5 @@ test('differingTests: outcome, error signature and repetition count; durations a
   assert.deepEqual(differingTests(of(rec()), of(rec({ durationMs: 9, attempts: ['failed', 'failed'] }))), []);
   assert.deepEqual(differingTests(of(rec()), of(rec({ errorSignature: 'other' }))), ['t']);
   const [pass, fail] = [rec({ outcome: 'expected', errorSignature: null }), rec()];
-  assert.deepEqual(differingTests(of({ ...pass, repeatEachIndex: 0 }, { ...fail, repeatEachIndex: 1 }), of({ ...fail, repeatEachIndex: 0 }, { ...pass, repeatEachIndex: 1 })), ['t']);
+  assert.deepEqual(differingTests(of({ ...pass, repeatEachIndex: 0 }, { ...fail, repeatEachIndex: 1 }), of({ ...fail, repeatEachIndex: 0 }, { ...fail, repeatEachIndex: 1 })), ['t'], 'only the first repetition differs');
 });
