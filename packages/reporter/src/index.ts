@@ -175,7 +175,7 @@ export default class PlayniumReporter implements Reporter {
   private bodies = new Map<AttachmentRef, string>();
   private bodyBytes = 0;
   private readonly steps = new UnawaitedSteps();
-  // Quarantined tests with an attempt quarantine must not excuse, and why (M4-S11). Kept here,
+  // Quarantined tests with an attempt quarantine must not excuse, and why (M4-S11, M4-S12). Kept here,
   // not on the record: it decides this run's exit status and nothing reads it from history.
   private vetoed = new Map<TestRecord, string>();
 
