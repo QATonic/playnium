@@ -3,7 +3,7 @@ id: M4-S11
 title: Quarantine — an infrastructure failure is never excused
 module: 4
 epic: governance
-status: review
+status: done
 size: S
 agent: reporter-dev
 blocked-by: []
