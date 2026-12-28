@@ -123,7 +123,8 @@ clustered, and by default does not fail the run.
 The report shows each entry's since-date, reason, owner, its last 10 runs and this run's
 outcome, and ids no recent run has (a renamed or deleted test). An id that 0.2.0 or older wrote on
 Windows (`tests\a.spec.ts`) still counts, and the next `add` or `remove` saves it with `/`. If
-the file has both forms of one test, the entry with `/` is used. A quarantined test that failed
+the file has both forms of one test, the entry with `/` is used. Upgrade everyone on Windows
+together: 0.2.0 and older do not match an entry with `/` there, so that test fails the run again. A quarantined test that failed
 stays in the failed-tests list, tagged `quarantined`, with its attachments and trace.
 
 **Commit the file.** `.playnium/` is usually gitignored for the history. A `!` exception has
@@ -575,7 +576,7 @@ No failures.
 
 | score | test | trend |
 |---:|---|---|
-| 9% | auth: a second expiry in the same test fails it with a clea… <sub>tests\\playnium.spec.ts · playnium</sub> | `✗✓~✓✓✓✓✓✓✓✓` |
+| 9% | auth: a second expiry in the same test fails it with a clea… <sub>tests/playnium.spec.ts · playnium</sub> | `✗✓~✓✓✓✓✓✓✓✓` |
 
 [Full Playnium report](<https://github.com/QATonic/playnium/actions/runs/49096672059>)
 ```

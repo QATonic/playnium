@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### @playnium/reporter
-- **Test ids are the same on every OS.** The file part of an id, and `file`, use `/` on Windows too, in `history.jsonl`, `summary.json`, the report and `quarantine.json`. Before, a test quarantined on a Windows laptop was not quarantined on Linux CI, a history shared by both kept two scores for it, and Windows reports never showed the ready-made `quarantine add` command. Old Windows ids are still read, by the reporter, the CLI and `HistoryStore.read`, so scores, trends and entries carry on; the CLI saves entries with `/`. A script of yours that compares ids with `\` on Windows needs the new form (M4-S17).
+- **Test ids are the same on every OS.** The file part of an id, and `file`, use `/` on Windows too, in `history.jsonl`, `summary.json`, the report and `quarantine.json`. Before, a test quarantined on a Windows laptop was not quarantined on Linux CI, a history shared by both kept two scores for it, and Windows reports did not show the ready-made `quarantine add` command for a test in a folder. Old Windows ids are still read, by the reporter, the CLI and `HistoryStore.read`, so scores, trends and entries carry on; the CLI saves entries with `/`. A script of yours that compares ids with `\` on Windows needs the new form, and 0.2.0 on Windows does not match entries saved with `/` (M4-S17).
 
 ## 0.2.0 (2026-12-28)
 

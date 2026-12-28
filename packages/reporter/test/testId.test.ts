@@ -80,6 +80,8 @@ test('portableId: only the file part changes; a backslash in a title or a projec
     ['a::b\\c::tests\\a.spec.ts::t', 'a::b\\c::tests/a.spec.ts::t'],
     ['p::tests\\a.feature::t', 'p::tests/a.feature::t'],
     ['a::b\\c::tests\\a.feature::t', 'a::b\\c::tests\\a.feature::t'], // cannot tell which part is the file
+    ['a::b\\c::tests\\a.feature::x\\y.ts', 'a::b\\c::tests\\a.feature::x\\y.ts'], // the last part is a title
+    ['x\\y.ts::z::tests\\a.ts::t', 'x\\y.ts::z::tests/a.ts::t'], // the first part is a project
     ['not an id\\x.ts', 'not an id\\x.ts'],
   ] as const) assert.equal(portableId(id), want, id);
 });
@@ -105,6 +107,8 @@ test('history: an old Windows line and a new one are one test, with one score an
 test('history: the record\'s own project and file say what the file part is, whatever the names look like', () => {
   history(old('expected', { id: 'a::b\\c.ts::tests\\x.feature::t\\u', project: 'a::b\\c.ts', file: 'tests\\x.feature' }));
   assert.equal(new HistoryStore(historyFile()).read()[0]!.tests[0]!.id, 'a::b\\c.ts::tests/x.feature::t\\u');
+  history(old('expected', { id: 'edited by hand' }));
+  assert.equal(new HistoryStore(historyFile()).read()[0]!.tests[0]!.id, 'edited by hand');
 });
 
 test('history: a line whose tests are not records is read as before', () => {
